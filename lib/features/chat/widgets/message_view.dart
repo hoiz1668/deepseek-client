@@ -6,6 +6,7 @@ import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 
 import '../../../app/theme.dart';
 import '../../../core/billing/billing.dart';
+import '../../../core/feedback/app_feedback.dart';
 import '../../../core/network/safe_link_launcher.dart';
 import '../../../core/storage/settings_controller.dart';
 import '../../../core/voice/tts_service.dart';
@@ -389,7 +390,12 @@ class _ArrowButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return InkWell(
-      onTap: onTap,
+      onTap: onTap == null
+          ? null
+          : () {
+              AppFeedback.selection();
+              onTap!();
+            },
       borderRadius: BorderRadius.circular(20),
       child: Padding(
         padding: const EdgeInsets.all(2),
@@ -676,6 +682,7 @@ class _Actions extends StatelessWidget {
               color: muted,
               onTap: () async {
                 await Clipboard.setData(ClipboardData(text: content));
+                AppFeedback.light();
                 if (!context.mounted) return;
                 ScaffoldMessenger.of(context)
                     .showSnackBar(const SnackBar(content: Text('Скопировано')));
@@ -688,14 +695,20 @@ class _Actions extends StatelessWidget {
                   : Icons.volume_up_outlined,
               tooltip: tts.isSpeaking(messageId) ? 'Остановить' : 'Озвучить',
               color: tts.isSpeaking(messageId) ? AppColors.accent : muted,
-              onTap: () => tts.toggle(messageId, content),
+              onTap: () {
+                AppFeedback.selection();
+                tts.toggle(messageId, content);
+              },
             ),
           if (onRegenerate != null)
             _IconAction(
               icon: Icons.refresh_rounded,
               tooltip: 'Перегенерировать',
               color: muted,
-              onTap: onRegenerate!,
+              onTap: () {
+                AppFeedback.medium();
+                onRegenerate!();
+              },
             ),
           const Spacer(),
           if (usage != null && !usage!.isEmpty)

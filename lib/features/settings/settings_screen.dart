@@ -11,6 +11,7 @@ import '../../app/theme.dart';
 import '../../core/api/api_exception.dart';
 import '../../core/billing/billing.dart';
 import '../../core/errors/friendly_error.dart';
+import '../../core/feedback/app_feedback.dart';
 import '../../core/legal/legal_links.dart';
 import '../../core/network/safe_link_launcher.dart';
 import '../../core/storage/attachment_file_cleaner.dart';
@@ -93,6 +94,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       await _services.api.validateKey(result);
       await _services.keyStore.write(result);
       _services.hasKey.value = true;
+      _services.apiStatus.updateApiKey(result);
+      AppFeedback.success();
       if (!mounted) return;
       Navigator.of(context, rootNavigator: true).pop();
       await _loadKey();
@@ -138,6 +141,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     );
     if (confirmed != true) return;
     await _services.keyStore.delete();
+    _services.apiStatus.updateApiKey(null);
     if (!mounted) return;
     Navigator.of(context).popUntil((route) => route.isFirst);
     _services.hasKey.value = false;
@@ -508,7 +512,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   const Divider(height: 1),
                   SwitchListTile(
                     value: settings.thinking,
-                    onChanged: settings.setThinking,
+                    onChanged: (value) {
+                      AppFeedback.selection();
+                      settings.setThinking(value);
+                    },
                     title: const Text('DeepThink по умолчанию'),
                     subtitle: const Text(
                       'Модель сначала размышляет, потом отвечает',
@@ -518,7 +525,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   const Divider(height: 1),
                   SwitchListTile(
                     value: settings.tools,
-                    onChanged: settings.setTools,
+                    onChanged: (value) {
+                      AppFeedback.selection();
+                      settings.setTools(value);
+                    },
                     title: const Text('Инструменты'),
                     subtitle: const Text(
                       'Время, калькулятор и файлы. Каждый вызов требует '
@@ -558,8 +568,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                               ),
                             ],
                             selected: {settings.effort},
-                            onSelectionChanged: (values) =>
-                                settings.setEffort(values.first),
+                            onSelectionChanged: (values) {
+                              AppFeedback.selection();
+                              settings.setEffort(values.first);
+                            },
                           ),
                         ),
                       ],
@@ -588,9 +600,52 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     ButtonSegment(value: 'oled', label: Text('OLED')),
                   ],
                   selected: {_themeValue(settings)},
-                  onSelectionChanged: (values) =>
-                      _setTheme(settings, values.first),
+                  onSelectionChanged: (values) {
+                    AppFeedback.selection();
+                    _setTheme(settings, values.first);
+                  },
                 ),
+              ),
+            ),
+            const SizedBox(height: 20),
+            const _SectionTitle('Тактильная отдача и звук'),
+            _Card(
+              child: Column(
+                children: [
+                  SwitchListTile(
+                    value: settings.haptics,
+                    onChanged: (value) {
+                      settings.setHaptics(value);
+                      AppFeedback.configure(
+                        haptics: value,
+                        sounds: settings.sounds,
+                      );
+                      if (value) AppFeedback.medium();
+                    },
+                    title: const Text('Тактильная отдача'),
+                    subtitle: const Text(
+                      'Лёгкие импульсы при отправке, переключениях и ошибках',
+                    ),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                  ),
+                  const Divider(height: 1),
+                  SwitchListTile(
+                    value: settings.sounds,
+                    onChanged: (value) {
+                      settings.setSounds(value);
+                      AppFeedback.configure(
+                        haptics: settings.haptics,
+                        sounds: value,
+                      );
+                      if (value) AppFeedback.success();
+                    },
+                    title: const Text('Звуки интерфейса'),
+                    subtitle: const Text(
+                      'Тихие системные щелчки, как в iOS. Ничего лишнего',
+                    ),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                  ),
+                ],
               ),
             ),
             const SizedBox(height: 20),
@@ -609,8 +664,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         ButtonSegment(value: 'EUR', label: Text('€')),
                       ],
                       selected: {settings.currency},
-                      onSelectionChanged: (values) =>
-                          settings.setCurrency(values.first),
+                      onSelectionChanged: (values) {
+                        AppFeedback.selection();
+                        settings.setCurrency(values.first);
+                      },
                     ),
                   ),
                   ListTile(
@@ -814,7 +871,10 @@ class _ModelTile extends StatelessWidget {
         size: 20,
         color: selected ? AppColors.accent : AppColors.darkMuted,
       ),
-      onTap: onTap,
+      onTap: () {
+        AppFeedback.selection();
+        onTap();
+      },
     );
   }
 }

@@ -57,12 +57,27 @@ class ChatFinished extends ChatEvent {
 }
 
 class ChatFailed extends ChatEvent {
-  const ChatFailed(this.message, {this.retryable = false});
+  const ChatFailed(
+    this.message, {
+    this.retryable = false,
+    this.statusCode,
+    this.isNetwork = false,
+    this.isTimeout = false,
+  });
   final String message;
 
   /// true, если сбой транспортный и запрос имеет смысл повторить:
   /// сервер не успел ничего сгенерировать.
   final bool retryable;
+
+  /// HTTP-код, если сервер успел ответить.
+  final int? statusCode;
+
+  /// Сеть оборвалась (SocketException, ClientException и т.п.).
+  final bool isNetwork;
+
+  /// Запрос не получил ответа за отведённое время.
+  final bool isTimeout;
 }
 
 class ChatTurnRequest {
@@ -300,9 +315,17 @@ class DeepSeekApi {
           ),
         );
       } on ApiException catch (error) {
-        emit(ChatFailed(error.message));
+        emit(ChatFailed(error.message, statusCode: error.statusCode));
       } catch (error) {
-        emit(ChatFailed(_friendlyError(error), retryable: true));
+        emit(
+          ChatFailed(
+            _friendlyError(error),
+            retryable: true,
+            isNetwork:
+                error is SocketException || error is http.ClientException,
+            isTimeout: error is TimeoutException,
+          ),
+        );
       } finally {
         await dispose();
       }

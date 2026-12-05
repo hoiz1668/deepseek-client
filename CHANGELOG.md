@@ -4,6 +4,21 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- API health dot in the app bar: green/yellow/red/grey states, animated colour
+  transitions, a breathing pulse for degraded service, and tap/long-press
+  details. Status is updated passively from real chat requests (TTFT and HTTP
+  status) and rarely via a cached `GET /models` probe. Network loss is reported
+  separately from a DeepSeek outage with `connectivity_plus`.
+- Tactile and sound feedback for sending, switching modes, copying, model
+  changes, tool confirmations and errors, with independent haptics and sound
+  switches in Settings.
+- Liquid Glass-style press scaling and animated surfaces for the composer,
+  pills and send button, plus a smooth theme transition.
+
 ## [2.0.1] — 2026-12-06
 
 ### Fixed

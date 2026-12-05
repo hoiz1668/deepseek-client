@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 
 import '../../../app/theme.dart';
+import '../../../core/feedback/app_feedback.dart';
 import '../../../core/models/models.dart';
 import '../../../core/text/plural.dart';
 
@@ -80,7 +81,10 @@ class ToolRequestCard extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
                 TextButton(
-                  onPressed: () => onResolve(call, false),
+                  onPressed: () {
+                    AppFeedback.selection();
+                    onResolve(call, false);
+                  },
                   style: TextButton.styleFrom(
                     minimumSize: const Size(0, 34),
                     padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -89,7 +93,10 @@ class ToolRequestCard extends StatelessWidget {
                 ),
                 const SizedBox(width: 4),
                 FilledButton(
-                  onPressed: () => onResolve(call, true),
+                  onPressed: () {
+                    AppFeedback.medium();
+                    onResolve(call, true);
+                  },
                   style: FilledButton.styleFrom(
                     minimumSize: const Size(0, 34),
                     padding: const EdgeInsets.symmetric(horizontal: 14),

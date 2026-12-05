@@ -7,7 +7,9 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../app/app_services.dart';
 import '../../app/theme.dart';
+import '../../app/widgets/press_scale.dart';
 import '../../core/errors/friendly_error.dart';
+import '../../core/feedback/app_feedback.dart';
 import '../../core/models/models.dart';
 import '../../core/tools/client_tools.dart';
 import '../chat/chat_controller.dart';
@@ -169,12 +171,18 @@ class _ChatScreenState extends State<ChatScreen> {
             ListTile(
               leading: const Icon(Icons.photo_library_outlined),
               title: const Text('Фото из галереи'),
-              onTap: () => Navigator.pop(context, 'gallery'),
+              onTap: () {
+                AppFeedback.selection();
+                Navigator.pop(context, 'gallery');
+              },
             ),
             ListTile(
               leading: const Icon(Icons.photo_camera_outlined),
               title: const Text('Сделать фото'),
-              onTap: () => Navigator.pop(context, 'camera'),
+              onTap: () {
+                AppFeedback.selection();
+                Navigator.pop(context, 'camera');
+              },
             ),
             ListTile(
               leading: const Icon(Icons.attach_file),
@@ -182,7 +190,10 @@ class _ChatScreenState extends State<ChatScreen> {
               subtitle: const Text(
                 'PDF, Word, PowerPoint, таблицы, текст, книги',
               ),
-              onTap: () => Navigator.pop(context, 'file'),
+              onTap: () {
+                AppFeedback.selection();
+                Navigator.pop(context, 'file');
+              },
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
@@ -502,19 +513,26 @@ class _Suggestion extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(14),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: theme.dividerColor),
-          color: theme.colorScheme.surfaceContainerHighest.withValues(
-            alpha: 0.35,
+    return PressScale(
+      child: InkWell(
+        onTap: () {
+          AppFeedback.selection();
+          onTap();
+        },
+        borderRadius: BorderRadius.circular(14),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 240),
+          curve: Curves.easeOutCubic,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: theme.dividerColor),
+            color: theme.colorScheme.surfaceContainerHighest.withValues(
+              alpha: 0.35,
+            ),
           ),
+          child: Text(text, style: theme.textTheme.bodySmall),
         ),
-        child: Text(text, style: theme.textTheme.bodySmall),
       ),
     );
   }
