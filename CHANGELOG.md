@@ -4,6 +4,17 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.3] — 2026-12-05
+
+### Added
+
+- OLED theme with a true black interface.
+
+### Fixed
+
+- The keyboard no longer flashes when opening the chat drawer.
+- All web-search results are visible: the source list expands to show every hit.
+
 ## [1.0.2] — 2026-12-05
 
 ### Changed

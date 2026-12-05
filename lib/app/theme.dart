@@ -10,6 +10,11 @@ class AppColors {
   static const Color darkText = Color(0xFFECEDEF);
   static const Color darkMuted = Color(0xFF9AA0A8);
 
+  static const Color oledBg = Color(0xFF000000);
+  static const Color oledSurface = Color(0xFF0B0B0C);
+  static const Color oledSurfaceAlt = Color(0xFF161718);
+  static const Color oledBorder = Color(0xFF232427);
+
   static const Color lightBg = Color(0xFFFFFFFF);
   static const Color lightSurface = Color(0xFFF2F4F7);
   static const Color lightSurfaceAlt = Color(0xFFE7EAF0);
@@ -25,6 +30,17 @@ class AppTheme {
     surface: AppColors.darkSurface,
     surfaceAlt: AppColors.darkSurfaceAlt,
     border: AppColors.darkBorder,
+    text: AppColors.darkText,
+    muted: AppColors.darkMuted,
+  );
+
+  /// Чистый чёрный интерфейс для OLED-экранов.
+  static ThemeData get oled => _build(
+    brightness: Brightness.dark,
+    background: AppColors.oledBg,
+    surface: AppColors.oledSurface,
+    surfaceAlt: AppColors.oledSurfaceAlt,
+    border: AppColors.oledBorder,
     text: AppColors.darkText,
     muted: AppColors.darkMuted,
   );
@@ -93,11 +109,7 @@ class AppTheme {
         ),
         iconTheme: IconThemeData(color: text),
       ),
-      drawerTheme: DrawerThemeData(
-        backgroundColor: brightness == Brightness.dark
-            ? AppColors.darkSurface
-            : AppColors.lightSurface,
-      ),
+      drawerTheme: DrawerThemeData(backgroundColor: surface),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: surface,

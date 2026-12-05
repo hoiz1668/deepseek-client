@@ -18,7 +18,7 @@ class DeepChatApp extends ConsumerWidget {
         title: 'DeepChat',
         debugShowCheckedModeBanner: false,
         theme: AppTheme.light,
-        darkTheme: AppTheme.dark,
+        darkTheme: services.settings.oled ? AppTheme.oled : AppTheme.dark,
         themeMode: services.settings.themeMode,
         home: ValueListenableBuilder<bool>(
           valueListenable: services.hasKey,

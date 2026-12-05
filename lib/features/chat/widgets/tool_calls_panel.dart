@@ -117,10 +117,21 @@ class _ToolCallsPanelState extends State<ToolCallsPanel> {
   }
 }
 
-class _CallTile extends StatelessWidget {
+class _CallTile extends StatefulWidget {
   const _CallTile({required this.call});
 
   final Map<String, dynamic> call;
+
+  @override
+  State<_CallTile> createState() => _CallTileState();
+}
+
+class _CallTileState extends State<_CallTile> {
+  static const int _collapsedSources = 4;
+
+  bool _showAll = false;
+
+  Map<String, dynamic> get _call => widget.call;
 
   @override
   Widget build(BuildContext context) {
@@ -129,17 +140,14 @@ class _CallTile extends StatelessWidget {
         ? AppColors.darkMuted
         : AppColors.lightMuted;
 
-    final action = call['action'];
+    final action = _call['action'];
     final actionMap = action is Map<String, dynamic> ? action : const {};
     final type = actionMap['type'] as String? ?? '';
-    final status = call['status'] as String? ?? 'completed';
+    final status = _call['status'] as String? ?? 'completed';
     final failed = status == 'failed';
 
     final (icon, title) = switch (type) {
-      'search' => (
-        Icons.search,
-        _queries(actionMap['queries']),
-      ),
+      'search' => (Icons.search, _queries(actionMap['queries'])),
       'open_page' => (Icons.public, _host(actionMap['url'] as String?)),
       'find_in_page' => (
         Icons.find_in_page_outlined,
@@ -149,13 +157,20 @@ class _CallTile extends StatelessWidget {
       _ => (Icons.travel_explore, 'Шаг поиска'),
     };
 
-    final sources = call['sources'];
-    final page = call['page'];
+    final page = _call['page'];
     final pageTitle = page is Map ? page['title'] as String? : null;
     final pageUrl = page is Map ? page['url'] as String? : null;
 
+    final rawSources = _call['sources'];
+    final sources = rawSources is List
+        ? rawSources.whereType<Map<String, dynamic>>().toList()
+        : const <Map<String, dynamic>>[];
+    final visibleSources = _showAll
+        ? sources
+        : sources.take(_collapsedSources);
+
     return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.only(bottom: 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -171,8 +186,6 @@ class _CallTile extends StatelessWidget {
               Expanded(
                 child: Text(
                   failed ? 'Не удалось: $title' : title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: muted,
                     fontSize: 12.5,
@@ -188,14 +201,31 @@ class _CallTile extends StatelessWidget {
               subtitle: pageUrl == null ? null : _host(pageUrl),
               url: pageUrl,
             ),
-          if (sources is List)
-            for (final source in sources.take(3))
-              if (source is Map<String, dynamic>)
-                _SourceRow(
-                  title: (source['title'] as String? ?? '').trim(),
-                  subtitle: (source['site_name'] as String?) ?? _host(source['url'] as String?),
-                  url: source['url'] as String?,
+          for (final source in visibleSources)
+            _SourceRow(
+              title: (source['title'] as String? ?? '').trim(),
+              subtitle:
+                  (source['site_name'] as String?) ?? _host(source['url'] as String?),
+              url: source['url'] as String?,
+            ),
+          if (sources.length > _collapsedSources)
+            Padding(
+              padding: const EdgeInsets.only(left: 20, top: 2),
+              child: TextButton(
+                onPressed: () => setState(() => _showAll = !_showAll),
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(0, 30),
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  textStyle: const TextStyle(fontSize: 12),
                 ),
+                child: Text(
+                  _showAll
+                      ? 'Свернуть'
+                      : 'Показать все (${sources.length})',
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -203,7 +233,7 @@ class _CallTile extends StatelessWidget {
 
   String _queries(Object? raw) {
     if (raw is List && raw.isNotEmpty) {
-      return raw.take(3).map((q) => '«$q»').join(', ');
+      return raw.take(6).map((q) => '«$q»').join(', ');
     }
     return 'Поиск в интернете';
   }
@@ -230,10 +260,13 @@ class _SourceRow extends StatelessWidget {
     return InkWell(
       onTap: url == null
           ? null
-          : () => launchUrl(Uri.parse(url!), mode: LaunchMode.externalApplication),
+          : () => launchUrl(
+              Uri.parse(url!),
+              mode: LaunchMode.externalApplication,
+            ),
       borderRadius: BorderRadius.circular(8),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 4, 4, 4),
+        padding: const EdgeInsets.fromLTRB(20, 5, 4, 5),
         child: Row(
           children: [
             Expanded(

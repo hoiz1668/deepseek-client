@@ -100,6 +100,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 
   Future<void> _newChat() async {
+    FocusManager.instance.primaryFocus?.unfocus();
     await _closeEmptyDraft();
     final conversation = await _chats.create();
     if (!mounted) return;
@@ -145,6 +146,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 
   Future<void> _openSettings() async {
+    FocusManager.instance.primaryFocus?.unfocus();
     _scaffoldKey.currentState?.closeDrawer();
     await Navigator.of(context).push(
       MaterialPageRoute(builder: (_) => const SettingsScreen()),
@@ -157,6 +159,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     return Scaffold(
       key: _scaffoldKey,
       appBar: AppBar(
+        leading: IconButton(
+          tooltip: 'Все чаты',
+          icon: const Icon(Icons.menu),
+          onPressed: () {
+            // Убираем фокус с поля ввода, чтобы клавиатура не мигала
+            // при открытии шторки.
+            FocusManager.instance.primaryFocus?.unfocus();
+            _scaffoldKey.currentState?.openDrawer();
+          },
+        ),
         title: Text(
           chat?.conversation.title ?? 'DeepChat',
           maxLines: 1,
@@ -207,6 +219,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           chats: _chats,
           currentId: _currentId,
           onSelect: (id) async {
+            FocusManager.instance.primaryFocus?.unfocus();
             _scaffoldKey.currentState?.closeDrawer();
             await _open(id);
           },

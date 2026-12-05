@@ -150,6 +150,36 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     );
   }
 
+  String _themeValue(SettingsController settings) {
+    if (settings.oled) return 'oled';
+    return switch (settings.themeMode) {
+      ThemeMode.light => 'light',
+      ThemeMode.system => 'system',
+      ThemeMode.dark => 'dark',
+    };
+  }
+
+  Future<void> _setTheme(SettingsController settings, String value) async {
+    switch (value) {
+      case 'light':
+        await settings.update(
+          settings.settings.copyWith(themeMode: ThemeMode.light, oled: false),
+        );
+      case 'system':
+        await settings.update(
+          settings.settings.copyWith(themeMode: ThemeMode.system, oled: false),
+        );
+      case 'oled':
+        await settings.update(
+          settings.settings.copyWith(themeMode: ThemeMode.dark, oled: true),
+        );
+      default:
+        await settings.update(
+          settings.settings.copyWith(themeMode: ThemeMode.dark, oled: false),
+        );
+    }
+  }
+
   String _rateLine(SettingsController settings) {
     if (settings.currency == 'USD') return 'Курсы валют';
     final rate = rateFor(settings.currency, settings.rates);
@@ -316,25 +346,23 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             _Card(
               child: Padding(
                 padding: const EdgeInsets.all(12),
-                child: SegmentedButton<ThemeMode>(
+                child: SegmentedButton<String>(
                   showSelectedIcon: false,
+                  style: const ButtonStyle(
+                    visualDensity: VisualDensity.compact,
+                    padding: WidgetStatePropertyAll(
+                      EdgeInsets.symmetric(horizontal: 6),
+                    ),
+                  ),
                   segments: const [
-                    ButtonSegment(
-                      value: ThemeMode.system,
-                      label: Text('Система'),
-                    ),
-                    ButtonSegment(
-                      value: ThemeMode.light,
-                      label: Text('Светлая'),
-                    ),
-                    ButtonSegment(
-                      value: ThemeMode.dark,
-                      label: Text('Тёмная'),
-                    ),
+                    ButtonSegment(value: 'system', label: Text('Система')),
+                    ButtonSegment(value: 'light', label: Text('Светлая')),
+                    ButtonSegment(value: 'dark', label: Text('Тёмная')),
+                    ButtonSegment(value: 'oled', label: Text('OLED')),
                   ],
-                  selected: {settings.themeMode},
+                  selected: {_themeValue(settings)},
                   onSelectionChanged: (values) =>
-                      settings.setThemeMode(values.first),
+                      _setTheme(settings, values.first),
                 ),
               ),
             ),
