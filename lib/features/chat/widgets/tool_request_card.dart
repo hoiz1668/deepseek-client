@@ -12,9 +12,11 @@ class ToolRequestCard extends StatelessWidget {
     super.key,
     required this.message,
     required this.onResolve,
+    this.onShare,
   });
 
   final ChatMessage message;
+  final void Function(String text)? onShare;
 
   /// allow = true — разрешить, false — отклонить.
   final void Function(Map<String, dynamic> call, bool allow) onResolve;
@@ -97,6 +99,20 @@ class ToolRequestCard extends StatelessWidget {
               ],
             ),
           ],
+          if (_savedText(results) != null && onShare != null)
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                onPressed: () => onShare!(_savedText(results)!),
+                icon: const Icon(Icons.ios_share, size: 15),
+                label: const Text('Поделиться'),
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(0, 32),
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  textStyle: const TextStyle(fontSize: 12),
+                ),
+              ),
+            ),
           for (final result in results)
             Padding(
               padding: const EdgeInsets.only(top: 6),
@@ -129,6 +145,22 @@ class ToolRequestCard extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  /// Текст сохранённого файла, если среди результатов есть save_file.
+  String? _savedText(List<Map<String, dynamic>> results) {
+    for (final result in results) {
+      if (result['ok'] != true) continue;
+      final call = message.functionCalls.firstWhere(
+        (c) => c['id'] == result['id'],
+        orElse: () => const {},
+      );
+      if (call['name'] == 'save_file') {
+        final content = _arguments(call)['content'];
+        if (content is String && content.isNotEmpty) return content;
+      }
+    }
+    return null;
   }
 
   Map<String, dynamic> _arguments(Map<String, dynamic> call) {

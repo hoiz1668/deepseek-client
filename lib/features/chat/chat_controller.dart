@@ -1,9 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../core/api/deepseek_api.dart';
@@ -562,16 +560,11 @@ class ChatController extends ChangeNotifier {
       } catch (_) {
         arguments = {};
       }
-      Directory? documents;
-      try {
-        documents = await getApplicationDocumentsDirectory();
-      } catch (_) {}
       result = await ClientTools.execute(
         call['name'] as String? ?? '',
         arguments,
         fileContent: fileContent,
         fileName: fileName,
-        documentsDir: documents,
       );
     }
 

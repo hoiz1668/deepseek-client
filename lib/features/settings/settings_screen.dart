@@ -24,6 +24,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   late final AppServices _services;
   String? _maskedKey;
   bool _loadingKey = true;
+  bool _checkingUpdate = false;
   PackageInfo? _packageInfo;
 
   @override
@@ -146,12 +147,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   Future<void> _checkUpdates() async {
-    await checkUpdatesAndPrompt(
-      context,
-      _services.updates,
-      force: true,
-      silent: false,
-    );
+    if (_checkingUpdate) return;
+    setState(() => _checkingUpdate = true);
+    try {
+      await checkUpdatesAndPrompt(
+        context,
+        _services.updates,
+        force: true,
+        silent: false,
+      );
+    } finally {
+      if (mounted) setState(() => _checkingUpdate = false);
+    }
   }
 
   String _themeValue(SettingsController settings) {
@@ -495,8 +502,34 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     dense: true,
                     leading: const Icon(Icons.system_update_alt),
                     title: const Text('Проверить обновления'),
-                    subtitle: const Text('Обновления приходят из GitHub Releases'),
-                    trailing: const Icon(Icons.chevron_right, size: 20),
+                    subtitle: Text(
+                      _checkingUpdate
+                          ? 'Проверяю GitHub…'
+                          : 'Обновления приходят из GitHub Releases',
+                    ),
+                    trailing: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 220),
+                      transitionBuilder: (child, animation) =>
+                          RotationTransition(
+                            turns: animation,
+                            child: FadeTransition(
+                              opacity: animation,
+                              child: child,
+                            ),
+                          ),
+                      child: _checkingUpdate
+                          ? const SizedBox(
+                              key: ValueKey('checking'),
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(
+                              Icons.chevron_right,
+                              key: ValueKey('idle'),
+                              size: 20,
+                            ),
+                    ),
                     onTap: _checkUpdates,
                   ),
                 ],

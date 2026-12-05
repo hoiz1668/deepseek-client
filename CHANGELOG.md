@@ -4,6 +4,16 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.0] — 2026-12-05
+
+### Added
+
+- Files saved by the model go to the public `Downloads/DeepChat` folder through
+  MediaStore and are visible in any file manager.
+- **Share** button in the tool card for a saved file.
+- Fixed model caption at the bottom of the chat that does not scroll.
+- Animated update check: rotating spinner and a live status line.
+
 ## [1.2.1] — 2026-12-05
 
 ### Fixed

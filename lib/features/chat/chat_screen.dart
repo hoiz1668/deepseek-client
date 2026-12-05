@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../app/app_services.dart';
 import '../../app/theme.dart';
@@ -260,6 +261,9 @@ class _ChatScreenState extends State<ChatScreen> {
                               : null,
                           onResolveTool: (call, allow) =>
                               _resolveTool(message, call, allow),
+                          onShareText: (text) => SharePlus.instance.share(
+                            ShareParams(text: text),
+                          ),
                           onRegenerate: isLast &&
                                   message.role == MessageRole.assistant &&
                                   !controller.streaming
@@ -290,6 +294,24 @@ class _ChatScreenState extends State<ChatScreen> {
               onWebSearchChanged: controller.setWebSearch,
               onPickAttachment: () => _showAttachSheet(context),
               onRemoveAttachment: controller.removeAttachment,
+            ),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text(
+                controller.conversation.model == 'deepseek-v4-pro'
+                    ? 'DeepSeek V4 Pro'
+                    : 'DeepSeek V4.1 Flash',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  fontSize: 10.5,
+                  letterSpacing: 0.3,
+                  color: Theme.of(
+                    context,
+                  ).colorScheme.onSurface.withValues(alpha: 0.42),
+                ),
+              ),
             ),
           ],
         );

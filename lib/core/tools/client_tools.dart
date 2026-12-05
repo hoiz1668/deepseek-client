@@ -1,4 +1,4 @@
-import 'dart:io';
+import '../storage/download_service.dart';
 
 /// Описание клиентских функций, которые модель может попросить выполнить.
 const List<Map<String, dynamic>> kClientTools = [
@@ -85,7 +85,6 @@ class ClientTools {
     Map<String, dynamic> arguments, {
     String? fileContent,
     String? fileName,
-    Directory? documentsDir,
   }) async {
     switch (name) {
       case 'get_current_time':
@@ -122,15 +121,21 @@ class ClientTools {
       case 'save_file':
         final filename = _safeName(arguments['filename'] as String? ?? 'file.txt');
         final content = arguments['content'] as String? ?? '';
-        if (documentsDir == null) {
-          return const ToolExecution(false, 'Нет доступа к папке приложения');
+        if (content.isEmpty) {
+          return const ToolExecution(false, 'Нечего сохранять: файл пустой');
         }
-        final file = File('${documentsDir.path}/$filename');
-        await file.writeAsString(content);
-        return ToolExecution(
-          true,
-          'Сохранено в ${file.path} (${content.length} символов)',
-        );
+        try {
+          final path = await DownloadService.saveText(
+            filename: filename,
+            content: content,
+          );
+          return ToolExecution(
+            true,
+            'Сохранено: $path (${content.length} символов)',
+          );
+        } catch (error) {
+          return ToolExecution(false, 'Не удалось сохранить файл: $error');
+        }
 
       default:
         return ToolExecution(false, 'Неизвестный инструмент: $name');

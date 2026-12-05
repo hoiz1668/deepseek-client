@@ -34,7 +34,7 @@ A native Flutter client that talks to `api.deepseek.com` directly. No account, n
 - **Message branches**: regenerate keeps previous answers, switch with ‹ 1/2 ›.
 - **Export / import**: a chat as Markdown, the whole history as JSON.
 - **Tools (function calling)**: time, calculator, reading a text file and saving
-  a file — every call requires explicit confirmation.
+  a file to `Downloads/DeepChat` — every call requires explicit confirmation.
 - **Over-the-air updates** via GitHub Releases.
 
 ## Install

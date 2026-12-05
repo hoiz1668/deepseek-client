@@ -28,6 +28,7 @@ class MessageView extends StatelessWidget {
     this.variantIndex = 0,
     this.onSwitchVariant,
     this.onResolveTool,
+    this.onShareText,
   });
 
   final ChatMessage message;
@@ -40,6 +41,7 @@ class MessageView extends StatelessWidget {
   final int variantIndex;
   final void Function(int delta)? onSwitchVariant;
   final void Function(Map<String, dynamic> call, bool allow)? onResolveTool;
+  final void Function(String text)? onShareText;
 
   @override
   Widget build(BuildContext context) {
@@ -57,6 +59,7 @@ class MessageView extends StatelessWidget {
       variantIndex: variantIndex,
       onSwitchVariant: onSwitchVariant,
       onResolveTool: onResolveTool,
+      onShareText: onShareText,
     );
   }
 }
@@ -199,6 +202,7 @@ class _AssistantMessage extends StatelessWidget {
     this.variantIndex = 0,
     this.onSwitchVariant,
     this.onResolveTool,
+    this.onShareText,
   });
 
   final ChatMessage message;
@@ -211,6 +215,7 @@ class _AssistantMessage extends StatelessWidget {
   final int variantIndex;
   final void Function(int delta)? onSwitchVariant;
   final void Function(Map<String, dynamic> call, bool allow)? onResolveTool;
+  final void Function(String text)? onShareText;
 
   @override
   Widget build(BuildContext context) {
@@ -244,6 +249,7 @@ class _AssistantMessage extends StatelessWidget {
             ToolRequestCard(
               message: message,
               onResolve: (call, allow) => onResolveTool!(call, allow),
+              onShare: onShareText,
             ),
           if (message.status == MessageStatus.error)
             _ErrorBlock(message: message, onRegenerate: onRegenerate)
