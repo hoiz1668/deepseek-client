@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:open_filex/open_filex.dart';
 
 import '../../app/theme.dart';
@@ -97,9 +98,26 @@ class _UpdateDialogState extends State<UpdateDialog> {
               ConstrainedBox(
                 constraints: const BoxConstraints(maxHeight: 220),
                 child: SingleChildScrollView(
-                  child: SelectableText(
-                    update.notes,
-                    style: theme.textTheme.bodySmall?.copyWith(height: 1.45),
+                  child: MarkdownBody(
+                    data: update.notes,
+                    selectable: true,
+                    styleSheet: MarkdownStyleSheet(
+                      p: theme.textTheme.bodySmall?.copyWith(height: 1.45),
+                      h1: theme.textTheme.titleSmall,
+                      h2: theme.textTheme.titleSmall,
+                      h3: theme.textTheme.bodyMedium,
+                      listBullet: theme.textTheme.bodySmall,
+                      a: const TextStyle(
+                        color: AppColors.accent,
+                        decoration: TextDecoration.none,
+                      ),
+                      codeblockDecoration: BoxDecoration(
+                        color:
+                            theme.colorScheme.surfaceContainerHighest
+                                .withValues(alpha: 0.4),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
                   ),
                 ),
               ),
