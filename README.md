@@ -20,21 +20,29 @@ A Flutter client that talks to `api.deepseek.com` directly. No account with us, 
   <img src="docs/screenshots/05-usage.png" width="220" alt="Token usage and cost">
   <img src="docs/screenshots/06-settings.png" width="220" alt="Settings">
 </p>
+<p align="center">
+  <img src="docs/screenshots/07-status.png" width="220" alt="Live API health status">
+  <img src="docs/screenshots/08-drawer.png" width="220" alt="Chat history with animated delete">
+  <img src="docs/screenshots/09-import.png" width="220" alt="DeepSeek ZIP import progress">
+</p>
 
 ## Features
 
 - **Streaming chat** with the DeepSeek Chat Completions API (`deepseek-flash`, `deepseek-v4-pro`).
+- **Live API health indicator**: green/yellow/red/grey dot driven by real request latency and HTTP status, with a cached `GET /models` probe and network-vs-API distinction.
 - **DeepThink** — `reasoning_content` streamed into a collapsible reasoning panel, with `low` / `high` / `max` effort.
+- **Tactile and sound feedback** with independent switches, Liquid Glass-style press animations, and animated chat deletion.
 - **Web search** with citations: server-side `deepseek_web_search` and `deepseek_read_url`, query cards, source list, inline citation links.
 - **Files and photos**: PDF, Word, PowerPoint via layout recognition; text, spreadsheets and ebooks as plain data; images through vision.
 - **Rich rendering**: markdown, tables, code blocks with a copy button, and native LaTeX formulas.
 - **Token usage and cost** for every reply, estimated from the DeepSeek tariff table of 2026-12-05 with peak/off-peak hours, shown in RUB, USD, CNY or EUR.
 - **Voice input** through the system speech recognition service (depending on the device, audio may be processed in the cloud by that service) and **read aloud** via system TTS.
-- **Local history** in SQLCipher-encrypted SQLite: search by text, rename, pin, delete, restore after restart.
+- **Local history** in SQLCipher-encrypted SQLite: search by text, rename, pin, animated delete, restore after restart.
 - **Message branches**: regenerate keeps previous answers, switch with ‹ 1/2 ›.
 - **Export / import**: a chat as Markdown, the whole history as JSON.
-- **DeepSeek export import**: `deepseek_data-*.zip` with the full message tree,
-  branches and images.
+- **DeepSeek export import**: `deepseek_data-*.zip` up to 1 GB, streamed to disk,
+  with the full message tree, branches and images. Progress shows
+  “processed X of Y” and the current chat title.
 - **Tools (function calling)**: time, calculator, reading a text file and saving
   a file to `Downloads/DeepChat` on Android 10+, or to the app folder on Android 9
   and below — every call requires explicit confirmation.
@@ -91,8 +99,8 @@ The release workflow expects these repository secrets:
 Every release is built by GitHub Actions and signed with the same release certificate. The certificate SHA-256 fingerprint is `31e73eb58536b1440284e44121116647600812e6260525e916652af9c249042f`. See [docs/SIGNING.md](docs/SIGNING.md) for the full verification steps and safety rules.
 
 ```bash
-apksigner verify --print-certs deepchat-v2.0.0.apk
-sha256sum deepchat-v2.0.0.apk
+apksigner verify --print-certs deepchat-v2.1.0.apk
+sha256sum deepchat-v2.1.0.apk
 ```
 
 Download APKs only from [GitHub Releases](https://github.com/hoiz1668/deepseek-client/releases/latest). Do not install builds from mirrors or file-sharing sites.

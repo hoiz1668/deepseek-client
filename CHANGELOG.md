@@ -4,7 +4,7 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.1.0] — 2026-12-06
 
 ### Added
 
@@ -18,6 +18,8 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
   switches in Settings.
 - Liquid Glass-style press scaling and animated surfaces for the composer,
   pills and send button, plus a smooth theme transition.
+- Chat deletion now collapses and fades the row before the history is removed,
+  with tactile feedback and a stable list position.
 
 ### Fixed
 

@@ -3,10 +3,11 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../app/theme.dart';
+import '../../core/feedback/app_feedback.dart';
 import '../../core/models/models.dart';
 import 'chats_controller.dart';
 
-class ChatsDrawer extends StatelessWidget {
+class ChatsDrawer extends StatefulWidget {
   const ChatsDrawer({
     super.key,
     required this.chats,
@@ -27,6 +28,23 @@ class ChatsDrawer extends StatelessWidget {
   final Future<void> Function(Conversation conversation, String title) onRename;
   final Future<void> Function(Conversation conversation) onDelete;
   final Future<void> Function(Conversation conversation) onTogglePin;
+
+  @override
+  State<ChatsDrawer> createState() => _ChatsDrawerState();
+}
+
+class _ChatsDrawerState extends State<ChatsDrawer> {
+  /// Чаты, которые сейчас сворачиваются после подтверждения удаления.
+  final Set<String> _deleting = {};
+
+  ChatsController get chats => widget.chats;
+  String? get currentId => widget.currentId;
+  ValueChanged<String> get onSelect => widget.onSelect;
+  VoidCallback get onNewChat => widget.onNewChat;
+  VoidCallback get onSettings => widget.onSettings;
+  Future<void> Function(Conversation, String) get onRename => widget.onRename;
+  Future<void> Function(Conversation) get onDelete => widget.onDelete;
+  Future<void> Function(Conversation) get onTogglePin => widget.onTogglePin;
 
   Future<void> _showActions(
     BuildContext context,
@@ -49,13 +67,9 @@ class ChatsDrawer extends StatelessWidget {
             ),
             ListTile(
               leading: Icon(
-                conversation.pinned
-                    ? Icons.push_pin_outlined
-                    : Icons.push_pin,
+                conversation.pinned ? Icons.push_pin_outlined : Icons.push_pin,
               ),
-              title: Text(
-                conversation.pinned ? 'Открепить' : 'Закрепить',
-              ),
+              title: Text(conversation.pinned ? 'Открепить' : 'Закрепить'),
               onTap: () => Navigator.pop(context, 'pin'),
             ),
             ListTile(
@@ -119,21 +133,38 @@ class ChatsDrawer extends StatelessWidget {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Удалить чат?'),
-        content: const Text('Переписка будет удалена с устройства безвозвратно.'),
+        content: const Text(
+          'Переписка будет удалена с устройства безвозвратно.',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
             child: const Text('Отмена'),
           ),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: const Color(0xFFB3261E)),
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFB3261E),
+            ),
             onPressed: () => Navigator.pop(context, true),
             child: const Text('Удалить'),
           ),
         ],
       ),
     );
-    if (confirmed == true) await onDelete(conversation);
+    if (confirmed != true || !mounted) return;
+
+    AppFeedback.medium();
+    final delete = onDelete;
+    setState(() => _deleting.add(conversation.id));
+    // Сначала даём строке свернуться, затем удаляем из БД и списка.
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    try {
+      await delete(conversation);
+    } finally {
+      if (mounted) {
+        setState(() => _deleting.remove(conversation.id));
+      }
+    }
   }
 
   @override
@@ -218,8 +249,12 @@ class ChatsDrawer extends StatelessWidget {
                   : chats.conversations.isEmpty
                   ? Center(
                       child: Text(
-                        chats.query.isEmpty ? 'Пока нет чатов' : 'Ничего не найдено',
-                        style: theme.textTheme.bodySmall?.copyWith(color: muted),
+                        chats.query.isEmpty
+                            ? 'Пока нет чатов'
+                            : 'Ничего не найдено',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: muted,
+                        ),
                       ),
                     )
                   : ListView.builder(
@@ -228,64 +263,95 @@ class ChatsDrawer extends StatelessWidget {
                       itemBuilder: (context, index) {
                         final conversation = chats.conversations[index];
                         final selected = conversation.id == currentId;
-                        return Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 1),
-                          child: ListTile(
-                            dense: true,
-                            selected: selected,
-                            selectedTileColor: AppColors.accent.withValues(
-                              alpha: 0.12,
+                        final deleting = _deleting.contains(conversation.id);
+                        return KeyedSubtree(
+                          key: ValueKey(conversation.id),
+                          child: TweenAnimationBuilder<double>(
+                            tween: Tween<double>(
+                              begin: 1,
+                              end: deleting ? 0 : 1,
                             ),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            contentPadding: const EdgeInsets.only(
-                              left: 12,
-                              right: 4,
-                            ),
-                            title: Row(
-                              children: [
-                                if (conversation.pinned) ...[
-                                  Icon(
-                                    Icons.push_pin,
-                                    size: 12,
-                                    color: muted,
-                                  ),
-                                  const SizedBox(width: 4),
-                                ],
-                                Expanded(
-                                  child: Text(
-                                    conversation.title,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: theme.textTheme.bodyMedium?.copyWith(
-                                      fontSize: 14,
-                                      fontWeight: selected
-                                          ? FontWeight.w600
-                                          : FontWeight.w400,
+                            duration: const Duration(milliseconds: 300),
+                            curve: Curves.easeInCubic,
+                            builder: (context, value, child) {
+                              return ClipRect(
+                                child: Align(
+                                  alignment: Alignment.topCenter,
+                                  heightFactor: value,
+                                  child: Transform.translate(
+                                    offset: Offset(-24 * (1 - value), 0),
+                                    child: Opacity(
+                                      opacity: value,
+                                      child: child,
                                     ),
                                   ),
                                 ),
-                              ],
-                            ),
-                            subtitle: conversation.preview.isEmpty
-                                ? null
-                                : Text(
-                                    conversation.preview,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: theme.textTheme.bodySmall?.copyWith(
-                                      color: muted,
-                                      fontSize: 12,
+                              );
+                            },
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 1),
+                              child: ListTile(
+                                dense: true,
+                                selected: selected,
+                                selectedTileColor: AppColors.accent.withValues(
+                                  alpha: 0.12,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                contentPadding: const EdgeInsets.only(
+                                  left: 12,
+                                  right: 4,
+                                ),
+                                title: Row(
+                                  children: [
+                                    if (conversation.pinned) ...[
+                                      Icon(
+                                        Icons.push_pin,
+                                        size: 12,
+                                        color: muted,
+                                      ),
+                                      const SizedBox(width: 4),
+                                    ],
+                                    Expanded(
+                                      child: Text(
+                                        conversation.title,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: theme.textTheme.bodyMedium
+                                            ?.copyWith(
+                                              fontSize: 14,
+                                              fontWeight: selected
+                                                  ? FontWeight.w600
+                                                  : FontWeight.w400,
+                                            ),
+                                      ),
                                     ),
-                                  ),
-                            onTap: () => onSelect(conversation.id),
-                            onLongPress: () => _showActions(context, conversation),
-                            trailing: IconButton(
-                              iconSize: 18,
-                              visualDensity: VisualDensity.compact,
-                              onPressed: () => _showActions(context, conversation),
-                              icon: Icon(Icons.more_vert, color: muted),
+                                  ],
+                                ),
+                                subtitle: conversation.preview.isEmpty
+                                    ? null
+                                    : Text(
+                                        conversation.preview,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: theme.textTheme.bodySmall
+                                            ?.copyWith(
+                                              color: muted,
+                                              fontSize: 12,
+                                            ),
+                                      ),
+                                onTap: () => onSelect(conversation.id),
+                                onLongPress: () =>
+                                    _showActions(context, conversation),
+                                trailing: IconButton(
+                                  iconSize: 18,
+                                  visualDensity: VisualDensity.compact,
+                                  onPressed: () =>
+                                      _showActions(context, conversation),
+                                  icon: Icon(Icons.more_vert, color: muted),
+                                ),
+                              ),
                             ),
                           ),
                         );
