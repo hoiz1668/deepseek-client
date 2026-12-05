@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../billing/billing.dart';
 
@@ -81,12 +82,12 @@ class AppSettings {
 }
 
 class SettingsController extends ChangeNotifier {
-  SettingsController._(this._storage, this._settings, this._rates, this._ratesAt);
+  SettingsController._(this._prefs, this._settings, this._rates, this._ratesAt);
 
   static const String _key = 'app_settings_v1';
   static const String _ratesKey = 'fx_rates_v1';
 
-  final FlutterSecureStorage _storage;
+  final SharedPreferences _prefs;
   AppSettings _settings;
   Map<String, double> _rates;
   DateTime? _ratesAt;
@@ -103,13 +104,20 @@ class SettingsController extends ChangeNotifier {
   DateTime? get ratesUpdatedAt => _ratesAt;
 
   static Future<SettingsController> load() async {
-    const storage = FlutterSecureStorage();
+    final prefs = await SharedPreferences.getInstance();
+    const legacy = FlutterSecureStorage();
     var settings = const AppSettings();
 
     try {
-      final raw = await storage.read(key: _key);
+      // Один раз переносим настройки из старого secure storage в обычные
+      // prefs: они не секретны, а Keystore-запись на каждый toggle дорогая.
+      final current = prefs.getString(_key);
+      final legacyRaw =
+          current == null ? await legacy.read(key: _key) : null;
+      final raw = current ?? legacyRaw;
       if (raw != null && raw.isNotEmpty) {
         settings = AppSettings.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+        if (current == null) await prefs.setString(_key, raw);
       }
     } catch (_) {
       // повреждённые настройки — берём значения по умолчанию
@@ -118,7 +126,10 @@ class SettingsController extends ChangeNotifier {
     var rates = Map<String, double>.from(kFallbackRates);
     DateTime? ratesAt;
     try {
-      final raw = await storage.read(key: _ratesKey);
+      final current = prefs.getString(_ratesKey);
+      final legacyRaw =
+          current == null ? await legacy.read(key: _ratesKey) : null;
+      final raw = current ?? legacyRaw;
       if (raw != null && raw.isNotEmpty) {
         final json = jsonDecode(raw) as Map<String, dynamic>;
         final stored = json['rates'];
@@ -130,19 +141,20 @@ class SettingsController extends ChangeNotifier {
         }
         final at = json['updated_at'] as int?;
         if (at != null) ratesAt = DateTime.fromMillisecondsSinceEpoch(at);
+        if (current == null) await prefs.setString(_ratesKey, raw);
       }
     } catch (_) {
       // курсы не загрузились — останутся резервные
     }
 
-    return SettingsController._(storage, settings, rates, ratesAt);
+    return SettingsController._(prefs, settings, rates, ratesAt);
   }
 
   Future<void> update(AppSettings next) async {
     _settings = next;
     notifyListeners();
     try {
-      await _storage.write(key: _key, value: jsonEncode(next.toJson()));
+      await _prefs.setString(_key, jsonEncode(next.toJson()));
     } catch (_) {
       // настройки не критичны
     }
@@ -185,9 +197,9 @@ class SettingsController extends ChangeNotifier {
       _ratesAt = DateTime.now();
       notifyListeners();
 
-      await _storage.write(
-        key: _ratesKey,
-        value: jsonEncode({
+      await _prefs.setString(
+        _ratesKey,
+        jsonEncode({
           'updated_at': _ratesAt!.millisecondsSinceEpoch,
           'rates': _rates,
         }),

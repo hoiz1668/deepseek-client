@@ -63,7 +63,11 @@ class _ComposerState extends State<Composer> {
 
   void _send() {
     final text = widget.controller.text.trim();
-    if ((text.isEmpty && widget.attachments.isEmpty) || widget.streaming) return;
+    if ((text.isEmpty && widget.attachments.isEmpty) ||
+        widget.streaming ||
+        widget.uploading) {
+      return;
+    }
     widget.controller.clear();
     setState(() {});
     widget.onSend(text);
@@ -163,7 +167,6 @@ class _ComposerState extends State<Composer> {
                 enabledBorder: InputBorder.none,
                 focusedBorder: InputBorder.none,
               ),
-              onChanged: (_) => setState(() {}),
             ),
           ),
           Padding(
@@ -224,13 +227,18 @@ class _ComposerState extends State<Composer> {
                   ),
                 ),
                 const SizedBox(width: 6),
-                _SendButton(
-                  streaming: widget.streaming,
-                  enabled:
-                      widget.controller.text.trim().isNotEmpty ||
-                      widget.attachments.isNotEmpty,
-                  onSend: _send,
-                  onStop: widget.onStop,
+                ValueListenableBuilder<TextEditingValue>(
+                  valueListenable: widget.controller,
+                  builder: (context, value, _) {
+                    return _SendButton(
+                      streaming: widget.streaming,
+                      enabled: !widget.uploading &&
+                          (value.text.trim().isNotEmpty ||
+                              widget.attachments.isNotEmpty),
+                      onSend: _send,
+                      onStop: widget.onStop,
+                    );
+                  },
                 ),
               ],
             ),
@@ -251,7 +259,7 @@ class _AttachmentChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final path = attachment.localPath;
-    final isImage = attachment.isImage && path != null && File(path).existsSync();
+    final isImage = attachment.isImage && path != null && path.isNotEmpty;
 
     return Padding(
       padding: const EdgeInsets.only(right: 8),
@@ -268,7 +276,16 @@ class _AttachmentChip extends StatelessWidget {
             ),
             clipBehavior: Clip.antiAlias,
             child: isImage
-                ? Image.file(File(path), fit: BoxFit.cover)
+                ? Image.file(
+                    File(path),
+                    fit: BoxFit.cover,
+                    cacheWidth: 124,
+                    cacheHeight: 124,
+                    errorBuilder: (_, __, ___) => const Icon(
+                      Icons.broken_image_outlined,
+                      size: 18,
+                    ),
+                  )
                 : Padding(
                     padding: const EdgeInsets.all(6),
                     child: Column(

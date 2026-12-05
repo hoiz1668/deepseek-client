@@ -27,6 +27,9 @@ class MarkdownWithMath extends StatelessWidget {
       data: bundle.markdown,
       selectable: selectable,
       styleSheet: styleSheet,
+      // Ответ модели не должен автоматически тянуть изображения с
+      // произвольных URL или читать локальные file:// файлы.
+      imageBuilder: (uri, title, alt) => const SizedBox.shrink(),
       extensionSet: bundle.segments.isEmpty
           ? null
           : md.ExtensionSet(

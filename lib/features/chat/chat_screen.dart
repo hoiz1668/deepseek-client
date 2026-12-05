@@ -8,6 +8,7 @@ import 'package:share_plus/share_plus.dart';
 import '../../app/app_services.dart';
 import '../../app/theme.dart';
 import '../../core/models/models.dart';
+import '../../core/tools/client_tools.dart';
 import '../chat/chat_controller.dart';
 import 'widgets/composer.dart';
 import 'widgets/message_view.dart';
@@ -94,7 +95,20 @@ class _ChatScreenState extends State<ChatScreen> {
         if (files.isEmpty) return;
         final path = files.first.path;
         if (path == null) return;
-        final text = await File(path).readAsString();
+        final file = File(path);
+        final length = await file.length();
+        if (length > ClientTools.maxFileBytes) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Файл слишком большой для передачи модели (максимум 512 КБ).',
+              ),
+            ),
+          );
+          return;
+        }
+        final text = await file.readAsString();
         await widget.controller.resolveTool(
           message.id,
           callId,
@@ -243,30 +257,60 @@ class _ChatScreenState extends State<ChatScreen> {
                         final message = messages[messages.length - 1 - index];
                         final isLast = index == 0;
                         final variants = controller.branchCount(message.id);
-                        return MessageView(
-                          message: message,
-                          streaming: controller.streaming,
-                          settings: controller.settings,
-                          tts: widget.services.tts,
-                          liveToolCalls: controller.liveToolCalls,
-                          variantCount: variants,
-                          variantIndex: variants > 1
-                              ? controller.branchIndex(message.id)
-                              : 0,
-                          onSwitchVariant: variants > 1
-                              ? (delta) =>
-                                    controller.switchBranch(message.id, delta)
-                              : null,
-                          onResolveTool: (call, allow) =>
-                              _resolveTool(message, call, allow),
-                          onShareText: (text) => SharePlus.instance.share(
-                            ShareParams(text: text),
-                          ),
-                          onRegenerate: isLast &&
-                                  message.role == MessageRole.assistant &&
-                                  !controller.streaming
-                              ? controller.regenerate
-                              : null,
+
+                        Widget buildMessageView(ChatMessage current) {
+                          return MessageView(
+                            message: current,
+                            streaming: controller.streaming,
+                            settings: controller.settings,
+                            tts: widget.services.tts,
+                            liveToolCalls: controller.liveToolCalls,
+                            variantCount: variants,
+                            variantIndex: variants > 1
+                                ? controller.branchIndex(current.id)
+                                : 0,
+                            onSwitchVariant: variants > 1
+                                ? (delta) => controller.switchBranch(
+                                    current.id,
+                                    delta,
+                                  )
+                                : null,
+                            onResolveTool: (call, allow) =>
+                                _resolveTool(current, call, allow),
+                            onShareText: (text) => SharePlus.instance.share(
+                              ShareParams(text: text),
+                            ),
+                            onRegenerate: isLast &&
+                                    current.role == MessageRole.assistant &&
+                                    !controller.streaming
+                                ? controller.regenerate
+                                : null,
+                          );
+                        }
+
+                        if (message.status == MessageStatus.streaming) {
+                          // Перестраивается только активный пузырь, а не
+                          // весь список и исторические markdown-сообщения.
+                          return ValueListenableBuilder<StreamingDraft?>(
+                            key: ValueKey(message.id),
+                            valueListenable: controller.liveDraft,
+                            builder: (context, draft, _) {
+                              final current =
+                                  draft != null &&
+                                      draft.messageId == message.id
+                                  ? message.copyWith(
+                                      content: draft.content,
+                                      reasoning: draft.reasoning,
+                                    )
+                                  : message;
+                              return buildMessageView(current);
+                            },
+                          );
+                        }
+
+                        return KeyedSubtree(
+                          key: ValueKey(message.id),
+                          child: buildMessageView(message),
                         );
                       },
                     ),

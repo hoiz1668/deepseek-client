@@ -41,6 +41,20 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
+      - name: Verify release signing secrets
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_PASSWORD KEY_ALIAS; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Secret $name is not configured"
+              exit 1
+            fi
+          done
+
       - name: Restore release keystore
         run: |
           echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 --decode > android/app/release.jks
@@ -52,7 +66,11 @@ jobs:
           EOF
 
       - name: Build release APK
-        run: flutter build apk --release --build-name "${TAG#v}"
+        run: |
+          BUILD_NUMBER=$((1000 + ${{ github.run_number }}))
+          flutter build apk --release \
+            --build-name "${TAG#v}" \
+            --build-number "$BUILD_NUMBER"
         env:
           TAG: ${{ steps.tag.outputs.name }}
 

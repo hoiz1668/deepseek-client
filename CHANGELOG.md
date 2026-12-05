@@ -4,6 +4,48 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.0] - 2026-12-06
+
+### Security
+
+- SQLCipher encryption for the local history database; the database key is
+  stored separately in the Android Keystore.
+- Safer imports: path traversal in DeepSeek ZIP archives is blocked, imported
+  chats cannot auto-upload arbitrary local files, and existing history is
+  never overwritten by conflicting IDs.
+- OTA APK verification: package name, signing certificate and versionCode are
+  checked by Android PackageManager before opening the installer.
+- Android backup disabled; cleartext traffic disabled.
+- Markdown images from model output are no longer loaded; external links are
+  restricted to HTTP/HTTPS.
+- Native filename sanitisation for `save_file`; tool confirmation shows a
+  content preview.
+
+### Added
+
+- FTS5 search over message content, chat titles and previews with LIKE fallback.
+- Draft persistence during streaming and automatic recovery after process death.
+- Release pipeline checks signing secrets and derives a monotonic versionCode
+  from `1000 + github.run_number`.
+
+### Changed
+
+- Settings and FX rates moved from secure storage to SharedPreferences.
+- Streaming no longer rebuilds the whole chat or reparses markdown on every
+  delta; only the active bubble updates.
+- ZIP import and JSON export/import move heavy work off the UI isolate.
+- Attachment files are deleted together with their chats when owned by the app.
+
+### Fixed
+
+- `awaitingTool` status no longer becomes `done` after restart.
+- Double-tap request races and Stop/stream finalization races.
+- SSE streams without `[DONE]`/`finish_reason` are treated as interrupted.
+- Cache hit/miss token accounting and cost estimation.
+- v6 migration now preserves branches instead of chaining variants.
+- Chat state is reset when switching conversations; delete-all no longer
+  leaves a live controller writing into a deleted conversation.
+
 ## [1.5.0] — 2026-12-05
 
 ### Added

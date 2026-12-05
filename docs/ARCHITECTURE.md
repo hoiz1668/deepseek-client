@@ -256,6 +256,7 @@ class StreamDone     extends ChatEvent { final String? finishReason; final Strin
 ## 7. Безопасность и приватность
 
 - Ключ — только в `flutter_secure_storage` (Android Keystore). Опционально `local_auth` (отпечаток) для доступа к ключу.
+- SQLite-база истории зашифрована SQLCipher; ключ БД хранится отдельно в Android Keystore.
 - `android:allowBackup="false"`, исключение secure-prefs из авто-бэкапа.
 - Опционально `FLAG_SECURE` (запрет скриншотов) — выключатель в настройках.
 - Ни ключ, ни полные запросы не уходят в логи/аналитику. Аналитики в MVP нет вовсе.

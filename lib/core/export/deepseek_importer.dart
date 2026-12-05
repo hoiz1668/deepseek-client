@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:archive/archive.dart';
+import 'package:flutter/foundation.dart';
+import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../db/chat_repository.dart';
@@ -30,6 +32,11 @@ class DeepSeekImportResult {
 class DeepSeekImporter {
   DeepSeekImporter(this.repository);
 
+  static const int maxArchiveBytes = 200 * 1024 * 1024;
+  static const int maxUncompressedBytes = 400 * 1024 * 1024;
+  static const int maxArchiveEntries = 20000;
+  static const int maxEntryBytes = 50 * 1024 * 1024;
+
   final ChatRepository repository;
 
   Future<DeepSeekImportResult> importZip(
@@ -37,85 +44,125 @@ class DeepSeekImporter {
     ImportProgressCallback? onProgress,
   }) async {
     onProgress?.call(0, 0, 'Читаю архив…');
-    final bytes = await file.readAsBytes();
-    final archive = ZipDecoder().decodeBytes(bytes, verify: false);
-
-    final entries = <String, ArchiveFile>{};
-    for (final entry in archive) {
-      if (entry.isFile) entries[entry.name] = entry;
+    final fileLength = await file.length();
+    if (fileLength > maxArchiveBytes) {
+      throw const FormatException('ZIP слишком большой');
     }
 
-    final manifest = entries['manifest.json'];
-    if (manifest == null) {
-      throw const FormatException('В архиве нет manifest.json');
-    }
-    final manifestJson = jsonDecode(utf8.decode(manifest.content));
-    if (manifestJson is! Map || manifestJson['export_format_version'] != 3) {
-      throw const FormatException('Неизвестная версия экспорта DeepSeek');
-    }
-
-    final imageRoot = await _imageRoot();
-    var conversations = 0;
-    var messages = 0;
-    var images = 0;
-
-    final sessionEntries = entries.entries
-        .where(
-          (entry) =>
-              entry.key.startsWith('chat_sessions/') &&
-              entry.key.endsWith('.json') &&
-              !entry.key.contains('_files/'),
-        )
-        .toList();
-    final total = sessionEntries.length;
-    var done = 0;
-
-    for (final entry in sessionEntries) {
-      try {
-        final session = jsonDecode(utf8.decode(entry.value.content));
-        if (session is! Map<String, dynamic>) continue;
-        final title = (session['title'] as String?)?.trim();
-        onProgress?.call(
-          done,
-          total,
-          title == null || title.isEmpty
-              ? 'Импортирую диалог ${done + 1} из $total…'
-              : 'Импортирую «$title»…',
-        );
-        final result = await _importSession(session, entries, imageRoot);
-        conversations++;
-        messages += result.messages;
-        images += result.images;
-      } catch (_) {
-        // Повреждённый диалог пропускаем, остальные импортируем.
-      }
-      done++;
-      onProgress?.call(done, total, 'Импортировано $done из $total');
-      // Даём интерфейсу перерисовать прогресс.
-      await Future<void>.delayed(Duration.zero);
-    }
-
-    return DeepSeekImportResult(
-      conversations: conversations,
-      messages: messages,
-      images: images,
+    final temporary = await getTemporaryDirectory();
+    final staging = Directory(
+      p.join(
+        temporary.path,
+        'deepseek-import-${DateTime.now().microsecondsSinceEpoch}',
+      ),
     );
+    await staging.create(recursive: true);
+
+    try {
+      onProgress?.call(0, 0, 'Распаковываю архив…');
+      // Распаковка и CRC-проверка ZIP выполняются в отдельном изоляте:
+      // большой экспорт не блокирует UI-поток.
+      final extracted = await compute(_extractArchive, {
+        'path': file.path,
+        'staging': staging.path,
+      });
+
+      final entries = <String, String>{};
+      for (final item in extracted) {
+        final name = item['name'];
+        final path = item['path'];
+        if (name is String && path is String) entries[name] = path;
+      }
+
+      final manifestPath = entries['manifest.json'];
+      if (manifestPath == null) {
+        throw const FormatException('В архиве нет manifest.json');
+      }
+      final manifestJson = jsonDecode(
+        await File(manifestPath).readAsString(),
+      );
+      if (manifestJson is! Map ||
+          manifestJson['export_format_version'] != 3) {
+        throw const FormatException('Неизвестная версия экспорта DeepSeek');
+      }
+
+      final imageRoot = await _imageRoot();
+      var conversations = 0;
+      var messages = 0;
+      var images = 0;
+
+      final sessionEntries = entries.entries
+          .where(
+            (entry) =>
+                entry.key.startsWith('chat_sessions/') &&
+                entry.key.endsWith('.json') &&
+                !entry.key.contains('_files/'),
+          )
+          .toList();
+      final total = sessionEntries.length;
+      var done = 0;
+
+      for (final entry in sessionEntries) {
+        try {
+          final session = jsonDecode(
+            await File(entry.value).readAsString(),
+          );
+          if (session is! Map<String, dynamic>) continue;
+          final title = (session['title'] as String?)?.trim();
+          onProgress?.call(
+            done,
+            total,
+            title == null || title.isEmpty
+                ? 'Импортирую диалог ${done + 1} из $total…'
+                : 'Импортирую «$title»…',
+          );
+          final result = await _importSession(session, entries, imageRoot);
+          if (result.messages > 0) {
+            conversations++;
+            messages += result.messages;
+            images += result.images;
+          }
+        } catch (_) {
+          // Повреждённый диалог пропускаем, остальные импортируем.
+        }
+        done++;
+        onProgress?.call(done, total, 'Импортировано $done из $total');
+        // Даём интерфейсу перерисовать прогресс.
+        await Future<void>.delayed(Duration.zero);
+      }
+
+      return DeepSeekImportResult(
+        conversations: conversations,
+        messages: messages,
+        images: images,
+      );
+    } finally {
+      try {
+        await staging.delete(recursive: true);
+      } catch (_) {}
+    }
   }
 
   Future<Directory> _imageRoot() async {
     final base = await getApplicationDocumentsDirectory();
     final dir = Directory('${base.path}/imported_images');
-    if (!dir.existsSync()) dir.createSync(recursive: true);
+    if (!await dir.exists()) await dir.create(recursive: true);
     return dir;
   }
 
   Future<({int messages, int images})> _importSession(
     Map<String, dynamic> session,
-    Map<String, ArchiveFile> entries,
+    Map<String, String> entries,
     Directory imageRoot,
   ) async {
     final sessionId = (session['id'] as String? ?? '').trim();
     if (sessionId.isEmpty) throw const FormatException('Нет id диалога');
+
+    // Повторный импорт не должен молча перезаписывать уже существующий
+    // диалог (ID приходят из архива и не являются доверенными).
+    if (await repository.conversation('imp_$sessionId') != null) {
+      return (messages: 0, images: 0);
+    }
 
     final rawMessages = session['messages'];
     if (rawMessages is! List) throw const FormatException('Нет сообщений');
@@ -126,8 +173,12 @@ class DeepSeekImporter {
 
     var images = 0;
     final imported = <ChatMessage>[];
-    final sessionDir = Directory('${imageRoot.path}/$sessionId');
-    if (!sessionDir.existsSync()) sessionDir.createSync(recursive: true);
+    // Идентификатор сессии приходит из ZIP и может содержать `../` или
+    // абсолютный путь. В путь попадает только безопасный сегмент.
+    final safeSessionId =
+        '${_safeSegment(sessionId, fallback: 'session')}_${_shortHash(sessionId)}';
+    final sessionDir = Directory(p.join(imageRoot.path, safeSessionId));
+    if (!await sessionDir.exists()) await sessionDir.create(recursive: true);
 
     var index = 0;
     for (final raw in rawMessages) {
@@ -238,17 +289,18 @@ class DeepSeekImporter {
       updatedAt: updated,
     );
 
-    await repository.saveConversation(conversation);
-    for (final message in imported) {
-      await repository.saveMessage(message);
-    }
+    final stored = await repository.importConversationIfAbsent(
+      conversation,
+      imported,
+    );
+    if (!stored) return (messages: 0, images: 0);
 
     return (messages: imported.length, images: images);
   }
 
   Future<Attachment?> _attachment(
     Map<String, dynamic> item,
-    Map<String, ArchiveFile> entries,
+    Map<String, String> entries,
     Directory sessionDir,
   ) async {
     final fileName = (item['file_name'] as String? ?? 'file').trim();
@@ -263,21 +315,65 @@ class DeepSeekImporter {
 
     final exportPath = item['export_path'] as String?;
     if (exportPath == null) return null;
-    final entry = entries[exportPath];
-    if (entry == null) return null;
+    final stagedPath = entries[exportPath];
+    if (stagedPath == null) return null;
 
-    final safeName = fileName.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
-    final path = '${sessionDir.path}/${fileId.isEmpty ? 'img' : fileId}_$safeName';
-    final file = File(path);
-    await file.writeAsBytes(entry.content, flush: true);
+    final safeName = _safeFileName(fileName);
+    final safeFileId = _safeSegment(
+      fileId.isEmpty ? 'img' : fileId,
+      fallback: 'img',
+    );
+    final path = p.normalize(
+      p.join(
+        sessionDir.path,
+        '${safeFileId}_${_shortHash(fileId)}_$safeName',
+      ),
+    );
+    if (!p.isWithin(sessionDir.path, path)) return null;
+
+    final file = await File(stagedPath).copy(path);
+    final length = await file.length();
 
     return Attachment(
       fileId: '',
       filename: fileName,
-      bytes: file.lengthSync(),
+      bytes: length,
       isImage: true,
       localPath: path,
     );
+  }
+
+  /// Оставляет только безопасный сегмент имени: буквы, цифры, точка, дефис
+  /// и подчёркивание. Точки в начале/конце и последовательности `..`
+  /// удаляются, чтобы сегмент не мог стать `.` или `..`.
+  static String _safeSegment(String value, {required String fallback}) {
+    var cleaned = value.trim().replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
+    cleaned = cleaned.replaceAll(RegExp(r'\.{2,}'), '_');
+    cleaned = cleaned.replaceAll(RegExp(r'^[._]+|[._]+$'), '');
+    if (cleaned.isEmpty || cleaned == '.' || cleaned == '..') {
+      return fallback;
+    }
+    return cleaned.length > 64 ? cleaned.substring(0, 64) : cleaned;
+  }
+
+  static String _safeFileName(String value) {
+    var cleaned = value.trim().replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
+    cleaned = cleaned.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (cleaned.isEmpty || cleaned == '.' || cleaned == '..') {
+      return 'file';
+    }
+    return cleaned.length > 120 ? cleaned.substring(0, 120) : cleaned;
+  }
+
+  /// Стабильный короткий хеш (FNV-1a) для различения сессий/файлов, которые
+  /// после санитизации получили одинаковое имя.
+  static String _shortHash(String value) {
+    var hash = 0x811c9dc5;
+    for (final codeUnit in value.codeUnits) {
+      hash ^= codeUnit;
+      hash = (hash * 0x01000193) & 0xffffffff;
+    }
+    return hash.toRadixString(16).padLeft(8, '0');
   }
 
   String? _toolBlocks(List<Map<String, dynamic>> fragments, String messageId) {
@@ -379,4 +475,39 @@ class DeepSeekImporter {
     if (value is! String) return null;
     return DateTime.tryParse(value)?.toLocal();
   }
+}
+
+/// Выполняется в фоновом изоляте. Возвращает только имена и пути уже
+/// распакованных файлов, не передавая байты обратно через isolate boundary.
+List<Map<String, Object?>> _extractArchive(Map<String, Object?> args) {
+  final path = args['path'] as String;
+  final staging = args['staging'] as String;
+  final file = File(path);
+  if (file.lengthSync() > DeepSeekImporter.maxArchiveBytes) {
+    throw const FormatException('ZIP слишком большой');
+  }
+
+  final archive = ZipDecoder().decodeBytes(
+    file.readAsBytesSync(),
+    verify: true,
+  );
+  if (archive.length > DeepSeekImporter.maxArchiveEntries) {
+    throw const FormatException('Слишком много файлов в архиве');
+  }
+
+  var totalUncompressed = 0;
+  var index = 0;
+  final result = <Map<String, Object?>>[];
+  for (final entry in archive) {
+    if (!entry.isFile) continue;
+    totalUncompressed += entry.size;
+    if (entry.size > DeepSeekImporter.maxEntryBytes ||
+        totalUncompressed > DeepSeekImporter.maxUncompressedBytes) {
+      throw const FormatException('Архив слишком большой после распаковки');
+    }
+    final output = File(p.join(staging, 'entry_${index++}'));
+    output.writeAsBytesSync(entry.content, flush: true);
+    result.add({'name': entry.name, 'path': output.path});
+  }
+  return result;
 }

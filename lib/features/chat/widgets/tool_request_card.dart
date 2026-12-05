@@ -200,7 +200,11 @@ class ToolRequestCard extends StatelessWidget {
           : '$reason\nСодержимое выбранного файла уйдёт в DeepSeek.';
     }
     if (name == 'save_file') {
-      return 'Файл будет записан в папку приложения.';
+      final content = args['content'] as String? ?? '';
+      final preview = content.length > 240
+          ? '${content.substring(0, 240)}…'
+          : content;
+      return 'Будет записан файл в папку приложения.\n\n$preview';
     }
     return null;
   }

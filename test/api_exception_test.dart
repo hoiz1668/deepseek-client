@@ -21,6 +21,23 @@ void main() {
     });
   });
 
+  group('MessageStatus', () {
+    test('awaitingTool переживает запись и чтение из БД', () {
+      for (final status in MessageStatus.values) {
+        final message = ChatMessage(
+          id: 'm1',
+          conversationId: 'c1',
+          seq: 0,
+          role: MessageRole.assistant,
+          status: status,
+          createdAt: DateTime.fromMillisecondsSinceEpoch(1000),
+        );
+        final restored = ChatMessage.fromDb(message.toDb());
+        expect(restored.status, status, reason: 'status=$status');
+      }
+    });
+  });
+
   group('Conversation', () {
     test('переживает сериализацию в БД', () {
       final conversation = Conversation(

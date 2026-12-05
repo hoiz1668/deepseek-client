@@ -9,8 +9,21 @@ import '../../core/billing/billing.dart';
 import '../../core/db/chat_repository.dart';
 import '../../core/models/models.dart';
 import '../../core/storage/key_store.dart';
+import '../../core/storage/local_file_policy.dart';
 import '../../core/storage/settings_controller.dart';
 import '../../core/tools/client_tools.dart';
+
+class StreamingDraft {
+  const StreamingDraft({
+    required this.messageId,
+    required this.content,
+    required this.reasoning,
+  });
+
+  final String messageId;
+  final String content;
+  final String reasoning;
+}
 
 class ChatController extends ChangeNotifier {
   ChatController({
@@ -45,10 +58,28 @@ class ChatController extends ChangeNotifier {
   List<ChatMessage> _all = [];
   Map<String, ChatMessage> _byId = {};
   Map<String?, List<ChatMessage>> _children = {};
+  double? _totalCostCache;
+  int? _totalTokensCache;
 
   ChatSession? _session;
   Timer? _notifyTimer;
+  Timer? _liveTimer;
+  Timer? _draftTimer;
+  Future<void> _draftQueue = Future<void>.value();
+  String? _liveMessageId;
+  StringBuffer? _liveContent;
+  StringBuffer? _liveReasoning;
   bool _disposed = false;
+  bool _liveDraftDisposed = false;
+
+  /// Живой текст активного ответа. Слушает только виджет активного
+  /// сообщения, поэтому исторические сообщения не перестраиваются на
+  /// каждый delta.
+  final ValueNotifier<StreamingDraft?> liveDraft =
+      ValueNotifier<StreamingDraft?>(null);
+  bool _busy = false;
+  bool _cancelPending = false;
+  int _streamGeneration = 0;
   int _transportRetries = 0;
 
   bool get _toolsActive => settings.tools && !conversation.webSearch;
@@ -56,6 +87,16 @@ class ChatController extends ChangeNotifier {
   // ---------------------------------------------------------------- загрузка
 
   Future<void> load() async {
+    try {
+      await _load();
+    } catch (error) {
+      loading = false;
+      conversationError = 'Не удалось загрузить чат: $error';
+      _safeNotify();
+    }
+  }
+
+  Future<void> _load() async {
     final all = await repository.allMessages(conversation.id);
     _applyAll(all);
 
@@ -80,6 +121,8 @@ class ChatController extends ChangeNotifier {
 
   void _applyAll(List<ChatMessage> all) {
     _all = all;
+    _totalCostCache = null;
+    _totalTokensCache = null;
     _byId = {for (final message in all) message.id: message};
 
     final children = <String?, List<ChatMessage>>{};
@@ -87,10 +130,7 @@ class ChatController extends ChangeNotifier {
       (children[message.parentId] ??= []).add(message);
     }
     for (final list in children.values) {
-      list.sort((a, b) {
-        final byDate = a.createdAt.compareTo(b.createdAt);
-        return byDate != 0 ? byDate : a.id.compareTo(b.id);
-      });
+      list.sort(_compareMessages);
     }
     _children = children;
     _rebuildPath();
@@ -127,6 +167,8 @@ class ChatController extends ChangeNotifier {
   }
 
   void _trackMessage(ChatMessage message) {
+    _totalCostCache = null;
+    _totalTokensCache = null;
     _byId[message.id] = message;
     final index = _all.indexWhere((m) => m.id == message.id);
     if (index == -1) {
@@ -142,7 +184,16 @@ class ChatController extends ChangeNotifier {
     } else {
       siblings[siblingIndex] = message;
     }
+    siblings.sort(_compareMessages);
     _children[message.parentId] = siblings;
+  }
+
+  static int _compareMessages(ChatMessage a, ChatMessage b) {
+    final byDate = a.createdAt.compareTo(b.createdAt);
+    if (byDate != 0) return byDate;
+    final byVariant = a.variant.compareTo(b.variant);
+    if (byVariant != 0) return byVariant;
+    return a.id.compareTo(b.id);
   }
 
   // --------------------------------------------------------------- ветки
@@ -250,40 +301,70 @@ class ChatController extends ChangeNotifier {
       if (message.attachments.isEmpty) continue;
 
       var changed = false;
-      final updated = <Attachment>[];
-      for (final attachment in message.attachments) {
+      final updated = List<Attachment?>.filled(
+        message.attachments.length,
+        null,
+      );
+      final pending = <int, String>{};
+      for (var j = 0; j < message.attachments.length; j++) {
+        final attachment = message.attachments[j];
         if (attachment.fileId.isNotEmpty ||
             !attachment.isImage ||
             attachment.localPath == null) {
-          updated.add(attachment);
+          updated[j] = attachment;
           continue;
         }
-        try {
-          final uploaded = await api.uploadFile(
-            apiKey: apiKey,
-            path: attachment.localPath!,
-            filename: attachment.filename,
-            mime: attachment.mime,
-            isImage: true,
-          );
-          updated.add(
-            Attachment(
-              fileId: uploaded.fileId,
-              filename: attachment.filename,
-              mime: attachment.mime,
-              bytes: uploaded.bytes,
-              isImage: true,
-              localPath: attachment.localPath,
-            ),
-          );
-          changed = true;
-        } catch (_) {
-          updated.add(attachment);
+
+        // Импортированный чат не должен уметь отправить произвольный файл.
+        // Разрешаем только изображения из управляемого каталога.
+        final safePath = await LocalFilePolicy.safeImportedImage(
+          attachment.localPath,
+        );
+        if (safePath == null) {
+          updated[j] = attachment;
+          continue;
+        }
+        pending[j] = safePath;
+      }
+
+      if (pending.isNotEmpty) {
+        final entries = pending.entries.toList(growable: false);
+        final results = await Future.wait(
+          entries.map((entry) async {
+            final attachment = message.attachments[entry.key];
+            try {
+              final uploaded = await api.uploadFile(
+                apiKey: apiKey,
+                path: entry.value,
+                filename: attachment.filename,
+                mime: attachment.mime,
+                isImage: true,
+              );
+              return MapEntry(
+                entry.key,
+                Attachment(
+                  fileId: uploaded.fileId,
+                  filename: attachment.filename,
+                  mime: attachment.mime,
+                  bytes: uploaded.bytes,
+                  isImage: true,
+                  localPath: entry.value,
+                ),
+              );
+            } catch (_) {
+              return MapEntry(entry.key, attachment);
+            }
+          }),
+        );
+        for (final result in results) {
+          updated[result.key] = result.value;
+          if (result.value.fileId.isNotEmpty) changed = true;
         }
       }
 
       if (changed) {
-        messages[i] = message.copyWith(attachments: updated);
+        final attachments = updated.cast<Attachment>();
+        messages[i] = message.copyWith(attachments: attachments);
         _trackMessage(messages[i]);
         await repository.saveMessage(messages[i]);
       }
@@ -292,112 +373,173 @@ class ChatController extends ChangeNotifier {
 
   // -------------------------------------------------------------- отправка
 
+  /// Синхронно занимает «замок» операции. Вызывается до первого await,
+  /// поэтому двойной тап не успевает создать два запроса.
+  bool _beginOperation() {
+    if (_busy || streaming) return false;
+    _busy = true;
+    _cancelPending = false;
+    return true;
+  }
+
   Future<void> send(String text, {List<Attachment>? attachments}) async {
     final trimmed = text.trim();
     final files = attachments ?? pendingAttachments;
-    if ((trimmed.isEmpty && files.isEmpty) || streaming) return;
-    if (messages.any((m) => m.status == MessageStatus.awaitingTool)) {
-      conversationError = 'Сначала разрешите или отклоните запрос инструмента.';
+    if (trimmed.isEmpty && files.isEmpty) return;
+    if (uploading) {
+      conversationError = 'Дождитесь завершения загрузки файла.';
       _safeNotify();
       return;
     }
+    if (!_beginOperation()) return;
 
-    final apiKey = await keyStore.read();
-    if (apiKey == null) {
-      conversationError = 'API-ключ не задан. Откройте настройки и добавьте ключ.';
+    try {
+      if (messages.any((m) => m.status == MessageStatus.awaitingTool)) {
+        conversationError = 'Сначала разрешите или отклоните запрос инструмента.';
+        _safeNotify();
+        return;
+      }
+
+      final apiKey = await keyStore.read();
+      if (_disposed) return;
+      if (apiKey == null) {
+        conversationError = 'API-ключ не задан. Откройте настройки и добавьте ключ.';
+        _safeNotify();
+        return;
+      }
+
+      if (files.any((a) => a.isImage) &&
+          conversation.model != 'deepseek-flash') {
+        await setModel('deepseek-flash');
+        if (_disposed) return;
+      }
+
+      conversationError = null;
+      _transportRetries = 0;
+      final now = DateTime.now();
+
+      final parentId = conversation.currentMessageId ?? _deepestLeafId();
+      final userMessage = ChatMessage(
+        id: _uuid.v4(),
+        conversationId: conversation.id,
+        seq: messages.length,
+        role: MessageRole.user,
+        content: trimmed,
+        attachments: files,
+        parentId: parentId,
+        createdAt: now,
+      );
+      await repository.saveMessage(userMessage);
+      _trackMessage(userMessage);
+      if (_disposed) return;
+
+      final assistant = ChatMessage(
+        id: _uuid.v4(),
+        conversationId: conversation.id,
+        seq: messages.length + 1,
+        role: MessageRole.assistant,
+        status: MessageStatus.streaming,
+        parentId: userMessage.id,
+        createdAt: now,
+      );
+      await repository.saveMessage(assistant);
+      _trackMessage(assistant);
+      if (_disposed) return;
+
+      pendingAttachments = [];
+      await _setCurrent(assistant.id);
+      await _applyAutoTitle(trimmed.isEmpty ? files.first.filename : trimmed);
+      await repository.touchConversation(
+        conversation.id,
+        preview: trimmed.isEmpty ? files.first.filename : trimmed,
+      );
       _safeNotify();
-      return;
+
+      await _startStream(apiKey);
+    } finally {
+      _busy = false;
     }
-
-    if (files.any((a) => a.isImage) && conversation.model != 'deepseek-flash') {
-      await setModel('deepseek-flash');
-    }
-
-    conversationError = null;
-    _transportRetries = 0;
-    final now = DateTime.now();
-
-    final parentId = conversation.currentMessageId ?? _deepestLeafId();
-    final userMessage = ChatMessage(
-      id: _uuid.v4(),
-      conversationId: conversation.id,
-      seq: messages.length,
-      role: MessageRole.user,
-      content: trimmed,
-      attachments: files,
-      parentId: parentId,
-      createdAt: now,
-    );
-    await repository.saveMessage(userMessage);
-    _trackMessage(userMessage);
-
-    final assistant = ChatMessage(
-      id: _uuid.v4(),
-      conversationId: conversation.id,
-      seq: messages.length + 1,
-      role: MessageRole.assistant,
-      status: MessageStatus.streaming,
-      parentId: userMessage.id,
-      createdAt: now,
-    );
-    await repository.saveMessage(assistant);
-    _trackMessage(assistant);
-
-    pendingAttachments = [];
-    await _setCurrent(assistant.id);
-    await _applyAutoTitle(trimmed.isEmpty ? files.first.filename : trimmed);
-    await repository.touchConversation(
-      conversation.id,
-      preview: trimmed.isEmpty ? files.first.filename : trimmed,
-    );
-    _safeNotify();
-
-    await _startStream(apiKey);
   }
 
   Future<void> stop() async {
+    // Инвалидируем и уже запущенный стрим, и подготовку, которая ещё ждёт
+    // завершения загрузки вложений.
+    _cancelPending = true;
+    _streamGeneration++;
     final session = _session;
     _session = null;
     if (session != null) await session.stop();
-    if (!streaming) return;
+    if (!streaming) {
+      await _flushDraft();
+      final streamingIndex = messages.lastIndexWhere(
+        (m) => m.status == MessageStatus.streaming,
+      );
+      if (streamingIndex != -1) {
+        await _persistLastAssistant(
+          MessageStatus.cancelled,
+          content: _liveContent?.toString(),
+          reasoning: _liveReasoning?.toString(),
+        );
+        _clearLive();
+        _safeNotify();
+      }
+      return;
+    }
     streaming = false;
     liveToolCalls = [];
-    await _persistLastAssistant(MessageStatus.cancelled);
+    final content = _liveContent?.toString();
+    final reasoning = _liveReasoning?.toString();
+    await _flushDraft();
+    await _persistLastAssistant(
+      MessageStatus.cancelled,
+      content: content,
+      reasoning: reasoning,
+    );
+    _clearLive();
     _safeNotify();
   }
 
   Future<void> regenerate() async {
-    if (streaming) return;
-    final apiKey = await keyStore.read();
-    if (apiKey == null) {
-      conversationError = 'API-ключ не задан. Откройте настройки и добавьте ключ.';
+    if (!_beginOperation()) return;
+
+    try {
+      final apiKey = await keyStore.read();
+      if (_disposed) return;
+      if (apiKey == null) {
+        conversationError = 'API-ключ не задан. Откройте настройки и добавьте ключ.';
+        _safeNotify();
+        return;
+      }
+
+      final lastAssistant = messages.lastIndexWhere(
+        (m) => m.role == MessageRole.assistant,
+      );
+      if (lastAssistant == -1) return;
+      final target = messages[lastAssistant];
+      final variant =
+          await repository.maxVariant(conversation.id, target.seq) + 1;
+
+      conversationError = null;
+      _transportRetries = 0;
+      final next = ChatMessage(
+        id: _uuid.v4(),
+        conversationId: conversation.id,
+        seq: target.seq,
+        role: MessageRole.assistant,
+        status: MessageStatus.streaming,
+        parentId: target.parentId,
+        variant: variant,
+        createdAt: DateTime.now(),
+      );
+      await repository.saveMessage(next);
+      _trackMessage(next);
+      await _setCurrent(next.id);
       _safeNotify();
-      return;
+
+      await _startStream(apiKey);
+    } finally {
+      _busy = false;
     }
-
-    final lastAssistant = messages.lastIndexWhere(
-      (m) => m.role == MessageRole.assistant,
-    );
-    if (lastAssistant == -1) return;
-    final target = messages[lastAssistant];
-
-    conversationError = null;
-    _transportRetries = 0;
-    final next = ChatMessage(
-      id: _uuid.v4(),
-      conversationId: conversation.id,
-      seq: target.seq,
-      role: MessageRole.assistant,
-      status: MessageStatus.streaming,
-      parentId: target.parentId,
-      createdAt: DateTime.now(),
-    );
-    await repository.saveMessage(next);
-    _trackMessage(next);
-    await _setCurrent(next.id);
-    _safeNotify();
-
-    await _startStream(apiKey);
   }
 
   // --------------------------------------------------- настройки диалога
@@ -442,12 +584,33 @@ class ChatController extends ChangeNotifier {
   // -------------------------------------------------------------- стриминг
 
   Future<void> _startStream(String apiKey) async {
+    if (_disposed) return;
+
+    _draftTimer?.cancel();
+    final generation = ++_streamGeneration;
+    if (_cancelPending) {
+      streaming = false;
+      await _persistLastAssistant(MessageStatus.cancelled);
+      _safeNotify();
+      return;
+    }
+
     streaming = true;
     conversationError = null;
     liveToolCalls = [];
     _safeNotify();
 
     await _ensureImagesUploaded(apiKey);
+
+    // Пока грузились вложения, пользователь мог нажать Stop или уйти в
+    // другой чат. В этом случае запрос уже не нужен.
+    if (_disposed) return;
+    if (generation != _streamGeneration || _cancelPending) {
+      streaming = false;
+      await _persistLastAssistant(MessageStatus.cancelled);
+      _safeNotify();
+      return;
+    }
 
     final placeholderId = conversation.currentMessageId;
     final payload = <Map<String, dynamic>>[];
@@ -465,6 +628,10 @@ class ChatController extends ChangeNotifier {
     final content = StringBuffer();
     final reasoning = StringBuffer();
     final index = messages.length - 1;
+    _liveMessageId = messages[index].id;
+    _liveContent = content;
+    _liveReasoning = reasoning;
+    liveDraft.value = null;
 
     final session = api.startChat(
       ChatTurnRequest(
@@ -478,18 +645,19 @@ class ChatController extends ChangeNotifier {
       ),
     );
     _session = session;
+    _startDraftPersistence(index, content, reasoning, generation);
 
     session.events.listen(
       (event) async {
+        // События старой сессии после Stop/перезапуска игнорируем.
+        if (generation != _streamGeneration) return;
         switch (event) {
           case ReasoningDelta(:final text):
             reasoning.write(text);
-            _patch(index, content: content.toString(), reasoning: reasoning.toString());
-            _scheduleNotify();
+            _scheduleLive();
           case ContentDelta(:final text):
             content.write(text);
-            _patch(index, content: content.toString(), reasoning: reasoning.toString());
-            _scheduleNotify();
+            _scheduleLive();
           case ToolStepStarted(:final call):
             _upsertLiveCall(call);
           case ToolStepCompleted(:final call):
@@ -503,6 +671,8 @@ class ChatController extends ChangeNotifier {
             _session = null;
             streaming = false;
             liveToolCalls = [];
+            await _flushDraft();
+            if (generation != _streamGeneration) return;
             final hasToolCalls = toolCalls != null && toolCalls.isNotEmpty;
             await _persistAssistant(
               index,
@@ -516,25 +686,31 @@ class ChatController extends ChangeNotifier {
               usage: _priceUsage(usage, index),
               toolCallsJson: hasToolCalls ? jsonEncode(toolCalls) : null,
             );
+            _clearLive();
             _safeNotify();
           case ChatFailed(:final message, :final retryable):
             _session = null;
+            _draftTimer?.cancel();
             final nothingYet = content.isEmpty && reasoning.isEmpty;
             if (retryable &&
                 nothingYet &&
                 _transportRetries < 2 &&
-                !_disposed) {
+                !_disposed &&
+                !_cancelPending) {
               _transportRetries++;
+              _clearLive();
               await Future<void>.delayed(
                 Duration(milliseconds: 700 * _transportRetries),
               );
-              if (_disposed || !streaming) return;
+              if (_disposed || !streaming || _cancelPending) return;
               await _startStream(apiKey);
               return;
             }
             streaming = false;
             liveToolCalls = [];
             conversationError = message;
+            await _flushDraft();
+            if (generation != _streamGeneration) return;
             await _persistAssistant(
               index,
               content: content.toString(),
@@ -542,14 +718,18 @@ class ChatController extends ChangeNotifier {
               status: MessageStatus.error,
               error: message,
             );
+            _clearLive();
             _safeNotify();
         }
       },
       onError: (Object error) async {
+        if (generation != _streamGeneration) return;
         _session = null;
         streaming = false;
         liveToolCalls = [];
         conversationError = error.toString();
+        await _flushDraft();
+        if (generation != _streamGeneration) return;
         await _persistAssistant(
           index,
           content: content.toString(),
@@ -557,6 +737,7 @@ class ChatController extends ChangeNotifier {
           status: MessageStatus.error,
           error: error.toString(),
         );
+        _clearLive();
         _safeNotify();
       },
     );
@@ -649,63 +830,78 @@ class ChatController extends ChangeNotifier {
     String? fileContent,
     String? fileName,
   }) async {
-    if (streaming) return;
-    final message = _byId[messageId];
-    if (message == null) return;
-    final calls = message.functionCalls;
-    Map<String, dynamic> call = const {};
-    for (final item in calls) {
-      if (item['id'] == callId) {
-        call = item;
-        break;
+    if (!_beginOperation()) return;
+
+    try {
+      final message = _byId[messageId];
+      if (message == null) {
+        conversationError =
+            'Запрос инструмента больше не найден. Обновите чат.';
+        _safeNotify();
+        return;
       }
-    }
-    if (call.isEmpty) return;
-
-    ToolExecution result;
-    if (!allow) {
-      result = const ToolExecution(
-        false,
-        'Пользователь запретил выполнение инструмента.',
-      );
-    } else {
-      var arguments = <String, dynamic>{};
-      try {
-        final decoded = jsonDecode(call['arguments'] as String? ?? '{}');
-        if (decoded is Map) arguments = decoded.cast<String, dynamic>();
-      } catch (_) {
-        arguments = {};
+      final calls = message.functionCalls;
+      Map<String, dynamic> call = const {};
+      for (final item in calls) {
+        if (item['id'] == callId) {
+          call = item;
+          break;
+        }
       }
-      result = await ClientTools.execute(
-        call['name'] as String? ?? '',
-        arguments,
-        fileContent: fileContent,
-        fileName: fileName,
+      if (call.isEmpty) {
+        conversationError = 'Вызов инструмента больше не найден.';
+        _safeNotify();
+        return;
+      }
+
+      ToolExecution result;
+      if (!allow) {
+        result = const ToolExecution(
+          false,
+          'Пользователь запретил выполнение инструмента.',
+        );
+      } else {
+        var arguments = <String, dynamic>{};
+        try {
+          final decoded = jsonDecode(call['arguments'] as String? ?? '{}');
+          if (decoded is Map) arguments = decoded.cast<String, dynamic>();
+        } catch (_) {
+          arguments = {};
+        }
+        result = await ClientTools.execute(
+          call['name'] as String? ?? '',
+          arguments,
+          fileContent: fileContent,
+          fileName: fileName,
+        );
+      }
+      if (_disposed) return;
+
+      final results = [
+        ...message.toolResults,
+        {
+          'id': callId,
+          'content': result.content,
+          'ok': result.ok,
+        },
+      ];
+      final pending = calls
+          .where((c) => !results.any((r) => r['id'] == c['id']))
+          .toList();
+      final updated = message.copyWith(
+        toolResultsJson: jsonEncode(results),
+        status: pending.isEmpty
+            ? MessageStatus.done
+            : MessageStatus.awaitingTool,
       );
+      _trackMessage(updated);
+      await repository.saveMessage(updated);
+      _safeNotify();
+
+      if (pending.isEmpty) await _continueAfterTools(updated.id);
+    } finally {
+      _busy = false;
     }
-
-    final results = [
-      ...message.toolResults,
-      {
-        'id': callId,
-        'content': result.content,
-        'ok': result.ok,
-      },
-    ];
-    final pending = calls
-        .where((c) => !results.any((r) => r['id'] == c['id']))
-        .toList();
-    final updated = message.copyWith(
-      toolResultsJson: jsonEncode(results),
-      status: pending.isEmpty
-          ? MessageStatus.done
-          : MessageStatus.awaitingTool,
-    );
-    _trackMessage(updated);
-    await repository.saveMessage(updated);
-    _safeNotify();
-
-    if (pending.isEmpty) await _continueAfterTools(updated.id);
   }
 
   Future<void> _continueAfterTools(String parentId) async {
@@ -732,14 +928,6 @@ class ChatController extends ChangeNotifier {
   }
 
   // ------------------------------------------------------------ сохранение
-
-  void _patch(int index, {required String content, required String reasoning}) {
-    if (index < 0 || index >= messages.length) return;
-    messages[index] = messages[index].copyWith(
-      content: content,
-      reasoning: reasoning,
-    );
-  }
 
   Future<void> _persistAssistant(
     int index, {
@@ -772,12 +960,21 @@ class ChatController extends ChangeNotifier {
     );
   }
 
-  Future<void> _persistLastAssistant(MessageStatus status) async {
+  Future<void> _persistLastAssistant(
+    MessageStatus status, {
+    String? content,
+    String? reasoning,
+  }) async {
+    if (_disposed) return;
     final index = messages.lastIndexWhere(
       (m) => m.role == MessageRole.assistant,
     );
     if (index == -1) return;
-    final message = messages[index].copyWith(status: status);
+    final message = messages[index].copyWith(
+      status: status,
+      content: content,
+      reasoning: reasoning,
+    );
     messages[index] = message;
     _trackMessage(message);
     await repository.saveMessage(message);
@@ -802,19 +999,23 @@ class ChatController extends ChangeNotifier {
   List<ChatMessage> get allMessages => List.unmodifiable(_all);
 
   double get totalCostUsd {
+    final cached = _totalCostCache;
+    if (cached != null) return cached;
     var total = 0.0;
     for (final message in _all) {
       total += message.usage?.costUsd ?? 0;
     }
-    return total;
+    return _totalCostCache = total;
   }
 
   int get totalTokens {
+    final cached = _totalTokensCache;
+    if (cached != null) return cached;
     var total = 0;
     for (final message in _all) {
       total += message.usage?.totalTokens ?? 0;
     }
-    return total;
+    return _totalTokensCache = total;
   }
 
   TokenUsage? _priceUsage(TokenUsage? usage, int index) {
@@ -844,12 +1045,93 @@ class ChatController extends ChangeNotifier {
     _scheduleNotify();
   }
 
+  void _startDraftPersistence(
+    int index,
+    StringBuffer content,
+    StringBuffer reasoning,
+    int generation,
+  ) {
+    _draftTimer?.cancel();
+    _draftTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (_disposed || generation != _streamGeneration || !streaming) return;
+      _draftQueue = _draftQueue
+          .then(
+            (_) => _writeDraft(
+              index,
+              content.toString(),
+              reasoning.toString(),
+              generation,
+            ),
+          )
+          .catchError((Object _) {});
+    });
+  }
+
+  Future<void> _writeDraft(
+    int index,
+    String content,
+    String reasoning,
+    int generation,
+  ) async {
+    if (_disposed || generation != _streamGeneration || !streaming) return;
+    if (index < 0 || index >= messages.length) return;
+    final message = messages[index].copyWith(
+      content: content,
+      reasoning: reasoning,
+    );
+    messages[index] = message;
+    _trackMessage(message);
+    await repository.saveMessage(message);
+  }
+
+  Future<void> _flushDraft() async {
+    _draftTimer?.cancel();
+    _draftTimer = null;
+    await _draftQueue;
+  }
+
   void _scheduleNotify() {
     if (_notifyTimer != null) return;
     _notifyTimer = Timer(const Duration(milliseconds: 50), () {
       _notifyTimer = null;
       _safeNotify();
     });
+  }
+
+  void _scheduleLive() {
+    if (_liveTimer != null) return;
+    // Материализуем строку не чаще 10 раз в секунду и только для
+    // активного сообщения. Остальной список не перестраивается.
+    _liveTimer = Timer(const Duration(milliseconds: 100), () {
+      _liveTimer = null;
+      _publishLive();
+    });
+  }
+
+  void _publishLive() {
+    final messageId = _liveMessageId;
+    final content = _liveContent;
+    final reasoning = _liveReasoning;
+    if (_disposed ||
+        messageId == null ||
+        content == null ||
+        reasoning == null) {
+      return;
+    }
+    liveDraft.value = StreamingDraft(
+      messageId: messageId,
+      content: content.toString(),
+      reasoning: reasoning.toString(),
+    );
+  }
+
+  void _clearLive() {
+    _liveTimer?.cancel();
+    _liveTimer = null;
+    _liveMessageId = null;
+    _liveContent = null;
+    _liveReasoning = null;
+    if (!_liveDraftDisposed) liveDraft.value = null;
   }
 
   void _safeNotify() {
@@ -860,7 +1142,18 @@ class ChatController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _cancelPending = true;
+    _streamGeneration++;
     _notifyTimer?.cancel();
+    _draftTimer?.cancel();
+    // Не вызываем liveDraft.dispose(): виджет активного сообщения может
+    // ещё снимать listener при собственном dispose. ValueNotifier не держит
+    // нативных ресурсов и будет собран вместе с контроллером.
+    _liveDraftDisposed = true;
+    _liveTimer?.cancel();
+    _liveMessageId = null;
+    _liveContent = null;
+    _liveReasoning = null;
     _session?.stop();
     _session = null;
     super.dispose();

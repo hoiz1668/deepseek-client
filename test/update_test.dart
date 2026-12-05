@@ -22,4 +22,33 @@ void main() {
       expect(UpdateService.isNewer(latest: '', current: '1.0.0'), isFalse);
     });
   });
+
+  group('Адреса обновлений', () {
+    test('разрешены только HTTPS-хосты GitHub', () {
+      expect(
+        UpdateService.isTrustedApkUrl(
+          'https://github.com/hoiz1668/deepseek-client/releases/download/v1/deepchat.apk',
+        ),
+        isTrue,
+      );
+      expect(
+        UpdateService.isTrustedApkUrl(
+          'https://objects.githubusercontent.com/file.apk',
+        ),
+        isTrue,
+      );
+      expect(
+        UpdateService.isTrustedApkUrl('http://github.com/file.apk'),
+        isFalse,
+      );
+      expect(
+        UpdateService.isTrustedApkUrl('https://evil.example/file.apk'),
+        isFalse,
+      );
+      expect(
+        UpdateService.isTrustedApkUrl('https://github.com.evil.example/file.apk'),
+        isFalse,
+      );
+    });
+  });
 }

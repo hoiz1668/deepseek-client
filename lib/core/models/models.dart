@@ -14,8 +14,18 @@ MessageStatus statusFromDb(String value) => switch (value) {
   'streaming' => MessageStatus.streaming,
   'error' => MessageStatus.error,
   'cancelled' => MessageStatus.cancelled,
-  'awaiting_tool' => MessageStatus.awaitingTool,
+  // `awaitingTool` — старое (ошибочное) значение, которое успели записать
+  // предыдущие версии приложения. Читаем оба варианта.
+  'awaiting_tool' || 'awaitingTool' => MessageStatus.awaitingTool,
   _ => MessageStatus.done,
+};
+
+/// Каноническое значение статуса для БД. Не используем `status.name`
+/// напрямую: для `awaitingTool` он даёт `awaitingTool` вместо
+/// `awaiting_tool`, и после перезапуска статус теряется.
+String statusToDb(MessageStatus status) => switch (status) {
+  MessageStatus.awaitingTool => 'awaiting_tool',
+  _ => status.name,
 };
 
 /// Сколько токенов ушло на ответ и сколько это стоило (в долларах).
@@ -235,7 +245,7 @@ class Conversation {
 }
 
 class ChatMessage {
-  const ChatMessage({
+  ChatMessage({
     required this.id,
     required this.conversationId,
     required this.seq,
@@ -293,32 +303,51 @@ class ChatMessage {
   /// Родительское сообщение в дереве веток.
   final String? parentId;
 
+  // JSON-поля разбираются лениво и кэшируются на время жизни объекта.
+  // Это важно: один и тот же исторический ChatMessage переиспользуется
+  // при каждой перерисовке списка и при каждом тике стрима.
+  List<Citation>? _citationsCache;
+  List<Map<String, dynamic>>? _toolCallsCache;
+  List<Map<String, dynamic>>? _functionCallsCache;
+  List<Map<String, dynamic>>? _toolResultsCache;
+
   bool get hasReasoning => reasoning.trim().isNotEmpty;
   bool get isAssistant => role == MessageRole.assistant;
 
   List<Citation> get citations {
+    final cached = _citationsCache;
+    if (cached != null) return cached;
+
     final raw = citationsJson;
-    if (raw == null || raw.isEmpty) return const [];
+    if (raw == null || raw.isEmpty) {
+      return _citationsCache = const [];
+    }
     try {
       final list = jsonDecode(raw);
-      if (list is! List) return const [];
-      return list
+      if (list is! List) return _citationsCache = const [];
+      final parsed = list
           .whereType<Map<String, dynamic>>()
           .map(Citation.tryParse)
           .whereType<Citation>()
-          .toList();
+          .toList(growable: false);
+      return _citationsCache = parsed;
     } catch (_) {
-      return const [];
+      return _citationsCache = const [];
     }
   }
 
   /// Шаги веб-поиска/чтения ссылок, отрисованные из сырого ответа.
   List<Map<String, dynamic>> get toolCalls {
+    final cached = _toolCallsCache;
+    if (cached != null) return cached;
+
     final raw = blocksJson;
-    if (raw == null || raw.isEmpty) return const [];
+    if (raw == null || raw.isEmpty) {
+      return _toolCallsCache = const [];
+    }
     try {
       final steps = jsonDecode(raw);
-      if (steps is! List) return const [];
+      if (steps is! List) return _toolCallsCache = const [];
       final calls = <Map<String, dynamic>>[];
       for (final step in steps) {
         if (step is! Map) continue;
@@ -328,9 +357,9 @@ class ChatMessage {
           if (call is Map<String, dynamic>) calls.add(call);
         }
       }
-      return calls;
+      return _toolCallsCache = calls;
     } catch (_) {
-      return const [];
+      return _toolCallsCache = const [];
     }
   }
 
@@ -374,26 +403,40 @@ class ChatMessage {
 
   /// Вызовы функций, запрошенные моделью.
   List<Map<String, dynamic>> get functionCalls {
+    final cached = _functionCallsCache;
+    if (cached != null) return cached;
+
     final raw = toolCallsJson;
-    if (raw == null || raw.isEmpty) return const [];
+    if (raw == null || raw.isEmpty) {
+      return _functionCallsCache = const [];
+    }
     try {
       final list = jsonDecode(raw);
-      if (list is! List) return const [];
-      return list.whereType<Map<String, dynamic>>().toList();
+      if (list is! List) return _functionCallsCache = const [];
+      return _functionCallsCache = list
+          .whereType<Map<String, dynamic>>()
+          .toList(growable: false);
     } catch (_) {
-      return const [];
+      return _functionCallsCache = const [];
     }
   }
 
   List<Map<String, dynamic>> get toolResults {
+    final cached = _toolResultsCache;
+    if (cached != null) return cached;
+
     final raw = toolResultsJson;
-    if (raw == null || raw.isEmpty) return const [];
+    if (raw == null || raw.isEmpty) {
+      return _toolResultsCache = const [];
+    }
     try {
       final list = jsonDecode(raw);
-      if (list is! List) return const [];
-      return list.whereType<Map<String, dynamic>>().toList();
+      if (list is! List) return _toolResultsCache = const [];
+      return _toolResultsCache = list
+          .whereType<Map<String, dynamic>>()
+          .toList(growable: false);
     } catch (_) {
-      return const [];
+      return _toolResultsCache = const [];
     }
   }
 
@@ -411,7 +454,7 @@ class ChatMessage {
     'role': role.name,
     'content': content,
     'reasoning': reasoning,
-    'status': status.name,
+    'status': statusToDb(status),
     'error': error,
     'attachments_json': attachments.isEmpty
         ? null

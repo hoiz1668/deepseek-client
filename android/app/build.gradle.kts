@@ -44,12 +44,17 @@ android {
 
     buildTypes {
         release {
-            signingConfig = if (keystorePropertiesFile.exists()) {
-                signingConfigs.getByName("release")
-            } else {
-                // CI без секретов и локальные сборки — debug-подпись.
-                signingConfigs.getByName("debug")
+            // Никакого fallback на debug-подпись: она общеизвестна и
+            // позволяет подделывать обновления. Если ключа нет, сборка
+            // release завершится ошибкой (см. taskGraph ниже), а debug
+            // продолжит работать.
+            if (keystorePropertiesFile.exists()) {
+                signingConfig = signingConfigs.getByName("release")
             }
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
         }
     }
 
@@ -69,4 +74,19 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+// Без release-keystore нельзя собирать release-вариант, иначе можно
+// случайно опубликовать APK с публичной debug-подписью. Проверка выполняется
+// только при запуске release-задачи, чтобы не ломать debug/CI-сборки.
+gradle.taskGraph.whenReady {
+    val releaseRequested = allTasks.any { task ->
+        task.name == "assembleRelease" || task.name == "bundleRelease"
+    }
+    if (releaseRequested && !keystorePropertiesFile.exists()) {
+        throw GradleException(
+            "Release signing is not configured. " +
+                "Create android/key.properties and android/app/release.jks."
+        )
+    }
 }

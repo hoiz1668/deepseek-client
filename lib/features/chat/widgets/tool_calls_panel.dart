@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../../app/theme.dart';
+import '../../../core/network/safe_link_launcher.dart';
 
 /// Панель шагов веб-поиска и чтения ссылок.
 /// Показывает, что модель искала, какие страницы открыла и что нашла.
@@ -260,10 +260,14 @@ class _SourceRow extends StatelessWidget {
     return InkWell(
       onTap: url == null
           ? null
-          : () => launchUrl(
-              Uri.parse(url!),
-              mode: LaunchMode.externalApplication,
-            ),
+          : () async {
+              final opened = await openSafeExternalLink(url!);
+              if (!opened && context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Ссылка недоступна')),
+                );
+              }
+            },
       borderRadius: BorderRadius.circular(8),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 5, 4, 5),

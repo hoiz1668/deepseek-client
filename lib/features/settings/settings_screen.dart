@@ -10,6 +10,7 @@ import '../../app/app_services.dart';
 import '../../app/theme.dart';
 import '../../core/api/api_exception.dart';
 import '../../core/billing/billing.dart';
+import '../../core/storage/attachment_file_cleaner.dart';
 import '../../core/storage/settings_controller.dart';
 import '../update/update_dialog.dart';
 
@@ -252,7 +253,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       if (!mounted) return;
       Navigator.of(context, rootNavigator: true).pop();
       await Future<void>.delayed(const Duration(milliseconds: 250));
-      state.dispose();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -267,8 +267,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         Navigator.of(context, rootNavigator: true).pop();
         await Future<void>.delayed(const Duration(milliseconds: 250));
       }
-      state.dispose();
       rethrow;
+    } finally {
+      state.dispose();
     }
   }
 
@@ -281,14 +282,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       if (files.isEmpty) return;
       final path = files.first.path;
       if (path == null) return;
+      if (!mounted) return;
 
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
           title: const Text('Импортировать чаты?'),
           content: const Text(
-            'Чаты из файла добавятся к текущим. Существующие с теми же '
-            'идентификаторами будут заменены.',
+            'Чаты из файла добавятся к текущим. Если идентификатор уже '
+            'существует, такой диалог будет пропущен — существующая '
+            'история не перезаписывается.',
           ),
           actions: [
             TextButton(
@@ -307,10 +310,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       final file = File(path);
       if (path.toLowerCase().endsWith('.zip')) {
         await _importDeepSeekZip(file);
+        _services.historyRevision.value++;
         return;
       }
 
       final count = await _services.exporter.importAll(file);
+      _services.historyRevision.value++;
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Импортировано чатов: $count')),
@@ -348,7 +353,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       ),
     );
     if (confirmed != true) return;
+    final attachmentPaths = await _services.repository.allAttachmentPaths();
     await _services.repository.deleteAllConversations();
+    await AttachmentFileCleaner.deletePaths(attachmentPaths);
+    _services.historyRevision.value++;
     if (!mounted) return;
     Navigator.of(context).popUntil((route) => route.isFirst);
   }

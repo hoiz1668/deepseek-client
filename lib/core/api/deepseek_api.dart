@@ -138,9 +138,13 @@ class DeepSeekApi {
           'Accept': 'text/event-stream',
           'Authorization': 'Bearer ${request.apiKey}',
         });
-        httpRequest.body = jsonEncode(_payload(request));
+        // Сериализация полной истории может занимать десятки миллисекунд
+        // на 1M контекста — уводим её с UI-изолята.
+        httpRequest.body = await compute(_encodeJsonBody, _payload(request));
 
-        final response = await client.send(httpRequest);
+        final response = await client
+            .send(httpRequest)
+            .timeout(const Duration(seconds: 30));
         if (response.statusCode != 200) {
           final body = await response.stream.bytesToString();
           throw ApiException.fromStatus(response.statusCode, body);
@@ -150,8 +154,11 @@ class DeepSeekApi {
         TokenUsage? usage;
         String? blocksJson;
         String? citationsJson;
+        var sawTerminator = false;
         final toolBuffer = <int, Map<String, dynamic>>{};
         final lines = response.stream
+            // Не позволяем соединению «висеть» без данных бесконечно.
+            .timeout(const Duration(seconds: 90))
             .transform(utf8.decoder)
             .transform(const LineSplitter());
 
@@ -160,7 +167,10 @@ class DeepSeekApi {
           if (!line.startsWith('data:')) continue;
           final data = line.substring(5).trim();
           if (data.isEmpty) continue;
-          if (data == '[DONE]') break;
+          if (data == '[DONE]') {
+            sawTerminator = true;
+            break;
+          }
 
           final Map<String, dynamic> chunk;
           try {
@@ -234,27 +244,46 @@ class DeepSeekApi {
             }
 
             final finish = choice['finish_reason'];
-            if (finish is String) finishReason = finish;
+            if (finish is String) {
+              finishReason = finish;
+              sawTerminator = true;
+            }
           }
 
           final rawUsage = chunk['usage'];
           if (rawUsage is Map<String, dynamic>) {
             final details = rawUsage['prompt_tokens_details'];
             final detailMap = details is Map ? details : const {};
+            // DeepSeek отдаёт cache-токены на верхнем уровне usage;
+            // OpenAI-совместимые прокси — внутри prompt_tokens_details.
             final cached =
+                (rawUsage['prompt_cache_hit_tokens'] as int?) ??
                 (detailMap['cached_tokens'] as int?) ??
                 (detailMap['prompt_cache_hit_tokens'] as int?) ??
+                0;
+            final cacheMiss =
+                (rawUsage['prompt_cache_miss_tokens'] as int?) ??
+                (detailMap['prompt_cache_miss_tokens'] as int?) ??
                 0;
             usage = TokenUsage(
               promptTokens: rawUsage['prompt_tokens'] as int? ?? 0,
               completionTokens: rawUsage['completion_tokens'] as int? ?? 0,
               totalTokens: rawUsage['total_tokens'] as int? ?? 0,
               cacheHitTokens: cached,
-              cacheMissTokens:
-                  (detailMap['prompt_cache_miss_tokens'] as int?) ?? 0,
+              cacheMissTokens: cacheMiss,
               model: request.model,
             );
           }
+        }
+
+        if (!disposed && !sawTerminator) {
+          emit(
+            const ChatFailed(
+              'Соединение прервалось. Попробуйте ещё раз.',
+              retryable: true,
+            ),
+          );
+          return;
         }
 
         final calls = toolBuffer.values
@@ -351,6 +380,8 @@ class DeepSeekApi {
         'tools': request.tools,
     };
   }
+
+  static String _encodeJsonBody(Object? value) => jsonEncode(value);
 
   String _friendlyError(Object error) {
     if (kDebugMode) {

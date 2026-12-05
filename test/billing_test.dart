@@ -44,6 +44,20 @@ void main() {
       );
       expect(cost, closeTo(0.003, 1e-9));
     });
+
+    test('при наличии только cache hit остаток входа идёт как cache miss', () {
+      final at = DateTime.utc(2026, 12, 5, 12);
+      final cost = estimateCostUsd(
+        promptTokens: 1000000,
+        completionTokens: 0,
+        cacheHitTokens: 800000,
+        cacheMissTokens: 0,
+        model: 'deepseek-flash',
+        at: at,
+      );
+      // 0.8M * 0.006 + 0.2M * 0.30, off-peak (x0.5)
+      expect(cost, closeTo((800000 * 0.006 + 200000 * 0.30) / 1000000 * 0.5, 1e-9));
+    });
   });
 
   group('Форматирование', () {

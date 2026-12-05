@@ -1,10 +1,12 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../db/chat_repository.dart';
 import '../models/models.dart';
+import '../storage/local_file_policy.dart';
 
 /// Экспорт и импорт переписки. Формат — простой JSON и Markdown.
 class ChatExportService {
@@ -96,17 +98,15 @@ class ChatExportService {
         .substring(0, 19)
         .replaceAll(':', '-');
     final file = File('${directory.path}/deepchat-export-$stamp.json');
-    await file.writeAsString(
-      const JsonEncoder.withIndent('  ').convert(data),
-      encoding: utf8,
-    );
+    final encoded = await compute(_encodeExportJson, data);
+    await file.writeAsString(encoded, encoding: utf8);
     return file;
   }
 
   /// Импортирует JSON, созданный [exportAll]. Возвращает число диалогов.
   Future<int> importAll(File file) async {
     final raw = await file.readAsString();
-    final decoded = jsonDecode(raw);
+    final decoded = await compute(_decodeExportJson, raw);
     if (decoded is! Map || decoded['conversations'] is! List) {
       throw const FormatException('Это не файл экспорта DeepChat');
     }
@@ -120,17 +120,45 @@ class ChatExportService {
         final conversation = Conversation.fromDb(
           conversationRow.cast<String, Object?>(),
         );
-        await repository.saveConversation(conversation);
 
+        final parsedMessages = <ChatMessage>[];
         final messages = item['messages'];
         if (messages is List) {
           for (final row in messages) {
             if (row is! Map) continue;
             final message = ChatMessage.fromDb(row.cast<String, Object?>());
-            await repository.saveMessage(message);
+            // Не позволяем импорту подмешать сообщение в другой диалог.
+            if (message.conversationId != conversation.id) continue;
+
+            // Экспорт не является доверенным источником: не позволяем ему
+            // ссылаться на произвольные файлы устройства. Сохраняем только
+            // изображения из управляемого каталога imported_images.
+            final attachments = <Attachment>[];
+            for (final attachment in message.attachments) {
+              final safePath = await LocalFilePolicy.safeImportedImage(
+                attachment.localPath,
+              );
+              attachments.add(
+                Attachment(
+                  fileId: attachment.fileId,
+                  filename: attachment.filename,
+                  mime: attachment.mime,
+                  bytes: attachment.bytes,
+                  isImage: attachment.isImage,
+                  localPath: safePath,
+                ),
+              );
+            }
+            parsedMessages.add(message.copyWith(attachments: attachments));
           }
         }
-        imported++;
+
+        // Ничего не перезаписываем: при конфликте ID диалог пропускается.
+        final inserted = await repository.importConversationIfAbsent(
+          conversation,
+          parsedMessages,
+        );
+        if (inserted) imported++;
       } catch (_) {
         // Пропускаем повреждённую запись, остальные импортируем.
       }
@@ -144,6 +172,11 @@ class ChatExportService {
     return '${two(local.day)}.${two(local.month)}.${local.year} '
         '${two(local.hour)}:${two(local.minute)}';
   }
+
+  static String _encodeExportJson(Map<String, dynamic> data) =>
+      const JsonEncoder.withIndent('  ').convert(data);
+
+  static Object? _decodeExportJson(String raw) => jsonDecode(raw);
 
   String _safeFileName(String title) {
     final cleaned = title

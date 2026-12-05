@@ -79,6 +79,7 @@ class ToolExecution {
 
 class ClientTools {
   static const int maxFileChars = 120000;
+  static const int maxFileBytes = 512 * 1024;
 
   static Future<ToolExecution> execute(
     String name,

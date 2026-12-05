@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
@@ -38,6 +40,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       repository: _services.repository,
       settings: _services.settings,
     );
+    _services.historyRevision.addListener(_onHistoryChanged);
     _bootstrap();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) checkUpdatesAndPrompt(context, _services.updates);
@@ -46,9 +49,36 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   @override
   void dispose() {
+    _services.historyRevision.removeListener(_onHistoryChanged);
     _chat?.dispose();
     _chats.dispose();
     super.dispose();
+  }
+
+  void _onHistoryChanged() {
+    unawaited(_reloadHistory());
+  }
+
+  Future<void> _reloadHistory() async {
+    if (!mounted) return;
+    await _chats.load();
+    if (!mounted) return;
+
+    final currentId = _currentId;
+    if (currentId == null) return;
+    if (_chats.byId(currentId) != null) return;
+
+    // Текущий чат удалён (например, «Удалить все чаты») — закрываем его,
+    // чтобы новые сообщения не писались в осиротевшую БД.
+    _chat?.dispose();
+    _chat = null;
+    _currentId = null;
+    setState(() {});
+    if (_chats.conversations.isNotEmpty) {
+      await _open(_chats.conversations.first.id);
+    } else {
+      await _newChat();
+    }
   }
 
   Future<void> _bootstrap() async {
@@ -280,7 +310,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   child: CircularProgressIndicator(strokeWidth: 2),
                 ),
               )
-            : ChatScreen(controller: chat, services: _services),
+            : ChatScreen(
+                key: ValueKey(chat.conversation.id),
+                controller: chat,
+                services: _services,
+              ),
       ),
     );
   }

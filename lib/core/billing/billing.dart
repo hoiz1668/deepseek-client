@@ -14,10 +14,19 @@ class ModelPrice {
   final double output;
 }
 
+/// Версия тарифной таблицы. Меняйте вместе с [kModelPrices], чтобы в
+/// будущем можно было показывать пользователю, по какой версии считалась
+/// оценка, и не смешивать несопоставимые периоды.
+const String kPricingVersion = '2026-12-05';
+
 const Map<String, ModelPrice> kModelPrices = {
   'deepseek-flash': ModelPrice(cacheHit: 0.006, cacheMiss: 0.30, output: 1.20),
   'deepseek-v4-pro': ModelPrice(cacheHit: 0.044, cacheMiss: 1.32, output: 3.96),
 };
+
+ModelPrice? priceForModel(String model) => kModelPrices[model];
+
+bool isKnownModel(String model) => kModelPrices.containsKey(model);
 
 /// Пиковые часы по документации: 01:00–04:00 и 06:00–10:00 UTC,
 /// понедельник–пятница (китайские праздники не учитываем).
@@ -37,15 +46,23 @@ double estimateCostUsd({
   required String model,
   required DateTime at,
 }) {
-  final price = kModelPrices[model] ?? kModelPrices['deepseek-flash']!;
+  // Неизвестная модель — явный fallback на flash. Оценка всё равно
+  // помечается как приблизительная в UI, но не притворяемся, что знаем
+  // тариф произвольной модели.
+  final price = priceForModel(model) ?? kModelPrices['deepseek-flash']!;
   final factor = isPeakHour(at) ? 1.0 : 0.5;
 
-  var hit = cacheHitTokens;
-  var miss = cacheMissTokens;
+  var hit = cacheHitTokens < 0 ? 0 : cacheHitTokens;
+  var miss = cacheMissTokens < 0 ? 0 : cacheMissTokens;
   if (hit == 0 && miss == 0) {
     // Старые ответы без детализации: считаем весь вход как cache miss.
     miss = promptTokens;
+  } else if (miss == 0 && hit < promptTokens) {
+    // Некоторые API отдают только cache hit. Остаток входа — cache miss,
+    // иначе незакэшированные токены вообще не тарифицируются.
+    miss = promptTokens - hit;
   }
+  if (hit > promptTokens) hit = promptTokens;
 
   return (hit * price.cacheHit + miss * price.cacheMiss + completionTokens * price.output) /
       1000000 *

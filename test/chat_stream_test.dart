@@ -94,6 +94,53 @@ void main() {
       expect(failed.message, contains('API-ключ'));
     });
 
+    test('cache-токены читаются с верхнего уровня usage', () async {
+      final api = DeepSeekApi(
+        clientFactory: () => _FakeClient([
+          'data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\n',
+          'data: {"choices":[],"usage":{"prompt_tokens":1000,"completion_tokens":10,"total_tokens":1010,"prompt_cache_hit_tokens":800,"prompt_cache_miss_tokens":200}}\n\n',
+          'data: [DONE]\n\n',
+        ]),
+      );
+
+      final session = api.startChat(
+        const ChatTurnRequest(
+          apiKey: 'test',
+          model: 'deepseek-flash',
+          messages: [
+            {'role': 'user', 'content': 'привет'},
+          ],
+        ),
+      );
+      final events = await session.events.toList();
+      final usage = events.whereType<ChatFinished>().single.usage;
+
+      expect(usage?.cacheHitTokens, 800);
+      expect(usage?.cacheMissTokens, 200);
+    });
+
+    test('поток без [DONE] и finish_reason считается обрывом', () async {
+      final api = DeepSeekApi(
+        clientFactory: () => _FakeClient([
+          'data: {"choices":[{"delta":{"content":"часть"}}]}\n\n',
+        ]),
+      );
+
+      final session = api.startChat(
+        const ChatTurnRequest(
+          apiKey: 'test',
+          model: 'deepseek-flash',
+          messages: [
+            {'role': 'user', 'content': 'привет'},
+          ],
+        ),
+      );
+      final events = await session.events.toList();
+
+      expect(events.whereType<ChatFailed>(), isNotEmpty);
+      expect(events.whereType<ChatFinished>(), isEmpty);
+    });
+
     test('остановка генерации закрывает поток без ошибки', () async {
       final api = DeepSeekApi(
         clientFactory: () => _FakeClient([

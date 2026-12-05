@@ -33,8 +33,27 @@ class UpdateService {
   static const String owner = 'hoiz1668';
   static const String repo = 'deepseek-client';
 
+  static const int maxApkBytes = 200 * 1024 * 1024;
+
   static const String _lastCheckKey = 'update_last_check_v1';
   static const Duration _checkInterval = Duration(hours: 24);
+
+  /// Разрешаем скачивать APK только с HTTPS-хостов GitHub.
+  static bool isTrustedApkUrl(String value) {
+    final uri = Uri.tryParse(value);
+    if (uri == null ||
+        uri.scheme != 'https' ||
+        uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty ||
+        (uri.hasPort && uri.port != 443)) {
+      return false;
+    }
+    final host = uri.host.toLowerCase();
+    return host == 'github.com' ||
+        host == 'objects.githubusercontent.com' ||
+        host == 'githubusercontent.com' ||
+        host.endsWith('.githubusercontent.com');
+  }
 
   final http.Client Function() _clientFactory;
   final FlutterSecureStorage _storage = const FlutterSecureStorage();
@@ -83,7 +102,8 @@ class UpdateService {
           }
         }
       }
-      if (apkUrl == null) return null;
+      if (apkUrl == null || !isTrustedApkUrl(apkUrl)) return null;
+      if (size > maxApkBytes) return null;
 
       return AppUpdate(
         version: latest,
@@ -105,13 +125,34 @@ class UpdateService {
     AppUpdate update, {
     void Function(double progress)? onProgress,
   }) async {
+    if (!isTrustedApkUrl(update.apkUrl)) {
+      throw const FormatException('Недоверенный адрес обновления');
+    }
+    if (update.sizeBytes > maxApkBytes) {
+      throw HttpException('Обновление слишком большое');
+    }
+
     final client = _clientFactory();
     try {
       final request = http.Request('GET', Uri.parse(update.apkUrl));
       request.headers['User-Agent'] = 'DeepChat-Android';
-      final response = await client.send(request);
+      final response = await client
+          .send(request)
+          .timeout(const Duration(seconds: 30));
+
+      final finalUrl = response.request?.url;
+      if (finalUrl != null && !isTrustedApkUrl(finalUrl.toString())) {
+        throw HttpException('Редирект обновления на недоверенный адрес');
+      }
       if (response.statusCode != 200) {
-        throw HttpException('Не удалось скачать обновление', uri: response.request?.url);
+        throw HttpException(
+          'Не удалось скачать обновление',
+          uri: response.request?.url,
+        );
+      }
+      if (response.contentLength != null &&
+          response.contentLength! > maxApkBytes) {
+        throw HttpException('Обновление слишком большое');
       }
 
       final dir = await getTemporaryDirectory();
@@ -119,17 +160,38 @@ class UpdateService {
       if (await file.exists()) await file.delete();
 
       final total = response.contentLength ?? update.sizeBytes;
-      var received = 0;
-      final sink = file.openWrite();
-      try {
-        await for (final chunk in response.stream) {
-          sink.add(chunk);
-          received += chunk.length;
-          if (total > 0) onProgress?.call(received / total);
-        }
-      } finally {
-        await sink.close();
+      if (total > maxApkBytes) {
+        throw HttpException('Обновление слишком большое');
       }
+
+      var received = 0;
+      try {
+        final sink = file.openWrite();
+        try {
+          await for (final chunk in response.stream.timeout(
+            const Duration(minutes: 2),
+          )) {
+            received += chunk.length;
+            if (received > maxApkBytes) {
+              throw HttpException('Обновление слишком большое');
+            }
+            sink.add(chunk);
+            if (total > 0) onProgress?.call(received / total);
+          }
+        } finally {
+          await sink.close();
+        }
+
+        if (total > 0 && received != total) {
+          throw HttpException('Загрузка обновления неполная');
+        }
+      } catch (_) {
+        try {
+          if (await file.exists()) await file.delete();
+        } catch (_) {}
+        rethrow;
+      }
+
       return file;
     } finally {
       client.close();

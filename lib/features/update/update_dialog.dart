@@ -3,6 +3,7 @@ import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:open_filex/open_filex.dart';
 
 import '../../app/theme.dart';
+import '../../core/update/apk_verifier.dart';
 import '../../core/update/update_service.dart';
 
 Future<void> showUpdateDialog(
@@ -53,6 +54,21 @@ class _UpdateDialogState extends State<UpdateDialog> {
       );
 
       if (!mounted) return;
+
+      try {
+        await ApkVerifier.verify(file.path);
+      } catch (error) {
+        try {
+          await file.delete();
+        } catch (_) {}
+        if (!mounted) return;
+        setState(() {
+          _downloading = false;
+          _error = 'Файл обновления не прошёл проверку: $error';
+        });
+        return;
+      }
+
       final result = await OpenFilex.open(
         file.path,
         type: 'application/vnd.android.package-archive',
@@ -101,6 +117,8 @@ class _UpdateDialogState extends State<UpdateDialog> {
                   child: MarkdownBody(
                     data: update.notes,
                     selectable: true,
+                    imageBuilder: (uri, title, alt) =>
+                        const SizedBox.shrink(),
                     styleSheet: MarkdownStyleSheet(
                       p: theme.textTheme.bodySmall?.copyWith(height: 1.45),
                       h1: theme.textTheme.titleSmall,

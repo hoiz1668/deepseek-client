@@ -3,10 +3,10 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../../app/theme.dart';
 import '../../../core/billing/billing.dart';
+import '../../../core/network/safe_link_launcher.dart';
 import '../../../core/storage/settings_controller.dart';
 import '../../../core/voice/tts_service.dart';
 import '../../../core/models/models.dart';
@@ -162,8 +162,7 @@ class _ImageThumb extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final path = image.localPath;
-    final exists = path != null && File(path).existsSync();
-    if (!exists) {
+    if (path == null || path.isEmpty) {
       return _FileChip(attachment: image);
     }
     return SizedBox(
@@ -174,6 +173,8 @@ class _ImageThumb extends StatelessWidget {
         child: Image.file(
           File(path),
           fit: BoxFit.cover,
+          cacheWidth: 280,
+          cacheHeight: 280,
           errorBuilder: (_, __, ___) => _FileChip(attachment: image),
         ),
       ),
@@ -410,8 +411,14 @@ class _Markdown extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
-    if (streaming && text.length > 8000) {
-      return SelectableText(text, style: theme.textTheme.bodyMedium);
+    if (streaming) {
+      // Пока идёт стрим, не парсим markdown на каждом тике: это самая
+      // дорогая операция для длинных ответов. Markdown отрендерится один
+      // раз после завершения (status done).
+      return SelectableText(
+        text,
+        style: theme.textTheme.bodyMedium?.copyWith(fontSize: 15, height: 1.5),
+      );
     }
 
     return MarkdownWithMath(
@@ -434,14 +441,35 @@ class _Markdown extends StatelessWidget {
 
     var result = text;
     for (final citation in ordered) {
-      if (citation.url.isEmpty) continue;
+      if (!_isSafeHttpUrl(citation.url)) continue;
       final index = citation.endIndex.clamp(0, result.length);
       final number = numbers[citation.url]!;
       final marker = _superscript(number);
-      final link = '[$marker](${citation.url})';
+      final link = '[$marker](${_escapeMarkdownUrl(citation.url)})';
       result = result.substring(0, index) + link + result.substring(index);
     }
     return result;
+  }
+
+  bool _isSafeHttpUrl(String value) {
+    final uri = Uri.tryParse(value);
+    return uri != null &&
+        (uri.scheme == 'http' || uri.scheme == 'https') &&
+        uri.host.isNotEmpty &&
+        uri.userInfo.isEmpty;
+  }
+
+  String _escapeMarkdownUrl(String value) {
+    return value
+        .replaceAll('\\', '%5C')
+        .replaceAll('(', '%28')
+        .replaceAll(')', '%29')
+        .replaceAll('<', '%3C')
+        .replaceAll('>', '%3E')
+        .replaceAll('"', '%22')
+        .replaceAll(' ', '%20')
+        .replaceAll('\r', '')
+        .replaceAll('\n', '');
   }
 
   String _superscript(int number) {
@@ -525,10 +553,14 @@ class _Sources extends StatelessWidget {
           const SizedBox(height: 4),
           for (var i = 0; i < unique.length; i++)
             InkWell(
-              onTap: () => launchUrl(
-                Uri.parse(unique[i].url),
-                mode: LaunchMode.externalApplication,
-              ),
+              onTap: () async {
+                final opened = await openSafeExternalLink(unique[i].url);
+                if (!opened && context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Ссылка недоступна')),
+                  );
+                }
+              },
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 3),
                 child: Text(

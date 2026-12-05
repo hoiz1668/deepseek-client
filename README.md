@@ -30,7 +30,7 @@ A native Flutter client that talks to `api.deepseek.com` directly. No account, n
 - **Rich rendering**: markdown, tables, code blocks with a copy button, and native LaTeX formulas.
 - **Token usage and cost** for every reply, priced from the current DeepSeek tariffs with peak/off-peak hours, shown in RUB, USD, CNY or EUR.
 - **Voice input** with on-device speech recognition and **read aloud** via system TTS.
-- **Local history** in SQLite: search by text, rename, pin, delete, restore after restart.
+- **Local history** in SQLCipher-encrypted SQLite: search by text, rename, pin, delete, restore after restart.
 - **Message branches**: regenerate keeps previous answers, switch with ‹ 1/2 ›.
 - **Export / import**: a chat as Markdown, the whole history as JSON.
 - **DeepSeek export import**: `deepseek_data-*.zip` with the full message tree,
@@ -70,7 +70,9 @@ The output is `build/app/outputs/flutter-apk/app-release.apk`.
 
 ### Signing
 
-Release builds are signed with `android/key.properties` + `android/app/release.jks`, both git-ignored. Without them Gradle falls back to the debug signature, which is fine for local testing but cannot update an installed release build.
+Release builds are signed with `android/key.properties` + `android/app/release.jks`, both git-ignored. There is **no fallback to the debug signature**: `flutter build apk --release` fails if the release keystore is not configured. Debug builds (`flutter build apk --debug`) work without it.
+
+The release workflow derives `versionCode` as `1000 + github.run_number`, so every published APK has a monotonically increasing build number and can update the previous one.
 
 The CI workflow expects these repository secrets:
 
@@ -115,7 +117,7 @@ Local environment setup: [`docs/SETUP.md`](docs/SETUP.md) (Russian).
 ## Privacy
 
 - The API key is stored in the Android Keystore through `flutter_secure_storage`.
-- Conversations and attachments metadata live in a local SQLite database.
+- Conversations and attachments metadata live in a local SQLCipher-encrypted SQLite database; the database key is stored separately in the Android Keystore.
 - The only network calls are to `api.deepseek.com` (your requests), `open.er-api.com` (daily FX rates) and `api.github.com` (update checks).
 - No analytics, no crash reporting, no third-party SDKs.
 

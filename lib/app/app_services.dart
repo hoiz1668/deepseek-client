@@ -36,6 +36,10 @@ class AppServices {
   /// true, если в хранилище есть API-ключ. От этого зависит, показывать
   /// онбординг или само приложение.
   final ValueNotifier<bool> hasKey;
+
+  /// Увеличивается после массового удаления/импорта истории. HomeScreen
+  /// перезагружает список и закрывает устаревший ChatController.
+  final ValueNotifier<int> historyRevision = ValueNotifier<int>(0);
   final UpdateService updates;
   final TtsService tts;
   final VoiceService voice;
@@ -43,9 +47,10 @@ class AppServices {
   final DeepSeekImporter deepSeekImporter;
 
   static Future<AppServices> create() async {
-    final database = await AppDatabase.open();
-    final settings = await SettingsController.load();
     final keyStore = KeyStore();
+    final databaseKey = await keyStore.databaseKey();
+    final database = await AppDatabase.open(password: databaseKey);
+    final settings = await SettingsController.load();
     final hasKey = await keyStore.hasKey();
     unawaited(settings.maybeRefreshRates());
     final repository = ChatRepository(database);

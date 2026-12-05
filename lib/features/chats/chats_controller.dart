@@ -3,6 +3,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../core/db/chat_repository.dart';
 import '../../core/models/models.dart';
+import '../../core/storage/attachment_file_cleaner.dart';
 import '../../core/storage/settings_controller.dart';
 
 class ChatsController extends ChangeNotifier {
@@ -17,13 +18,23 @@ class ChatsController extends ChangeNotifier {
   bool loading = true;
 
   String _query = '';
+  int _searchGeneration = 0;
 
   String get query => _query;
 
   Future<void> load() async {
-    conversations = _query.isEmpty
-        ? await repository.conversations()
-        : await repository.searchConversations(_query);
+    final generation = ++_searchGeneration;
+    final query = _query;
+    try {
+      final result = query.isEmpty
+          ? await repository.conversations()
+          : await repository.searchConversations(query);
+      if (generation != _searchGeneration) return;
+      conversations = result;
+    } catch (_) {
+      if (generation != _searchGeneration) return;
+      conversations = const [];
+    }
     loading = false;
     notifyListeners();
   }
@@ -31,9 +42,18 @@ class ChatsController extends ChangeNotifier {
   /// Фильтрует историю по названию, превью и тексту сообщений.
   Future<void> search(String query) async {
     _query = query.trim();
-    conversations = _query.isEmpty
-        ? await repository.conversations()
-        : await repository.searchConversations(_query);
+    final generation = ++_searchGeneration;
+    try {
+      final result = _query.isEmpty
+          ? await repository.conversations()
+          : await repository.searchConversations(_query);
+      if (generation != _searchGeneration) return;
+      conversations = result;
+    } catch (_) {
+      if (generation != _searchGeneration) return;
+      conversations = const [];
+    }
+    loading = false;
     notifyListeners();
   }
 
@@ -74,7 +94,9 @@ class ChatsController extends ChangeNotifier {
   }
 
   Future<void> delete(String id) async {
+    final attachmentPaths = await repository.attachmentPathsForConversation(id);
     await repository.deleteConversation(id);
+    await AttachmentFileCleaner.deletePaths(attachmentPaths);
     conversations = conversations.where((c) => c.id != id).toList();
     notifyListeners();
   }
