@@ -19,6 +19,12 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 - Liquid Glass-style press scaling and animated surfaces for the composer,
   pills and send button, plus a smooth theme transition.
 
+### Fixed
+
+- Large DeepSeek ZIP imports: archives are streamed to disk instead of being
+  unpacked into memory, limits now allow a 1 GB ZIP / 2 GB unpacked with a
+  256 MB per-file cap, and size errors show the actual size and the limit.
+
 ## [2.0.1] — 2026-12-06
 
 ### Fixed
