@@ -122,6 +122,6 @@ This is an independent, community-built client. It is **not affiliated with, end
 
 ---
 
-### Кратно по-русски
+### Кратко по-русски
 
 Неофициальный Android-клиент DeepSeek, работающий напрямую с API на вашем ключе: стриминг, DeepThink, веб-поиск с цитатами, файлы и фото, формулы, стоимость запросов и обновления через GitHub Releases. Ключ хранится в Keystore, своего сервера нет. Лицензия GPL-3.0.
