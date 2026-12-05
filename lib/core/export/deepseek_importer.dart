@@ -1,12 +1,13 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:archive/archive.dart';
+import 'package:archive/archive_io.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../db/chat_repository.dart';
+import '../errors/import_exception.dart';
 import '../models/models.dart';
 
 typedef ImportProgressCallback = void Function(
@@ -34,10 +35,15 @@ class DeepSeekImportResult {
 class DeepSeekImporter {
   DeepSeekImporter(this.repository);
 
-  static const int maxArchiveBytes = 200 * 1024 * 1024;
-  static const int maxUncompressedBytes = 400 * 1024 * 1024;
-  static const int maxArchiveEntries = 20000;
-  static const int maxEntryBytes = 50 * 1024 * 1024;
+  /// Ограничения защищают от zip-бомб и переполнения диска, но допускают
+  /// большие официальные экспорты DeepSeek с фотографиями.
+  ///
+  /// ZIP до 1 ГБ, после распаковки — до 4 ГБ: текст и JSON сжимаются
+  /// в несколько раз, поэтому 1 ГБ архива может дать больше 1 ГБ на диске.
+  static const int maxArchiveBytes = 1024 * 1024 * 1024;
+  static const int maxUncompressedBytes = 4096 * 1024 * 1024;
+  static const int maxArchiveEntries = 50000;
+  static const int maxEntryBytes = 256 * 1024 * 1024;
 
   final ChatRepository repository;
 
@@ -48,8 +54,14 @@ class DeepSeekImporter {
     onProgress?.call(0, 0, 'Читаю архив…');
     final fileLength = await file.length();
     if (fileLength > maxArchiveBytes) {
-      throw const FormatException('ZIP слишком большой');
+      throw ImportTooLargeException(
+        'ZIP весит ${_formatBytes(fileLength)}, а поддерживается до '
+        '${_formatBytes(maxArchiveBytes)}. Импортируйте архив меньшего размера.',
+      );
     }
+    // Читаем только центральный каталог ZIP: так размеры известны до
+    // распаковки, а пользователь получает точную причину отказа.
+    _validateArchive(file);
 
     final temporary = await getTemporaryDirectory();
     final staging = Directory(
@@ -143,6 +155,57 @@ class DeepSeekImporter {
         await staging.delete(recursive: true);
       } catch (_) {}
     }
+  }
+
+  /// Проверяет размеры по центральному каталогу ZIP, не распаковывая файлы.
+  static void _validateArchive(File file) {
+    final input = InputFileStream(file.path);
+    try {
+      final archive = ZipDecoder().decodeStream(input);
+      if (archive.length > maxArchiveEntries) {
+        throw ImportTooLargeException(
+          'В архиве ${archive.length} файлов, а поддерживается до '
+          '$maxArchiveEntries.',
+        );
+      }
+
+      var totalUncompressed = 0;
+      for (final entry in archive) {
+        if (!entry.isFile) continue;
+        totalUncompressed += entry.size;
+        if (entry.size > maxEntryBytes) {
+          throw ImportTooLargeException(
+            'Файл «${_shortName(entry.name)}» после распаковки весит '
+            '${_formatBytes(entry.size)}, а поддерживается до '
+            '${_formatBytes(maxEntryBytes)}.',
+          );
+        }
+        if (totalUncompressed > maxUncompressedBytes) {
+          throw ImportTooLargeException(
+            'Архив после распаковки занимает ${_formatBytes(totalUncompressed)}, '
+            'а поддерживается до ${_formatBytes(maxUncompressedBytes)}.',
+          );
+        }
+      }
+    } finally {
+      input.closeSync();
+    }
+  }
+
+  static String _shortName(String value) {
+    final name = p.basename(value);
+    if (name.isEmpty) return 'без имени';
+    return name.length > 60 ? '${name.substring(0, 60)}…' : name;
+  }
+
+  static String _formatBytes(int bytes) {
+    const megabyte = 1024 * 1024;
+    const gigabyte = 1024 * megabyte;
+    final useGigabytes = bytes >= gigabyte;
+    final value = bytes / (useGigabytes ? gigabyte : megabyte);
+    var text = value.toStringAsFixed(value >= 100 ? 0 : 1);
+    if (text.endsWith('.0')) text = text.substring(0, text.length - 2);
+    return '$text ${useGigabytes ? 'ГБ' : 'МБ'}';
   }
 
   Future<Directory> _imageRoot() async {
@@ -479,32 +542,26 @@ class DeepSeekImporter {
 List<Map<String, Object?>> _extractArchive(Map<String, Object?> args) {
   final path = args['path'] as String;
   final staging = args['staging'] as String;
-  final file = File(path);
-  if (file.lengthSync() > DeepSeekImporter.maxArchiveBytes) {
-    throw const FormatException('ZIP слишком большой');
-  }
-
-  final archive = ZipDecoder().decodeBytes(
-    file.readAsBytesSync(),
-    verify: true,
-  );
-  if (archive.length > DeepSeekImporter.maxArchiveEntries) {
-    throw const FormatException('Слишком много файлов в архиве');
-  }
-
-  var totalUncompressed = 0;
-  var index = 0;
-  final result = <Map<String, Object?>>[];
-  for (final entry in archive) {
-    if (!entry.isFile) continue;
-    totalUncompressed += entry.size;
-    if (entry.size > DeepSeekImporter.maxEntryBytes ||
-        totalUncompressed > DeepSeekImporter.maxUncompressedBytes) {
-      throw const FormatException('Архив слишком большой после распаковки');
+  final input = InputFileStream(path);
+  try {
+    final archive = ZipDecoder().decodeStream(input, verify: true);
+    var index = 0;
+    final result = <Map<String, Object?>>[];
+    for (final entry in archive) {
+      if (!entry.isFile) continue;
+      final outputPath = p.join(staging, 'entry_${index++}');
+      // Пишем сразу на диск и освобождаем распакованный буфер: иначе
+      // экспорт на сотни мегабайт мог бы съесть всю память телефона.
+      final output = OutputFileStream(outputPath);
+      try {
+        entry.writeContent(output, freeMemory: true);
+      } finally {
+        output.closeSync();
+      }
+      result.add({'name': entry.name, 'path': outputPath});
     }
-    final output = File(p.join(staging, 'entry_${index++}'));
-    output.writeAsBytesSync(entry.content, flush: true);
-    result.add({'name': entry.name, 'path': output.path});
+    return result;
+  } finally {
+    input.closeSync();
   }
-  return result;
 }

@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../core/api/api_status.dart';
 import '../../core/api/deepseek_api.dart';
 import '../../core/billing/billing.dart';
 import '../../core/db/chat_repository.dart';
@@ -34,6 +36,7 @@ class ChatController extends ChangeNotifier {
     required this.settings,
     required this.conversation,
     this.onConversationChanged,
+    this.apiStatus,
   });
 
   final ChatRepository repository;
@@ -41,6 +44,7 @@ class ChatController extends ChangeNotifier {
   final KeyStore keyStore;
   final SettingsController settings;
   final void Function(Conversation)? onConversationChanged;
+  final ApiStatusController? apiStatus;
 
   static const _uuid = Uuid();
 
@@ -643,6 +647,13 @@ class ChatController extends ChangeNotifier {
     _liveContent = content;
     _liveReasoning = reasoning;
     liveDraft.value = null;
+    apiStatus?.beginRequest();
+    var reportedFirstToken = false;
+    void reportFirstToken() {
+      if (reportedFirstToken) return;
+      reportedFirstToken = true;
+      apiStatus?.firstToken();
+    }
 
     final session = api.startChat(
       ChatTurnRequest(
@@ -664,9 +675,11 @@ class ChatController extends ChangeNotifier {
         if (generation != _streamGeneration) return;
         switch (event) {
           case ReasoningDelta(:final text):
+            reportFirstToken();
             reasoning.write(text);
             _scheduleLive();
           case ContentDelta(:final text):
+            reportFirstToken();
             content.write(text);
             _scheduleLive();
           case ToolStepStarted(:final call):
@@ -679,6 +692,7 @@ class ChatController extends ChangeNotifier {
             :final usage,
             :final toolCalls,
           ):
+            apiStatus?.requestSucceeded();
             _session = null;
             streaming = false;
             liveToolCalls = [];
@@ -699,7 +713,18 @@ class ChatController extends ChangeNotifier {
             );
             _clearLive();
             _safeNotify();
-          case ChatFailed(:final message, :final retryable):
+          case ChatFailed(
+            :final message,
+            :final retryable,
+            :final statusCode,
+            :final isNetwork,
+            :final isTimeout,
+          ):
+            apiStatus?.requestFailed(
+              statusCode: statusCode,
+              isNetwork: isNetwork,
+              isTimeout: isTimeout,
+            );
             _session = null;
             _draftTimer?.cancel();
             final nothingYet = content.isEmpty && reasoning.isEmpty;
@@ -735,6 +760,11 @@ class ChatController extends ChangeNotifier {
       },
       onError: (Object error) async {
         if (generation != _streamGeneration) return;
+        apiStatus?.requestFailed(
+          error: error,
+          isNetwork: error is SocketException,
+          isTimeout: error is TimeoutException,
+        );
         _session = null;
         streaming = false;
         liveToolCalls = [];

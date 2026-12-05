@@ -11,6 +11,7 @@ import '../../app/theme.dart';
 import '../../core/api/api_exception.dart';
 import '../../core/billing/billing.dart';
 import '../../core/errors/friendly_error.dart';
+import '../../core/feedback/app_feedback.dart';
 import '../../core/legal/legal_links.dart';
 import '../../core/network/safe_link_launcher.dart';
 import '../../core/storage/attachment_file_cleaner.dart';
@@ -93,6 +94,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       await _services.api.validateKey(result);
       await _services.keyStore.write(result);
       _services.hasKey.value = true;
+      _services.apiStatus.updateApiKey(result);
+      AppFeedback.success();
       if (!mounted) return;
       Navigator.of(context, rootNavigator: true).pop();
       await _loadKey();
@@ -138,6 +141,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     );
     if (confirmed != true) return;
     await _services.keyStore.delete();
+    _services.apiStatus.updateApiKey(null);
     if (!mounted) return;
     Navigator.of(context).popUntil((route) => route.isFirst);
     _services.hasKey.value = false;
@@ -293,7 +297,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   Future<void> _importDeepSeekZip(File file) async {
-    final state = ValueNotifier<(double?, String)>((null, 'Читаю архив…'));
+    final state = ValueNotifier<_ImportProgress>(
+      const _ImportProgress(label: 'Читаю архив…'),
+    );
     showDialog<void>(
       context: context,
       barrierDismissible: false,
@@ -304,9 +310,25 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       final result = await _services.deepSeekImporter.importZip(
         file,
         onProgress: (done, total, label) {
-          state.value = total <= 0 ? (null, label) : (done / total, label);
+          state.value = _ImportProgress(
+            label: label,
+            progress: total <= 0 ? null : done / total,
+            done: done,
+            total: total,
+          );
         },
       );
+      if (!mounted) return;
+      // Даём последнему «N из N» и 100% хотя бы один кадр, иначе на быстром
+      // импорте пользователь видит только мелькнувшее окно.
+      final last = state.value;
+      state.value = _ImportProgress(
+        label: 'Импорт завершён',
+        progress: last.total == 0 ? null : 1,
+        done: last.done,
+        total: last.total,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 400));
       if (!mounted) return;
       Navigator.of(context, rootNavigator: true).pop();
       await Future<void>.delayed(const Duration(milliseconds: 250));
@@ -508,7 +530,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   const Divider(height: 1),
                   SwitchListTile(
                     value: settings.thinking,
-                    onChanged: settings.setThinking,
+                    onChanged: (value) {
+                      AppFeedback.selection();
+                      settings.setThinking(value);
+                    },
                     title: const Text('DeepThink по умолчанию'),
                     subtitle: const Text(
                       'Модель сначала размышляет, потом отвечает',
@@ -518,7 +543,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   const Divider(height: 1),
                   SwitchListTile(
                     value: settings.tools,
-                    onChanged: settings.setTools,
+                    onChanged: (value) {
+                      AppFeedback.selection();
+                      settings.setTools(value);
+                    },
                     title: const Text('Инструменты'),
                     subtitle: const Text(
                       'Время, калькулятор и файлы. Каждый вызов требует '
@@ -558,8 +586,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                               ),
                             ],
                             selected: {settings.effort},
-                            onSelectionChanged: (values) =>
-                                settings.setEffort(values.first),
+                            onSelectionChanged: (values) {
+                              AppFeedback.selection();
+                              settings.setEffort(values.first);
+                            },
                           ),
                         ),
                       ],
@@ -588,9 +618,52 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     ButtonSegment(value: 'oled', label: Text('OLED')),
                   ],
                   selected: {_themeValue(settings)},
-                  onSelectionChanged: (values) =>
-                      _setTheme(settings, values.first),
+                  onSelectionChanged: (values) {
+                    AppFeedback.selection();
+                    _setTheme(settings, values.first);
+                  },
                 ),
+              ),
+            ),
+            const SizedBox(height: 20),
+            const _SectionTitle('Тактильная отдача и звук'),
+            _Card(
+              child: Column(
+                children: [
+                  SwitchListTile(
+                    value: settings.haptics,
+                    onChanged: (value) {
+                      settings.setHaptics(value);
+                      AppFeedback.configure(
+                        haptics: value,
+                        sounds: settings.sounds,
+                      );
+                      if (value) AppFeedback.medium();
+                    },
+                    title: const Text('Тактильная отдача'),
+                    subtitle: const Text(
+                      'Лёгкие импульсы при отправке, переключениях и ошибках',
+                    ),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                  ),
+                  const Divider(height: 1),
+                  SwitchListTile(
+                    value: settings.sounds,
+                    onChanged: (value) {
+                      settings.setSounds(value);
+                      AppFeedback.configure(
+                        haptics: settings.haptics,
+                        sounds: value,
+                      );
+                      if (value) AppFeedback.success();
+                    },
+                    title: const Text('Звуки интерфейса'),
+                    subtitle: const Text(
+                      'Тихие системные щелчки, как в iOS. Ничего лишнего',
+                    ),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                  ),
+                ],
               ),
             ),
             const SizedBox(height: 20),
@@ -609,8 +682,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         ButtonSegment(value: 'EUR', label: Text('€')),
                       ],
                       selected: {settings.currency},
-                      onSelectionChanged: (values) =>
-                          settings.setCurrency(values.first),
+                      onSelectionChanged: (values) {
+                        AppFeedback.selection();
+                        settings.setCurrency(values.first);
+                      },
                     ),
                   ),
                   ListTile(
@@ -756,7 +831,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   ListTile(
                     leading: const Icon(Icons.file_download_outlined),
                     title: const Text('Импорт чатов'),
-                    subtitle: const Text('JSON DeepChat или ZIP из DeepSeek'),
+                    subtitle: const Text(
+                      'JSON DeepChat или ZIP из DeepSeek (до 1 ГБ)',
+                    ),
                     trailing: const Icon(Icons.chevron_right, size: 20),
                     onTap: _importChats,
                   ),
@@ -814,7 +891,10 @@ class _ModelTile extends StatelessWidget {
         size: 20,
         color: selected ? AppColors.accent : AppColors.darkMuted,
       ),
-      onTap: onTap,
+      onTap: () {
+        AppFeedback.selection();
+        onTap();
+      },
     );
   }
 }
@@ -859,55 +939,139 @@ class _Card extends StatelessWidget {
   }
 }
 
+class _ImportProgress {
+  const _ImportProgress({
+    required this.label,
+    this.progress,
+    this.done = 0,
+    this.total = 0,
+  });
+
+  final String label;
+  final double? progress;
+  final int done;
+  final int total;
+}
+
 class _ImportProgressDialog extends StatelessWidget {
   const _ImportProgressDialog({required this.state});
 
-  final ValueNotifier<(double?, String)> state;
+  final ValueNotifier<_ImportProgress> state;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return AlertDialog(
-      title: const Text('Импорт чатов'),
-      content: ValueListenableBuilder<(double?, String)>(
-        valueListenable: state,
-        builder: (context, value, _) {
-          final (progress, label) = value;
-          return Column(
+    // Фиксированная ширина: иначе AlertDialog подстраивается под длину
+    // названия чата, и окно «прыгает» во время импорта.
+    final width = (MediaQuery.sizeOf(context).width * 0.84)
+        .clamp(0.0, 380.0)
+        .toDouble();
+
+    return Dialog(
+      backgroundColor: theme.colorScheme.surfaceContainerHighest,
+      surfaceTintColor: Colors.transparent,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: theme.dividerColor),
+      ),
+      child: SizedBox(
+        width: width,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 18),
+          child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(6),
-                child: LinearProgressIndicator(value: progress, minHeight: 6),
+              Text(
+                'Импорт чатов',
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
               ),
               const SizedBox(height: 14),
-              Row(
-                children: [
-                  Expanded(
-                    child: AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 220),
-                      child: Text(
-                        label,
-                        key: ValueKey(label),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall,
+              ValueListenableBuilder<_ImportProgress>(
+                valueListenable: state,
+                builder: (context, value, _) {
+                  final progress = value.progress;
+                  final percent = progress == null
+                      ? ''
+                      : '${(progress * 100).round()}%';
+                  final counter = value.total > 0
+                      ? 'Обработано ${value.done} из ${value.total}'
+                      : value.label;
+                  final current = value.total > 0 ? value.label : '';
+
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(
+                        // Счётчик не должен менять высоту окна.
+                        height: 24,
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                counter,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            SizedBox(
+                              width: 42,
+                              child: Text(
+                                percent,
+                                textAlign: TextAlign.right,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                  ),
-                  if (progress != null)
-                    Text(
-                      '${(progress * 100).round()}%',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        fontWeight: FontWeight.w600,
+                      const SizedBox(height: 10),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(6),
+                        child: LinearProgressIndicator(
+                          value: progress,
+                          minHeight: 6,
+                          color: AppColors.accent,
+                          backgroundColor: theme.colorScheme.onSurface
+                              .withValues(alpha: 0.09),
+                        ),
                       ),
-                    ),
-                ],
+                      const SizedBox(height: 10),
+                      SizedBox(
+                        // Фиксированная высота под две строки: смена
+                        // названия чата не меняет размер окна. Без
+                        // AnimatedSwitcher, иначе на быстрых чатах текст
+                        // не успевает прочитаться и «плывёт».
+                        height: 34,
+                        child: Text(
+                          current,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurface.withValues(
+                              alpha: 0.72,
+                            ),
+                            height: 1.25,
+                          ),
+                        ),
+                      ),
+                    ],
+                  );
+                },
               ),
             ],
-          );
-        },
+          ),
+        ),
       ),
     );
   }

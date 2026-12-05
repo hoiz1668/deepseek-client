@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 
 import '../api/api_exception.dart';
+import 'import_exception.dart';
 
 /// Превращает техническую ошибку в короткий пользовательский текст.
 /// Сырые детали (URL, SQL, PlatformException) в интерфейс не попадают.
@@ -12,6 +13,7 @@ String friendlyError(
   String fallback = 'Не удалось выполнить действие. Попробуйте ещё раз.',
 }) {
   if (error is ApiException) return error.message;
+  if (error is ImportTooLargeException) return error.message;
   if (error is SocketException) {
     return 'Нет соединения с интернетом. Проверьте сеть и повторите.';
   }

@@ -7,6 +7,7 @@ import 'package:share_plus/share_plus.dart';
 import '../../app/app_services.dart';
 import '../../core/billing/billing.dart';
 import '../../core/errors/friendly_error.dart';
+import '../../core/feedback/app_feedback.dart';
 import '../../core/models/models.dart';
 import '../chat/chat_controller.dart';
 import '../chat/chat_screen.dart';
@@ -15,6 +16,7 @@ import '../update/update_dialog.dart';
 import '../chats/chats_controller.dart';
 import '../chats/chats_drawer.dart';
 import '../settings/settings_screen.dart';
+import '../status/api_status_indicator.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
@@ -23,11 +25,13 @@ class HomeScreen extends ConsumerStatefulWidget {
   ConsumerState<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends ConsumerState<HomeScreen> {
+class _HomeScreenState extends ConsumerState<HomeScreen>
+    with WidgetsBindingObserver {
   final _scaffoldKey = GlobalKey<ScaffoldState>();
 
   late final AppServices _services;
   late final ChatsController _chats;
+  Timer? _statusTimer;
 
   ChatController? _chat;
   String? _currentId;
@@ -42,7 +46,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       settings: _services.settings,
     );
     _services.historyRevision.addListener(_onHistoryChanged);
+    WidgetsBinding.instance.addObserver(this);
     _bootstrap();
+    _initStatus();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) checkUpdatesAndPrompt(context, _services.updates);
     });
@@ -50,10 +56,41 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _statusTimer?.cancel();
     _services.historyRevision.removeListener(_onHistoryChanged);
     _chat?.dispose();
     _chats.dispose();
     super.dispose();
+  }
+
+  Future<void> _initStatus() async {
+    final key = await _services.keyStore.read();
+    if (!mounted || key == null) return;
+    _services.apiStatus.start(apiKey: key);
+    _restartStatusTimer();
+  }
+
+  void _restartStatusTimer() {
+    _statusTimer?.cancel();
+    // Активный probe — раз в 5 минут. Пассивный режим обновляет точку
+    // после каждого реального запроса, так что этого достаточно.
+    _statusTimer = Timer.periodic(const Duration(minutes: 5), (_) {
+      _services.apiStatus.probe();
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _services.apiStatus.probeIfStale();
+      _restartStatusTimer();
+      return;
+    }
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      _statusTimer?.cancel();
+    }
   }
 
   void _onHistoryChanged() {
@@ -118,6 +155,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       keyStore: _services.keyStore,
       settings: _services.settings,
       conversation: conversation,
+      apiStatus: _services.apiStatus,
       onConversationChanged: (updated) {
         _chats.upsertLocal(updated);
         if (mounted) setState(() {});
@@ -132,6 +170,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 
   Future<void> _newChat() async {
+    AppFeedback.selection();
     FocusManager.instance.primaryFocus?.unfocus();
     await _closeEmptyDraft();
     final conversation = await _chats.create();
@@ -163,6 +202,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 
   Future<void> _shareChat(ChatController chat) async {
+    AppFeedback.light();
     try {
       final file = await _services.exporter.writeMarkdown(
         chat.conversation,
@@ -174,6 +214,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           subject: chat.conversation.title,
         ),
       );
+      AppFeedback.success();
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -190,6 +231,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 
   void _showUsage(ChatController chat) {
+    AppFeedback.selection();
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: Theme.of(context).colorScheme.surfaceContainerHighest,
@@ -205,6 +247,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 
   Future<void> _openSettings() async {
+    AppFeedback.light();
     FocusManager.instance.primaryFocus?.unfocus();
     _scaffoldKey.currentState?.closeDrawer();
     await Navigator.of(context)
@@ -227,6 +270,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           tooltip: 'Все чаты',
           icon: const Icon(Icons.menu),
           onPressed: () {
+            AppFeedback.light();
             // Убираем фокус с поля ввода, чтобы клавиатура не мигала
             // при открытии шторки.
             FocusManager.instance.primaryFocus?.unfocus();
@@ -239,6 +283,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           overflow: TextOverflow.ellipsis,
         ),
         actions: [
+          ApiStatusIndicator(controller: _services.apiStatus),
           if (chat != null)
             ListenableBuilder(
               listenable: Listenable.merge([chat, _services.settings]),
@@ -291,6 +336,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           chats: _chats,
           currentId: _currentId,
           onSelect: (id) async {
+            AppFeedback.selection();
             FocusManager.instance.primaryFocus?.unfocus();
             _scaffoldKey.currentState?.closeDrawer();
             await _open(id);

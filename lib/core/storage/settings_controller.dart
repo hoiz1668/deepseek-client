@@ -16,6 +16,8 @@ class AppSettings {
     this.oled = false,
     this.tools = true,
     this.currency = 'RUB',
+    this.haptics = true,
+    this.sounds = true,
   });
 
   final String model;
@@ -29,6 +31,8 @@ class AppSettings {
   /// Разрешить модели вызывать клиентские инструменты.
   final bool tools;
   final String currency;
+  final bool haptics;
+  final bool sounds;
 
   AppSettings copyWith({
     String? model,
@@ -38,6 +42,8 @@ class AppSettings {
     bool? oled,
     bool? tools,
     String? currency,
+    bool? haptics,
+    bool? sounds,
   }) {
     return AppSettings(
       model: model ?? this.model,
@@ -47,6 +53,8 @@ class AppSettings {
       oled: oled ?? this.oled,
       tools: tools ?? this.tools,
       currency: currency ?? this.currency,
+      haptics: haptics ?? this.haptics,
+      sounds: sounds ?? this.sounds,
     );
   }
 
@@ -62,6 +70,8 @@ class AppSettings {
     'oled': oled,
     'tools': tools,
     'currency': currency,
+    'haptics': haptics,
+    'sounds': sounds,
   };
 
   static AppSettings fromJson(Map<String, dynamic> json) {
@@ -77,6 +87,8 @@ class AppSettings {
       oled: json['oled'] as bool? ?? false,
       tools: json['tools'] as bool? ?? true,
       currency: json['currency'] as String? ?? 'RUB',
+      haptics: json['haptics'] as bool? ?? true,
+      sounds: json['sounds'] as bool? ?? true,
     );
   }
 }
@@ -100,6 +112,8 @@ class SettingsController extends ChangeNotifier {
   bool get oled => _settings.oled;
   bool get tools => _settings.tools;
   String get currency => _settings.currency;
+  bool get haptics => _settings.haptics;
+  bool get sounds => _settings.sounds;
   Map<String, double> get rates => _rates;
   DateTime? get ratesUpdatedAt => _ratesAt;
 
@@ -173,6 +187,10 @@ class SettingsController extends ChangeNotifier {
       update(_settings.copyWith(tools: value));
   Future<void> setCurrency(String code) =>
       update(_settings.copyWith(currency: code));
+  Future<void> setHaptics(bool value) =>
+      update(_settings.copyWith(haptics: value));
+  Future<void> setSounds(bool value) =>
+      update(_settings.copyWith(sounds: value));
 
   /// Обновляет курсы валют. Тихо игнорирует сетевые ошибки.
   Future<bool> refreshRates() async {

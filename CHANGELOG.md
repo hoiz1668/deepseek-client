@@ -4,6 +4,36 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.0] — 2026-12-06
+
+### Added
+
+- API health dot in the app bar: green/yellow/red/grey states, animated colour
+  transitions, a breathing pulse for degraded service, and tap/long-press
+  details. Status is updated passively from real chat requests (TTFT and HTTP
+  status) and rarely via a cached `GET /models` probe. Network loss is reported
+  separately from a DeepSeek outage with `connectivity_plus`.
+- Tactile and sound feedback for sending, switching modes, copying, model
+  changes, tool confirmations and errors, with independent haptics and sound
+  switches in Settings.
+- Liquid Glass-style press scaling and animated surfaces for the composer,
+  pills and send button, plus a smooth theme transition.
+- Chat deletion now collapses and fades the row before the history is removed,
+  with tactile feedback and a stable list position.
+
+### Fixed
+
+- Large DeepSeek ZIP imports: archives are streamed to disk instead of being
+  unpacked into memory, limits now allow a 1 GB ZIP / 4 GB unpacked with a
+  256 MB per-file cap, and size errors show the actual size and the limit.
+- ZIP import progress now shows "processed X of Y", keeps a fixed-size dialog,
+  and no longer cross-fades chat titles that change too quickly to read.
+- The pending-response label only says "searching the web" when a real
+  server-side search/read step has arrived; ordinary DeepThink shows
+  "thinking" / "preparing an answer".
+- Tapping the API status dot shows a themed tooltip that auto-hides and lets
+  pointer events through, instead of a snackbar covering the composer.
+
 ## [2.0.1] — 2026-12-06
 
 ### Fixed

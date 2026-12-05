@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/api/api_status.dart';
 import '../core/api/deepseek_api.dart';
 import '../core/db/app_database.dart';
 import '../core/db/chat_repository.dart';
@@ -19,6 +20,7 @@ class AppServices {
     required this.repository,
     required this.keyStore,
     required this.api,
+    required this.apiStatus,
     required this.settings,
     required this.hasKey,
     required this.updates,
@@ -31,6 +33,7 @@ class AppServices {
   final ChatRepository repository;
   final KeyStore keyStore;
   final DeepSeekApi api;
+  final ApiStatusController apiStatus;
   final SettingsController settings;
 
   /// true, если в хранилище есть API-ключ. От этого зависит, показывать
@@ -58,6 +61,7 @@ class AppServices {
       repository: repository,
       keyStore: keyStore,
       api: DeepSeekApi(),
+      apiStatus: ApiStatusController(),
       settings: settings,
       hasKey: ValueNotifier<bool>(hasKey),
       updates: UpdateService(),
