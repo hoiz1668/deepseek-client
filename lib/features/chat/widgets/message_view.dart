@@ -265,7 +265,9 @@ class _AssistantMessage extends StatelessWidget {
     final calls = isStreamingThis && liveToolCalls.isNotEmpty
         ? liveToolCalls
         : storedCalls;
-    final showLive = isStreamingThis && storedCalls.isEmpty;
+    // «Ищу в интернете…» — только когда реально пришёл шаг серверного
+    // инструмента. Иначе при обычном DeepThink показываем «Думаю…».
+    final showLive = isStreamingThis && liveToolCalls.isNotEmpty;
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
@@ -302,7 +304,11 @@ class _AssistantMessage extends StatelessWidget {
                 ),
                 const SizedBox(width: 10),
                 Text(
-                  showLive ? 'Ищу в интернете…' : 'Думаю…',
+                  showLive
+                      ? 'Ищу в интернете…'
+                      : message.hasReasoning
+                      ? 'Готовлю ответ…'
+                      : 'Думаю…',
                   style: theme.textTheme.bodySmall?.copyWith(color: muted),
                 ),
               ],

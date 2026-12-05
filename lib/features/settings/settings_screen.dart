@@ -297,7 +297,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   Future<void> _importDeepSeekZip(File file) async {
-    final state = ValueNotifier<(double?, String)>((null, 'Читаю архив…'));
+    final state = ValueNotifier<_ImportProgress>(
+      const _ImportProgress(label: 'Читаю архив…'),
+    );
     showDialog<void>(
       context: context,
       barrierDismissible: false,
@@ -308,9 +310,25 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       final result = await _services.deepSeekImporter.importZip(
         file,
         onProgress: (done, total, label) {
-          state.value = total <= 0 ? (null, label) : (done / total, label);
+          state.value = _ImportProgress(
+            label: label,
+            progress: total <= 0 ? null : done / total,
+            done: done,
+            total: total,
+          );
         },
       );
+      if (!mounted) return;
+      // Даём последнему «N из N» и 100% хотя бы один кадр, иначе на быстром
+      // импорте пользователь видит только мелькнувшее окно.
+      final last = state.value;
+      state.value = _ImportProgress(
+        label: 'Импорт завершён',
+        progress: last.total == 0 ? null : 1,
+        done: last.done,
+        total: last.total,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 400));
       if (!mounted) return;
       Navigator.of(context, rootNavigator: true).pop();
       await Future<void>.delayed(const Duration(milliseconds: 250));
@@ -921,10 +939,24 @@ class _Card extends StatelessWidget {
   }
 }
 
+class _ImportProgress {
+  const _ImportProgress({
+    required this.label,
+    this.progress,
+    this.done = 0,
+    this.total = 0,
+  });
+
+  final String label;
+  final double? progress;
+  final int done;
+  final int total;
+}
+
 class _ImportProgressDialog extends StatelessWidget {
   const _ImportProgressDialog({required this.state});
 
-  final ValueNotifier<(double?, String)> state;
+  final ValueNotifier<_ImportProgress> state;
 
   @override
   Widget build(BuildContext context) {
@@ -957,15 +989,53 @@ class _ImportProgressDialog extends StatelessWidget {
                   fontWeight: FontWeight.w600,
                 ),
               ),
-              const SizedBox(height: 16),
-              ValueListenableBuilder<(double?, String)>(
+              const SizedBox(height: 14),
+              ValueListenableBuilder<_ImportProgress>(
                 valueListenable: state,
                 builder: (context, value, _) {
-                  final (progress, label) = value;
+                  final progress = value.progress;
+                  final percent = progress == null
+                      ? ''
+                      : '${(progress * 100).round()}%';
+                  final counter = value.total > 0
+                      ? 'Обработано ${value.done} из ${value.total}'
+                      : value.label;
+                  final current = value.total > 0 ? value.label : '';
+
                   return Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      SizedBox(
+                        // Счётчик не должен менять высоту окна.
+                        height: 24,
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                counter,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            SizedBox(
+                              width: 42,
+                              child: Text(
+                                percent,
+                                textAlign: TextAlign.right,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 10),
                       ClipRRect(
                         borderRadius: BorderRadius.circular(6),
                         child: LinearProgressIndicator(
@@ -976,45 +1046,23 @@ class _ImportProgressDialog extends StatelessWidget {
                               .withValues(alpha: 0.09),
                         ),
                       ),
-                      const SizedBox(height: 14),
+                      const SizedBox(height: 10),
                       SizedBox(
                         // Фиксированная высота под две строки: смена
-                        // названия чата не меняет размер окна.
-                        height: 38,
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: AnimatedSwitcher(
-                                duration: const Duration(milliseconds: 220),
-                                switchInCurve: Curves.easeOut,
-                                switchOutCurve: Curves.easeIn,
-                                child: Text(
-                                  label,
-                                  key: ValueKey(label),
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    color: theme.colorScheme.onSurface
-                                        .withValues(alpha: 0.72),
-                                    height: 1.25,
-                                  ),
-                                ),
-                              ),
+                        // названия чата не меняет размер окна. Без
+                        // AnimatedSwitcher, иначе на быстрых чатах текст
+                        // не успевает прочитаться и «плывёт».
+                        height: 34,
+                        child: Text(
+                          current,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurface.withValues(
+                              alpha: 0.72,
                             ),
-                            const SizedBox(width: 12),
-                            SizedBox(
-                              width: 42,
-                              child: Text(
-                                progress == null
-                                    ? ''
-                                    : '${(progress * 100).round()}%',
-                                textAlign: TextAlign.right,
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                          ],
+                            height: 1.25,
+                          ),
                         ),
                       ),
                     ],

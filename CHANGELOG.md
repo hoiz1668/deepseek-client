@@ -24,6 +24,11 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 - Large DeepSeek ZIP imports: archives are streamed to disk instead of being
   unpacked into memory, limits now allow a 1 GB ZIP / 4 GB unpacked with a
   256 MB per-file cap, and size errors show the actual size and the limit.
+- ZIP import progress now shows "processed X of Y", keeps a fixed-size dialog,
+  and no longer cross-fades chat titles that change too quickly to read.
+- The pending-response label only says "searching the web" when a real
+  server-side search/read step has arrived; ordinary DeepThink shows
+  "thinking" / "preparing an answer".
 
 ## [2.0.1] — 2026-12-06
 
