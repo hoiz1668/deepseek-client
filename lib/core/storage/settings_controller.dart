@@ -13,6 +13,7 @@ class AppSettings {
     this.effort = 'high',
     this.themeMode = ThemeMode.dark,
     this.oled = false,
+    this.tools = true,
     this.currency = 'RUB',
   });
 
@@ -23,6 +24,9 @@ class AppSettings {
 
   /// Чистый чёрный фон для OLED-экранов.
   final bool oled;
+
+  /// Разрешить модели вызывать клиентские инструменты.
+  final bool tools;
   final String currency;
 
   AppSettings copyWith({
@@ -31,6 +35,7 @@ class AppSettings {
     String? effort,
     ThemeMode? themeMode,
     bool? oled,
+    bool? tools,
     String? currency,
   }) {
     return AppSettings(
@@ -39,6 +44,7 @@ class AppSettings {
       effort: effort ?? this.effort,
       themeMode: themeMode ?? this.themeMode,
       oled: oled ?? this.oled,
+      tools: tools ?? this.tools,
       currency: currency ?? this.currency,
     );
   }
@@ -53,6 +59,7 @@ class AppSettings {
       ThemeMode.system => 'system',
     },
     'oled': oled,
+    'tools': tools,
     'currency': currency,
   };
 
@@ -67,6 +74,7 @@ class AppSettings {
         _ => ThemeMode.dark,
       },
       oled: json['oled'] as bool? ?? false,
+      tools: json['tools'] as bool? ?? true,
       currency: json['currency'] as String? ?? 'RUB',
     );
   }
@@ -89,6 +97,7 @@ class SettingsController extends ChangeNotifier {
   String get effort => _settings.effort;
   ThemeMode get themeMode => _settings.themeMode;
   bool get oled => _settings.oled;
+  bool get tools => _settings.tools;
   String get currency => _settings.currency;
   Map<String, double> get rates => _rates;
   DateTime? get ratesUpdatedAt => _ratesAt;
@@ -148,6 +157,8 @@ class SettingsController extends ChangeNotifier {
       update(_settings.copyWith(themeMode: mode));
   Future<void> setOled(bool value) =>
       update(_settings.copyWith(oled: value));
+  Future<void> setTools(bool value) =>
+      update(_settings.copyWith(tools: value));
   Future<void> setCurrency(String code) =>
       update(_settings.copyWith(currency: code));
 

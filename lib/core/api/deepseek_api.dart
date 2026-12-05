@@ -40,6 +40,7 @@ class ChatFinished extends ChatEvent {
     this.usage,
     this.blocksJson,
     this.citationsJson,
+    this.toolCalls,
   });
 
   final String? finishReason;
@@ -50,6 +51,9 @@ class ChatFinished extends ChatEvent {
 
   /// Сырые `annotations` с цитатами.
   final String? citationsJson;
+
+  /// Вызовы клиентских функций, которые запросила модель.
+  final List<Map<String, dynamic>>? toolCalls;
 }
 
 class ChatFailed extends ChatEvent {
@@ -69,6 +73,7 @@ class ChatTurnRequest {
     this.thinking = true,
     this.effort = 'high',
     this.webSearch = false,
+    this.tools = const [],
     this.maxTokens = 8192,
   });
 
@@ -78,6 +83,9 @@ class ChatTurnRequest {
   final bool thinking;
   final String effort;
   final bool webSearch;
+
+  /// Описание клиентских функций, доступных модели.
+  final List<Map<String, dynamic>> tools;
   final int maxTokens;
 }
 
@@ -142,6 +150,7 @@ class DeepSeekApi {
         TokenUsage? usage;
         String? blocksJson;
         String? citationsJson;
+        final toolBuffer = <int, Map<String, dynamic>>{};
         final lines = response.stream
             .transform(utf8.decoder)
             .transform(const LineSplitter());
@@ -188,6 +197,31 @@ class DeepSeekApi {
               if (content is String && content.isNotEmpty) {
                 emit(ContentDelta(content));
               }
+              final toolCalls = delta['tool_calls'];
+              if (toolCalls is List) {
+                for (final raw in toolCalls) {
+                  if (raw is! Map) continue;
+                  final index = raw['index'] as int? ?? toolBuffer.length;
+                  final entry = toolBuffer.putIfAbsent(
+                    index,
+                    () => {'id': '', 'name': '', 'arguments': ''},
+                  );
+                  final id = raw['id'];
+                  if (id is String && id.isNotEmpty) entry['id'] = id;
+                  final function = raw['function'];
+                  if (function is Map) {
+                    final name = function['name'];
+                    if (name is String && name.isNotEmpty) {
+                      entry['name'] = name;
+                    }
+                    final arguments = function['arguments'];
+                    if (arguments is String) {
+                      entry['arguments'] =
+                          (entry['arguments'] as String) + arguments;
+                    }
+                  }
+                }
+              }
               // Финальный чанк приносит полные блоки и цитаты.
               final blocks = delta['server_tool_calls'];
               if (blocks is List && blocks.isNotEmpty) {
@@ -223,12 +257,17 @@ class DeepSeekApi {
           }
         }
 
+        final calls = toolBuffer.values
+            .where((call) => (call['name'] as String).isNotEmpty)
+            .toList();
+
         emit(
           ChatFinished(
             finishReason: finishReason,
             usage: usage,
             blocksJson: blocksJson,
             citationsJson: citationsJson,
+            toolCalls: calls.isEmpty ? null : calls,
           ),
         );
       } on ApiException catch (error) {
@@ -307,7 +346,9 @@ class DeepSeekApi {
         'tools': [
           {'type': 'deepseek_web_search', 'name': 'deepseek_web_search'},
           {'type': 'deepseek_read_url', 'name': 'deepseek_read_url'},
-        ],
+        ]
+      else if (request.tools.isNotEmpty)
+        'tools': request.tools,
     };
   }
 

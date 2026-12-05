@@ -1,0 +1,181 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+
+import '../../../app/theme.dart';
+import '../../../core/models/models.dart';
+
+/// Карточка запроса модели к клиентскому инструменту.
+/// Показывает, что именно произойдёт, и требует подтверждения.
+class ToolRequestCard extends StatelessWidget {
+  const ToolRequestCard({
+    super.key,
+    required this.message,
+    required this.onResolve,
+  });
+
+  final ChatMessage message;
+
+  /// allow = true — разрешить, false — отклонить.
+  final void Function(Map<String, dynamic> call, bool allow) onResolve;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final pending = message.pendingToolCalls;
+    final results = message.toolResults;
+    if (pending.isEmpty && results.isEmpty) return const SizedBox.shrink();
+
+    final call = pending.isNotEmpty ? pending.first : null;
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(14),
+        color: AppColors.accent.withValues(alpha: 0.08),
+        border: Border.all(color: AppColors.accent.withValues(alpha: 0.35)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.build_circle_outlined,
+                size: 16,
+                color: AppColors.accent,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                call != null ? 'Запрос к инструменту' : 'Инструмент',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: AppColors.accent,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+          if (call != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              _title(call),
+              style: theme.textTheme.bodyMedium?.copyWith(fontSize: 14),
+            ),
+            if (_subtitle(call) != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                _subtitle(call)!,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+                  height: 1.4,
+                ),
+              ),
+            ],
+            const SizedBox(height: 6),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                TextButton(
+                  onPressed: () => onResolve(call, false),
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(0, 34),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                  ),
+                  child: const Text('Отклонить'),
+                ),
+                const SizedBox(width: 4),
+                FilledButton(
+                  onPressed: () => onResolve(call, true),
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, 34),
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    backgroundColor: AppColors.accent,
+                  ),
+                  child: const Text('Разрешить'),
+                ),
+              ],
+            ),
+          ],
+          for (final result in results)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    result['ok'] == true
+                        ? Icons.check_circle_outline
+                        : Icons.cancel_outlined,
+                    size: 14,
+                    color: result['ok'] == true
+                        ? const Color(0xFF6BD38B)
+                        : const Color(0xFFFF8A80),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      _preview(result['content'] as String? ?? ''),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        fontSize: 12,
+                        color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
+                        height: 1.35,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Map<String, dynamic> _arguments(Map<String, dynamic> call) {
+    try {
+      final decoded = jsonDecode(call['arguments'] as String? ?? '{}');
+      if (decoded is Map) return decoded.cast<String, dynamic>();
+    } catch (_) {}
+    return const {};
+  }
+
+  String _title(Map<String, dynamic> call) {
+    final name = call['name'] as String? ?? '';
+    final args = _arguments(call);
+    switch (name) {
+      case 'get_current_time':
+        return 'Узнать текущие дату и время';
+      case 'calculate':
+        return 'Посчитать выражение: ${args['expression'] ?? ''}';
+      case 'read_local_file':
+        return 'Прочитать файл с устройства';
+      case 'save_file':
+        final content = (args['content'] as String? ?? '');
+        return 'Сохранить файл ${args['filename'] ?? 'file.txt'} '
+            '(${content.length} символов)';
+      default:
+        return name.isEmpty ? 'Вызов инструмента' : name;
+    }
+  }
+
+  String? _subtitle(Map<String, dynamic> call) {
+    final name = call['name'] as String? ?? '';
+    final args = _arguments(call);
+    if (name == 'read_local_file') {
+      final reason = (args['reason'] as String? ?? '').trim();
+      return reason.isEmpty
+          ? 'Модель просит выбрать файл и передаст его содержимое в запрос.'
+          : '$reason\nСодержимое выбранного файла уйдёт в DeepSeek.';
+    }
+    if (name == 'save_file') {
+      return 'Файл будет записан в папку приложения.';
+    }
+    return null;
+  }
+
+  String _preview(String content) {
+    final single = content.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (single.length <= 160) return single;
+    return '${single.substring(0, 160)}…';
+  }
+}

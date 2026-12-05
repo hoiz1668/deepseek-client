@@ -377,6 +377,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     ),
                     contentPadding: const EdgeInsets.symmetric(horizontal: 8),
                   ),
+                  const Divider(height: 1),
+                  SwitchListTile(
+                    value: settings.tools,
+                    onChanged: settings.setTools,
+                    title: const Text('Инструменты'),
+                    subtitle: const Text(
+                      'Время, калькулятор и файлы — каждый вызов с подтверждением',
+                    ),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                  ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(8, 4, 8, 12),
                     child: Row(

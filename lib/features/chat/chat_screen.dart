@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -74,6 +76,40 @@ class _ChatScreenState extends State<ChatScreen> {
     }
     _baseText = _textController.text.trim();
     setState(() => _listening = true);
+  }
+
+  Future<void> _resolveTool(
+    ChatMessage message,
+    Map<String, dynamic> call,
+    bool allow,
+  ) async {
+    final callId = call['id'] as String? ?? '';
+    if (callId.isEmpty) return;
+    final name = call['name'] as String? ?? '';
+
+    if (allow && name == 'read_local_file') {
+      try {
+        final files = await FilePicker.pickFiles();
+        if (files.isEmpty) return;
+        final path = files.first.path;
+        if (path == null) return;
+        final text = await File(path).readAsString();
+        await widget.controller.resolveTool(
+          message.id,
+          callId,
+          fileContent: text,
+          fileName: files.first.name,
+        );
+      } catch (error) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Не удалось прочитать файл как текст')),
+        );
+      }
+      return;
+    }
+
+    await widget.controller.resolveTool(message.id, callId, allow: allow);
   }
 
   Future<void> _showAttachSheet(BuildContext context) async {
@@ -222,6 +258,8 @@ class _ChatScreenState extends State<ChatScreen> {
                               ? (delta) =>
                                     controller.switchVariant(message.seq, delta)
                               : null,
+                          onResolveTool: (call, allow) =>
+                              _resolveTool(message, call, allow),
                           onRegenerate: isLast &&
                                   message.role == MessageRole.assistant &&
                                   !controller.streaming

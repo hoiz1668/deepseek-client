@@ -1,11 +1,14 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../core/api/deepseek_api.dart';
 import '../../core/billing/billing.dart';
+import '../../core/tools/client_tools.dart';
 import '../../core/db/chat_repository.dart';
 import '../../core/models/models.dart';
 import '../../core/storage/key_store.dart';
@@ -325,13 +328,17 @@ class ChatController extends ChangeNotifier {
     for (var i = 0; i < placeholderIndex; i++) {
       final message = messages[i];
       if (message.role == MessageRole.system) continue;
-      if (message.content.trim().isEmpty && message.attachments.isEmpty) {
+      if (message.content.trim().isEmpty &&
+          message.attachments.isEmpty &&
+          message.functionCalls.isEmpty) {
         continue;
       }
-      if (message.role == MessageRole.assistant && message.content.trim().isEmpty) {
+      if (message.role == MessageRole.assistant &&
+          message.content.trim().isEmpty &&
+          message.functionCalls.isEmpty) {
         continue;
       }
-      payload.add(_toApiMessage(message));
+      payload.addAll(_toApiMessages(message));
     }
 
     final content = StringBuffer();
@@ -344,6 +351,7 @@ class ChatController extends ChangeNotifier {
         thinking: conversation.thinking,
         effort: conversation.effort,
         webSearch: conversation.webSearch,
+        tools: _toolsActive ? kClientTools : const [],
         messages: payload,
       ),
     );
@@ -372,18 +380,27 @@ class ChatController extends ChangeNotifier {
             _upsertLiveCall(call);
           case ToolStepCompleted(:final call):
             _upsertLiveCall(call);
-          case ChatFinished(:final blocksJson, :final citationsJson, :final usage):
+          case ChatFinished(
+            :final blocksJson,
+            :final citationsJson,
+            :final usage,
+            :final toolCalls,
+          ):
             _session = null;
             streaming = false;
             liveToolCalls = [];
+            final hasToolCalls = toolCalls != null && toolCalls.isNotEmpty;
             await _persistAssistant(
               placeholderIndex,
               content: content.toString(),
               reasoning: reasoning.toString(),
-              status: MessageStatus.done,
+              status: hasToolCalls
+                  ? MessageStatus.awaitingTool
+                  : MessageStatus.done,
               blocksJson: blocksJson,
               citationsJson: citationsJson,
               usage: _priceUsage(usage, placeholderIndex),
+              toolCallsJson: hasToolCalls ? jsonEncode(toolCalls) : null,
             );
             _safeNotify();
           case ChatFailed(:final message, :final retryable):
@@ -432,21 +449,46 @@ class ChatController extends ChangeNotifier {
     );
   }
 
-  Map<String, dynamic> _toApiMessage(ChatMessage message) {
+  List<Map<String, dynamic>> _toApiMessages(ChatMessage message) {
     if (message.role == MessageRole.assistant) {
+      final calls = message.functionCalls;
       final map = <String, dynamic>{
         'role': 'assistant',
-        'content': message.content,
+        'content': message.content.isEmpty && calls.isNotEmpty
+            ? null
+            : message.content,
       };
       // С tools API требует вернуть reasoning_content предыдущих шагов.
-      if (conversation.webSearch && message.reasoning.isNotEmpty) {
+      if ((conversation.webSearch || _toolsActive) &&
+          message.reasoning.isNotEmpty) {
         map['reasoning_content'] = message.reasoning;
       }
       final blocks = message.blocksJson;
       if (blocks != null && blocks.isNotEmpty) {
         map['server_tool_calls'] = jsonDecode(blocks);
       }
-      return map;
+      if (calls.isNotEmpty) {
+        map['tool_calls'] = [
+          for (final call in calls)
+            {
+              'id': call['id'],
+              'type': 'function',
+              'function': {
+                'name': call['name'],
+                'arguments': call['arguments'] ?? '{}',
+              },
+            },
+        ];
+      }
+      final result = <Map<String, dynamic>>[map];
+      for (final toolResult in message.toolResults) {
+        result.add({
+          'role': 'tool',
+          'tool_call_id': toolResult['id'],
+          'content': toolResult['content'] ?? '',
+        });
+      }
+      return result;
     }
 
     if (message.attachments.isNotEmpty) {
@@ -457,11 +499,115 @@ class ChatController extends ChangeNotifier {
       for (final attachment in message.attachments) {
         blocks.add({'type': 'file', 'file_id': attachment.fileId});
       }
-      return {'role': message.role.name, 'content': blocks};
+      return [
+        {'role': message.role.name, 'content': blocks},
+      ];
     }
 
-    return {'role': message.role.name, 'content': message.content};
+    return [
+      {'role': message.role.name, 'content': message.content},
+    ];
   }
+
+  /// Выполняет (или отклоняет) вызов инструмента и продолжает диалог.
+  Future<void> resolveTool(
+    String messageId,
+    String callId, {
+    bool allow = true,
+    String? fileContent,
+    String? fileName,
+  }) async {
+    if (streaming) return;
+    final index = messages.indexWhere((m) => m.id == messageId);
+    if (index == -1) return;
+    final message = messages[index];
+    final calls = message.functionCalls;
+    Map<String, dynamic> call = const {};
+    for (final item in calls) {
+      if (item['id'] == callId) {
+        call = item;
+        break;
+      }
+    }
+    if (call.isEmpty) return;
+
+    ToolExecution result;
+    if (!allow) {
+      result = const ToolExecution(
+        false,
+        'Пользователь запретил выполнение инструмента.',
+      );
+    } else {
+      var arguments = <String, dynamic>{};
+      try {
+        final decoded = jsonDecode(call['arguments'] as String? ?? '{}');
+        if (decoded is Map) arguments = decoded.cast<String, dynamic>();
+      } catch (_) {
+        arguments = {};
+      }
+      Directory? documents;
+      try {
+        documents = await getApplicationDocumentsDirectory();
+      } catch (_) {}
+      result = await ClientTools.execute(
+        call['name'] as String? ?? '',
+        arguments,
+        fileContent: fileContent,
+        fileName: fileName,
+        documentsDir: documents,
+      );
+    }
+
+    final results = [
+      ...message.toolResults,
+      {
+        'id': callId,
+        'content': result.content,
+        'ok': result.ok,
+      },
+    ];
+    final pending = calls
+        .where((c) => !results.any((r) => r['id'] == c['id']))
+        .toList();
+    final updated = message.copyWith(
+      toolResultsJson: jsonEncode(results),
+      status: pending.isEmpty
+          ? MessageStatus.done
+          : MessageStatus.awaitingTool,
+    );
+    messages[index] = updated;
+    _trackMessage(updated);
+    await repository.saveMessage(updated);
+    _safeNotify();
+
+    if (pending.isEmpty) await _continueAfterTools();
+  }
+
+  Future<void> _continueAfterTools() async {
+    final apiKey = await keyStore.read();
+    if (apiKey == null) {
+      conversationError = 'API-ключ не задан.';
+      _safeNotify();
+      return;
+    }
+    final seq = await repository.nextSeq(conversation.id);
+    final placeholder = ChatMessage(
+      id: _uuid.v4(),
+      conversationId: conversation.id,
+      seq: seq,
+      role: MessageRole.assistant,
+      status: MessageStatus.streaming,
+      createdAt: DateTime.now(),
+    );
+    messages.add(placeholder);
+    _trackMessage(placeholder);
+    await repository.saveMessage(placeholder);
+    _safeNotify();
+    await _startStream(apiKey);
+  }
+
+  /// Клиентские инструменты нельзя совмещать с веб-поиском.
+  bool get _toolsActive => settings.tools && !conversation.webSearch;
 
   TokenUsage? _priceUsage(TokenUsage? usage, int index) {
     if (usage == null || usage.isEmpty) return null;
@@ -537,6 +683,7 @@ class ChatController extends ChangeNotifier {
     String? blocksJson,
     String? citationsJson,
     TokenUsage? usage,
+    String? toolCallsJson,
   }) async {
     if (_disposed || index >= messages.length) return;
     final message = messages[index].copyWith(
@@ -547,6 +694,7 @@ class ChatController extends ChangeNotifier {
       blocksJson: blocksJson,
       citationsJson: citationsJson,
       usage: usage,
+      toolCallsJson: toolCallsJson,
     );
     messages[index] = message;
     _trackMessage(message);

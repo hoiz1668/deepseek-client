@@ -8,12 +8,13 @@ MessageRole roleFromDb(String value) => switch (value) {
   _ => MessageRole.system,
 };
 
-enum MessageStatus { done, streaming, error, cancelled }
+enum MessageStatus { done, streaming, error, cancelled, awaitingTool }
 
 MessageStatus statusFromDb(String value) => switch (value) {
   'streaming' => MessageStatus.streaming,
   'error' => MessageStatus.error,
   'cancelled' => MessageStatus.cancelled,
+  'awaiting_tool' => MessageStatus.awaitingTool,
   _ => MessageStatus.done,
 };
 
@@ -242,6 +243,8 @@ class ChatMessage {
     this.usage,
     this.variant = 0,
     this.active = true,
+    this.toolCallsJson,
+    this.toolResultsJson,
   });
 
   final String id;
@@ -271,6 +274,12 @@ class ChatMessage {
 
   /// Показывается ли сообщение в текущей ветке.
   final bool active;
+
+  /// Запрошенные моделью вызовы функций: `[{id, name, arguments}]`.
+  final String? toolCallsJson;
+
+  /// Результаты выполненных вызовов: `[{id, content, ok}]`.
+  final String? toolResultsJson;
 
   bool get hasReasoning => reasoning.trim().isNotEmpty;
   bool get isAssistant => role == MessageRole.assistant;
@@ -325,6 +334,8 @@ class ChatMessage {
     TokenUsage? usage,
     int? variant,
     bool? active,
+    String? toolCallsJson,
+    String? toolResultsJson,
   }) {
     return ChatMessage(
       id: id,
@@ -342,7 +353,41 @@ class ChatMessage {
       usage: usage ?? this.usage,
       variant: variant ?? this.variant,
       active: active ?? this.active,
+      toolCallsJson: toolCallsJson ?? this.toolCallsJson,
+      toolResultsJson: toolResultsJson ?? this.toolResultsJson,
     );
+  }
+
+  /// Вызовы функций, запрошенные моделью.
+  List<Map<String, dynamic>> get functionCalls {
+    final raw = toolCallsJson;
+    if (raw == null || raw.isEmpty) return const [];
+    try {
+      final list = jsonDecode(raw);
+      if (list is! List) return const [];
+      return list.whereType<Map<String, dynamic>>().toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  List<Map<String, dynamic>> get toolResults {
+    final raw = toolResultsJson;
+    if (raw == null || raw.isEmpty) return const [];
+    try {
+      final list = jsonDecode(raw);
+      if (list is! List) return const [];
+      return list.whereType<Map<String, dynamic>>().toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Сколько вызовов ещё ждут решения пользователя.
+  List<Map<String, dynamic>> get pendingToolCalls {
+    if (status != MessageStatus.awaitingTool) return const [];
+    final done = toolResults.map((r) => r['id']).toSet();
+    return functionCalls.where((c) => !done.contains(c['id'])).toList();
   }
 
   Map<String, Object?> toDb() => {
@@ -362,6 +407,8 @@ class ChatMessage {
     'usage_json': usage == null ? null : jsonEncode(usage!.toJson()),
     'variant': variant,
     'active': active ? 1 : 0,
+    'tool_calls_json': toolCallsJson,
+    'tool_results_json': toolResultsJson,
     'created_at': createdAt.millisecondsSinceEpoch,
   };
 
@@ -397,6 +444,8 @@ class ChatMessage {
       usage: _parseUsage(row['usage_json'] as String?),
       variant: row['variant'] as int? ?? 0,
       active: (row['active'] as int? ?? 1) == 1,
+      toolCallsJson: row['tool_calls_json'] as String?,
+      toolResultsJson: row['tool_results_json'] as String?,
       createdAt: DateTime.fromMillisecondsSinceEpoch(row['created_at'] as int? ?? 0),
     );
   }

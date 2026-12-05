@@ -4,6 +4,21 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] — 2026-12-05
+
+### Added
+
+- Client-side tools (function calling): current date and time, arithmetic
+  calculator, reading a local text file, saving a file.
+- Every tool call asks for confirmation in a card with **Allow** / **Deny**;
+  the result is shown in the same card and sent back to the model.
+- Tools toggle in settings.
+
+### Notes
+
+- The DeepSeek API does not allow web-search tools and function tools in the
+  same request, so Search mode takes precedence when both are enabled.
+
 ## [1.1.1] — 2026-12-05
 
 ### Fixed

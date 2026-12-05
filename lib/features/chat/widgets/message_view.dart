@@ -13,6 +13,7 @@ import '../../../core/models/models.dart';
 import 'math_markdown.dart';
 import 'thinking_panel.dart';
 import 'tool_calls_panel.dart';
+import 'tool_request_card.dart';
 
 class MessageView extends StatelessWidget {
   const MessageView({
@@ -26,6 +27,7 @@ class MessageView extends StatelessWidget {
     this.variantCount = 1,
     this.variantIndex = 0,
     this.onSwitchVariant,
+    this.onResolveTool,
   });
 
   final ChatMessage message;
@@ -37,6 +39,7 @@ class MessageView extends StatelessWidget {
   final int variantCount;
   final int variantIndex;
   final void Function(int delta)? onSwitchVariant;
+  final void Function(Map<String, dynamic> call, bool allow)? onResolveTool;
 
   @override
   Widget build(BuildContext context) {
@@ -53,6 +56,7 @@ class MessageView extends StatelessWidget {
       variantCount: variantCount,
       variantIndex: variantIndex,
       onSwitchVariant: onSwitchVariant,
+      onResolveTool: onResolveTool,
     );
   }
 }
@@ -194,6 +198,7 @@ class _AssistantMessage extends StatelessWidget {
     this.variantCount = 1,
     this.variantIndex = 0,
     this.onSwitchVariant,
+    this.onResolveTool,
   });
 
   final ChatMessage message;
@@ -205,6 +210,7 @@ class _AssistantMessage extends StatelessWidget {
   final int variantCount;
   final int variantIndex;
   final void Function(int delta)? onSwitchVariant;
+  final void Function(Map<String, dynamic> call, bool allow)? onResolveTool;
 
   @override
   Widget build(BuildContext context) {
@@ -234,6 +240,11 @@ class _AssistantMessage extends StatelessWidget {
             ),
           if (calls.isNotEmpty)
             ToolCallsPanel(calls: calls, live: showLive),
+          if (message.functionCalls.isNotEmpty && onResolveTool != null)
+            ToolRequestCard(
+              message: message,
+              onResolve: (call, allow) => onResolveTool!(call, allow),
+            ),
           if (message.status == MessageStatus.error)
             _ErrorBlock(message: message, onRegenerate: onRegenerate)
           else if (hasContent)
