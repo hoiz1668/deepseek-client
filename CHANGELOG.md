@@ -4,6 +4,15 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.1] — 2026-12-05
+
+### Fixed
+
+- Sending a new message while a tool call is still waiting for confirmation
+  is blocked with a hint instead of producing an API error.
+- Missing tool results in imported or interrupted history no longer break
+  the next request.
+
 ## [1.2.0] — 2026-12-05
 
 ### Added
