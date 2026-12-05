@@ -813,7 +813,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   ListTile(
                     leading: const Icon(Icons.file_download_outlined),
                     title: const Text('Импорт чатов'),
-                    subtitle: const Text('JSON DeepChat или ZIP из DeepSeek'),
+                    subtitle: const Text(
+                      'JSON DeepChat или ZIP из DeepSeek (до 1 ГБ)',
+                    ),
                     trailing: const Icon(Icons.chevron_right, size: 20),
                     onTap: _importChats,
                   ),
