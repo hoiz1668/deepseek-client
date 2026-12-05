@@ -167,6 +167,12 @@ class ChatController extends ChangeNotifier {
     final trimmed = text.trim();
     final files = attachments ?? pendingAttachments;
     if ((trimmed.isEmpty && files.isEmpty) || streaming) return;
+    if (messages.any((m) => m.status == MessageStatus.awaitingTool)) {
+      conversationError =
+          'Сначала разрешите или отклоните запрос инструмента.';
+      _safeNotify();
+      return;
+    }
 
     final apiKey = await keyStore.read();
     if (apiKey == null) {
@@ -481,12 +487,23 @@ class ChatController extends ChangeNotifier {
         ];
       }
       final result = <Map<String, dynamic>>[map];
-      for (final toolResult in message.toolResults) {
+      final results = message.toolResults;
+      for (final toolResult in results) {
         result.add({
           'role': 'tool',
           'tool_call_id': toolResult['id'],
           'content': toolResult['content'] ?? '',
         });
+      }
+      // Страховка для истории, где ответ на вызов потерялся.
+      for (final call in calls) {
+        if (!results.any((r) => r['id'] == call['id'])) {
+          result.add({
+            'role': 'tool',
+            'tool_call_id': call['id'],
+            'content': 'Пользователь не ответил на запрос инструмента.',
+          });
+        }
       }
       return result;
     }
