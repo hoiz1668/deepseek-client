@@ -4,6 +4,20 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] — 2026-12-05
+
+### Added
+
+- Voice input: on-device speech recognition with a microphone button in the composer.
+- Read aloud: any answer can be spoken with the system TTS engine.
+- Chat history search by title, preview and full message text.
+- Message branching: regenerating keeps earlier answers and the ‹ 1/2 › switcher flips between them.
+- Export a single chat as Markdown, export and import the whole history as JSON.
+
+### Fixed
+
+- The history filter no longer stays applied after the drawer is closed.
+
 ## [1.0.3] — 2026-12-05
 
 ### Added

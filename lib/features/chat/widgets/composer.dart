@@ -23,6 +23,9 @@ class Composer extends StatefulWidget {
     required this.onWebSearchChanged,
     required this.onPickAttachment,
     required this.onRemoveAttachment,
+    required this.controller,
+    required this.listening,
+    required this.onMicTap,
   });
 
   final bool thinking;
@@ -40,27 +43,28 @@ class Composer extends StatefulWidget {
   final ValueChanged<bool> onWebSearchChanged;
   final VoidCallback onPickAttachment;
   final ValueChanged<Attachment> onRemoveAttachment;
+  final TextEditingController controller;
+  final bool listening;
+  final VoidCallback onMicTap;
 
   @override
   State<Composer> createState() => _ComposerState();
 }
 
 class _ComposerState extends State<Composer> {
-  final _controller = TextEditingController();
   final _focus = FocusNode();
   final _thinkingKey = GlobalKey();
 
   @override
   void dispose() {
-    _controller.dispose();
     _focus.dispose();
     super.dispose();
   }
 
   void _send() {
-    final text = _controller.text.trim();
+    final text = widget.controller.text.trim();
     if ((text.isEmpty && widget.attachments.isEmpty) || widget.streaming) return;
-    _controller.clear();
+    widget.controller.clear();
     setState(() {});
     widget.onSend(text);
   }
@@ -142,7 +146,7 @@ class _ComposerState extends State<Composer> {
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
             child: TextField(
-              controller: _controller,
+              controller: widget.controller,
               focusNode: _focus,
               minLines: 1,
               maxLines: 6,
@@ -166,6 +170,16 @@ class _ComposerState extends State<Composer> {
             padding: const EdgeInsets.fromLTRB(4, 6, 8, 8),
             child: Row(
               children: [
+                IconButton(
+                  tooltip: widget.listening ? 'Остановить запись' : 'Голосом',
+                  onPressed: widget.onMicTap,
+                  icon: Icon(
+                    widget.listening ? Icons.mic : Icons.mic_none_rounded,
+                    size: 20,
+                    color: widget.listening ? const Color(0xFFFF6B6B) : muted,
+                  ),
+                  visualDensity: VisualDensity.compact,
+                ),
                 IconButton(
                   tooltip: 'Прикрепить',
                   onPressed: widget.streaming ? null : widget.onPickAttachment,
@@ -206,7 +220,7 @@ class _ComposerState extends State<Composer> {
                 _SendButton(
                   streaming: widget.streaming,
                   enabled:
-                      _controller.text.trim().isNotEmpty ||
+                      widget.controller.text.trim().isNotEmpty ||
                       widget.attachments.isNotEmpty,
                   onSend: _send,
                   onStop: widget.onStop,

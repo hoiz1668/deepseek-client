@@ -13,7 +13,7 @@ class AppDatabase {
     final path = p.join(dir, 'deepchat.db');
     final database = await openDatabase(
       path,
-      version: 3,
+      version: 4,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE conversations (
@@ -44,6 +44,8 @@ class AppDatabase {
             blocks_json TEXT,
             citations_json TEXT,
             usage_json TEXT,
+            variant INTEGER NOT NULL DEFAULT 0,
+            active INTEGER NOT NULL DEFAULT 1,
             created_at INTEGER NOT NULL
           )
         ''');
@@ -66,6 +68,14 @@ class AppDatabase {
         }
         if (oldVersion < 3) {
           await db.execute('ALTER TABLE messages ADD COLUMN usage_json TEXT');
+        }
+        if (oldVersion < 4) {
+          await db.execute(
+            'ALTER TABLE messages ADD COLUMN variant INTEGER NOT NULL DEFAULT 0',
+          );
+          await db.execute(
+            'ALTER TABLE messages ADD COLUMN active INTEGER NOT NULL DEFAULT 1',
+          );
         }
       },
     );

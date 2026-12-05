@@ -29,7 +29,10 @@ A native Flutter client that talks to `api.deepseek.com` directly. No account, n
 - **Files and photos**: PDF, Word, PowerPoint via layout recognition; text, spreadsheets and ebooks as plain data; images through vision.
 - **Rich rendering**: markdown, tables, highlighted code blocks and native LaTeX formulas.
 - **Token usage and cost** for every reply, priced from the current DeepSeek tariffs with peak/off-peak hours, shown in RUB, USD, CNY or EUR.
-- **Local history** in SQLite: rename, pin, delete, restore after restart.
+- **Voice input** with on-device speech recognition and **read aloud** via system TTS.
+- **Local history** in SQLite: search by text, rename, pin, delete, restore after restart.
+- **Message branches**: regenerate keeps previous answers, switch with ‹ 1/2 ›.
+- **Export / import**: a chat as Markdown, the whole history as JSON.
 - **Over-the-air updates** via GitHub Releases.
 
 ## Install

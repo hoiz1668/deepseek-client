@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../app/theme.dart';
@@ -183,6 +185,10 @@ class ChatsDrawer extends StatelessWidget {
               ),
             ),
             Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+              child: _SearchField(onChanged: chats.search),
+            ),
+            Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12),
               child: SizedBox(
                 width: double.infinity,
@@ -212,7 +218,7 @@ class ChatsDrawer extends StatelessWidget {
                   : chats.conversations.isEmpty
                   ? Center(
                       child: Text(
-                        'Пока нет чатов',
+                        chats.query.isEmpty ? 'Пока нет чатов' : 'Ничего не найдено',
                         style: theme.textTheme.bodySmall?.copyWith(color: muted),
                       ),
                     )
@@ -297,6 +303,85 @@ class ChatsDrawer extends StatelessWidget {
               onTap: onSettings,
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SearchField extends StatefulWidget {
+  const _SearchField({required this.onChanged});
+
+  final Future<void> Function(String query) onChanged;
+
+  @override
+  State<_SearchField> createState() => _SearchFieldState();
+}
+
+class _SearchFieldState extends State<_SearchField> {
+  final _controller = TextEditingController();
+  Timer? _debounce;
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _onChanged(String value) {
+    setState(() {});
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 250), () {
+      widget.onChanged(value);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.brightness == Brightness.dark
+        ? AppColors.darkMuted
+        : AppColors.lightMuted;
+
+    return TextField(
+      controller: _controller,
+      onChanged: _onChanged,
+      style: theme.textTheme.bodySmall?.copyWith(fontSize: 13.5),
+      decoration: InputDecoration(
+        isDense: true,
+        hintText: 'Поиск по чатам',
+        hintStyle: TextStyle(color: muted, fontSize: 13.5),
+        prefixIcon: Icon(Icons.search, size: 18, color: muted),
+        prefixIconConstraints: const BoxConstraints(minWidth: 34),
+        suffixIcon: _controller.text.isEmpty
+            ? null
+            : IconButton(
+                icon: const Icon(Icons.close, size: 16),
+                visualDensity: VisualDensity.compact,
+                onPressed: () {
+                  _controller.clear();
+                  setState(() {});
+                  widget.onChanged('');
+                },
+              ),
+        contentPadding: const EdgeInsets.symmetric(vertical: 10),
+        fillColor: theme.colorScheme.surfaceContainerHighest.withValues(
+          alpha: 0.4,
+        ),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide.none,
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide.none,
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(
+            color: AppColors.accent.withValues(alpha: 0.6),
+          ),
         ),
       ),
     );

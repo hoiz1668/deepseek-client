@@ -16,9 +16,24 @@ class ChatsController extends ChangeNotifier {
   List<Conversation> conversations = [];
   bool loading = true;
 
+  String _query = '';
+
+  String get query => _query;
+
   Future<void> load() async {
-    conversations = await repository.conversations();
+    conversations = _query.isEmpty
+        ? await repository.conversations()
+        : await repository.searchConversations(_query);
     loading = false;
+    notifyListeners();
+  }
+
+  /// Фильтрует историю по названию, превью и тексту сообщений.
+  Future<void> search(String query) async {
+    _query = query.trim();
+    conversations = _query.isEmpty
+        ? await repository.conversations()
+        : await repository.searchConversations(_query);
     notifyListeners();
   }
 

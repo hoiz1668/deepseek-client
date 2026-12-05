@@ -82,11 +82,60 @@ class ChatRepository {
   Future<List<ChatMessage>> messages(String conversationId) async {
     final rows = await _db.db.query(
       'messages',
-      where: 'conversation_id = ?',
+      where: 'conversation_id = ? AND active = 1',
       whereArgs: [conversationId],
       orderBy: 'seq ASC',
     );
     return rows.map(ChatMessage.fromDb).toList();
+  }
+
+  /// Все сообщения, включая неактивные ветки.
+  Future<List<ChatMessage>> allMessages(String conversationId) async {
+    final rows = await _db.db.query(
+      'messages',
+      where: 'conversation_id = ?',
+      whereArgs: [conversationId],
+      orderBy: 'seq ASC, variant ASC',
+    );
+    return rows.map(ChatMessage.fromDb).toList();
+  }
+
+  Future<void> setActive(String messageId, bool active) async {
+    await _db.db.update(
+      'messages',
+      {'active': active ? 1 : 0},
+      where: 'id = ?',
+      whereArgs: [messageId],
+    );
+  }
+
+  Future<int> maxVariant(String conversationId, int seq) async {
+    final rows = await _db.db.rawQuery(
+      'SELECT MAX(variant) AS v FROM messages WHERE conversation_id = ? AND seq = ?',
+      [conversationId, seq],
+    );
+    return (rows.first['v'] as int?) ?? 0;
+  }
+
+  /// Поиск по названию, превью и содержимому сообщений.
+  Future<List<Conversation>> searchConversations(String query) async {
+    final trimmed = query.trim();
+    if (trimmed.isEmpty) return conversations();
+    final escaped = trimmed
+        .replaceAll('\\', '\\\\')
+        .replaceAll('%', '\\%')
+        .replaceAll('_', '\\_');
+    final like = '%$escaped%';
+    final rows = await _db.db.rawQuery(
+      "SELECT DISTINCT c.* FROM conversations c "
+      'LEFT JOIN messages m ON m.conversation_id = c.id '
+      "WHERE c.title LIKE ? ESCAPE '\\' "
+      "OR c.preview LIKE ? ESCAPE '\\' "
+      "OR m.content LIKE ? ESCAPE '\\' "
+      'ORDER BY c.pinned DESC, c.updated_at DESC',
+      [like, like, like],
+    );
+    return rows.map(Conversation.fromDb).toList();
   }
 
   Future<void> saveMessage(ChatMessage message) async {

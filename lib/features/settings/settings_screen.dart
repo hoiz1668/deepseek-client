@@ -1,6 +1,10 @@
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../app/app_services.dart';
 import '../../app/theme.dart';
@@ -204,6 +208,68 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         content: Text(ok ? 'Курс обновлён' : 'Не удалось обновить курс'),
       ),
     );
+  }
+
+  Future<void> _exportAll() async {
+    try {
+      final file = await _services.exporter.exportAll();
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile(file.path)],
+          subject: 'DeepChat — экспорт чатов',
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Не удалось экспортировать: $error')),
+      );
+    }
+  }
+
+  Future<void> _importChats() async {
+    try {
+      final files = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['json'],
+      );
+      if (files.isEmpty) return;
+      final path = files.first.path;
+      if (path == null) return;
+
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Импортировать чаты?'),
+          content: const Text(
+            'Чаты из файла добавятся к текущим. Существующие с теми же '
+            'идентификаторами будут заменены.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Отмена'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Импортировать'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+
+      final count = await _services.exporter.importAll(File(path));
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Импортировано чатов: $count')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Не удалось импортировать: $error')),
+      );
+    }
   }
 
   Future<void> _deleteAllChats() async {
@@ -429,12 +495,30 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             const SizedBox(height: 20),
             const _SectionTitle('Данные'),
             _Card(
-              child: ListTile(
-                leading: const Icon(Icons.delete_sweep_outlined),
-                title: const Text('Удалить все чаты'),
-                subtitle: const Text('Переписка хранится только на устройстве'),
-                trailing: const Icon(Icons.chevron_right, size: 20),
-                onTap: _deleteAllChats,
+              child: Column(
+                children: [
+                  ListTile(
+                    leading: const Icon(Icons.ios_share_outlined),
+                    title: const Text('Экспорт всех чатов'),
+                    subtitle: const Text('JSON-файл со всей перепиской'),
+                    trailing: const Icon(Icons.chevron_right, size: 20),
+                    onTap: _exportAll,
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.file_download_outlined),
+                    title: const Text('Импорт чатов'),
+                    subtitle: const Text('Из ранее сохранённого JSON'),
+                    trailing: const Icon(Icons.chevron_right, size: 20),
+                    onTap: _importChats,
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.delete_sweep_outlined),
+                    title: const Text('Удалить все чаты'),
+                    subtitle: const Text('Переписка хранится только на устройстве'),
+                    trailing: const Icon(Icons.chevron_right, size: 20),
+                    onTap: _deleteAllChats,
+                  ),
+                ],
               ),
             ),
             const SizedBox(height: 24),

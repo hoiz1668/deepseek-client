@@ -2,16 +2,79 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../app/app_services.dart';
 import '../../app/theme.dart';
 import '../../core/models/models.dart';
 import '../chat/chat_controller.dart';
 import 'widgets/composer.dart';
 import 'widgets/message_view.dart';
 
-class ChatScreen extends StatelessWidget {
-  const ChatScreen({super.key, required this.controller});
+class ChatScreen extends StatefulWidget {
+  const ChatScreen({
+    super.key,
+    required this.controller,
+    required this.services,
+  });
 
   final ChatController controller;
+  final AppServices services;
+
+  @override
+  State<ChatScreen> createState() => _ChatScreenState();
+}
+
+class _ChatScreenState extends State<ChatScreen> {
+  final _textController = TextEditingController();
+  bool _listening = false;
+  String _baseText = '';
+
+  @override
+  void dispose() {
+    widget.services.voice.stop();
+    _textController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _toggleMic() async {
+    if (_listening) {
+      await widget.services.voice.stop();
+      if (mounted) setState(() => _listening = false);
+      return;
+    }
+
+    final started = await widget.services.voice.listen(
+      onResult: (text, isFinal) {
+        if (!mounted) return;
+        final combined = _baseText.isEmpty ? text : '$_baseText $text';
+        _textController.value = TextEditingValue(
+          text: combined,
+          selection: TextSelection.collapsed(offset: combined.length),
+        );
+        setState(() {});
+        if (isFinal) setState(() => _listening = false);
+      },
+      onError: (error) {
+        if (!mounted) return;
+        setState(() => _listening = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Не удалось распознать речь')),
+        );
+      },
+    );
+
+    if (!mounted) return;
+    if (!started) {
+      setState(() => _listening = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Разрешите доступ к микрофону в настройках приложения'),
+        ),
+      );
+      return;
+    }
+    _baseText = _textController.text.trim();
+    setState(() => _listening = true);
+  }
 
   Future<void> _showAttachSheet(BuildContext context) async {
     final choice = await showModalBottomSheet<String>(
@@ -65,7 +128,7 @@ class ChatScreen extends StatelessWidget {
         maxWidth: 2048,
       );
       if (file == null) return;
-      await controller.addAttachment(
+      await widget.controller.addAttachment(
         path: file.path,
         filename: file.name,
         mime: file.mimeType,
@@ -88,7 +151,7 @@ class ChatScreen extends StatelessWidget {
         final path = file.path;
         if (path == null) continue;
         final extension = (file.extension ?? '').toLowerCase();
-        await controller.addAttachment(
+        await widget.controller.addAttachment(
           path: path,
           filename: file.name,
           isImage: imageExtensions.contains(extension),
@@ -104,8 +167,13 @@ class ChatScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final controller = widget.controller;
     return ListenableBuilder(
-      listenable: Listenable.merge([controller, controller.settings]),
+      listenable: Listenable.merge([
+        controller,
+        controller.settings,
+        widget.services.tts,
+      ]),
       builder: (context, _) {
         if (controller.loading) {
           return const Center(
@@ -137,11 +205,23 @@ class ChatScreen extends StatelessWidget {
                       itemBuilder: (context, index) {
                         final message = messages[messages.length - 1 - index];
                         final isLast = index == 0;
+                        final variants = message.role == MessageRole.assistant
+                            ? controller.variantCount(message.seq)
+                            : 1;
                         return MessageView(
                           message: message,
                           streaming: controller.streaming,
                           settings: controller.settings,
+                          tts: widget.services.tts,
                           liveToolCalls: controller.liveToolCalls,
+                          variantCount: variants,
+                          variantIndex: variants > 1
+                              ? controller.variantIndexOf(message.seq)
+                              : 0,
+                          onSwitchVariant: variants > 1
+                              ? (delta) =>
+                                    controller.switchVariant(message.seq, delta)
+                              : null,
                           onRegenerate: isLast &&
                                   message.role == MessageRole.assistant &&
                                   !controller.streaming
@@ -161,6 +241,9 @@ class ChatScreen extends StatelessWidget {
               streaming: controller.streaming,
               uploading: controller.uploading,
               attachments: controller.pendingAttachments,
+              controller: _textController,
+              listening: _listening,
+              onMicTap: _toggleMic,
               onSend: controller.send,
               onStop: controller.stop,
               onThinkingChanged: controller.setThinking,
@@ -290,7 +373,7 @@ class _ErrorBanner extends StatelessWidget {
       decoration: BoxDecoration(
         color: const Color(0xFF3A2226),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFF5C2E34)),
+        border: Border.all(color: const Color(0xFF5E3036)),
       ),
       child: Row(
         children: [

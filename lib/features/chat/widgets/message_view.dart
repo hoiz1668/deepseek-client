@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../app/theme.dart';
 import '../../../core/billing/billing.dart';
 import '../../../core/storage/settings_controller.dart';
+import '../../../core/voice/tts_service.dart';
 import '../../../core/models/models.dart';
 import 'math_markdown.dart';
 import 'thinking_panel.dart';
@@ -19,15 +20,23 @@ class MessageView extends StatelessWidget {
     required this.message,
     required this.streaming,
     required this.settings,
+    required this.tts,
     this.liveToolCalls = const [],
     this.onRegenerate,
+    this.variantCount = 1,
+    this.variantIndex = 0,
+    this.onSwitchVariant,
   });
 
   final ChatMessage message;
   final bool streaming;
   final SettingsController settings;
+  final TtsService tts;
   final List<Map<String, dynamic>> liveToolCalls;
   final VoidCallback? onRegenerate;
+  final int variantCount;
+  final int variantIndex;
+  final void Function(int delta)? onSwitchVariant;
 
   @override
   Widget build(BuildContext context) {
@@ -38,8 +47,12 @@ class MessageView extends StatelessWidget {
       message: message,
       streaming: streaming,
       settings: settings,
+      tts: tts,
       liveToolCalls: liveToolCalls,
       onRegenerate: onRegenerate,
+      variantCount: variantCount,
+      variantIndex: variantIndex,
+      onSwitchVariant: onSwitchVariant,
     );
   }
 }
@@ -175,15 +188,23 @@ class _AssistantMessage extends StatelessWidget {
     required this.message,
     required this.streaming,
     required this.settings,
+    required this.tts,
     required this.liveToolCalls,
     this.onRegenerate,
+    this.variantCount = 1,
+    this.variantIndex = 0,
+    this.onSwitchVariant,
   });
 
   final ChatMessage message;
   final bool streaming;
   final SettingsController settings;
+  final TtsService tts;
   final List<Map<String, dynamic>> liveToolCalls;
   final VoidCallback? onRegenerate;
+  final int variantCount;
+  final int variantIndex;
+  final void Function(int delta)? onSwitchVariant;
 
   @override
   Widget build(BuildContext context) {
@@ -242,14 +263,89 @@ class _AssistantMessage extends StatelessWidget {
               style: theme.textTheme.bodySmall?.copyWith(color: muted),
             ),
           if (message.citations.isNotEmpty) _Sources(citations: message.citations),
+          if (variantCount > 1 && !isStreamingThis)
+            _VariantSwitcher(
+              index: variantIndex,
+              count: variantCount,
+              onSwitch: onSwitchVariant,
+              color: muted,
+            ),
           if (!isStreamingThis && message.status != MessageStatus.error)
             _Actions(
+              messageId: message.id,
               content: message.content,
               usage: message.usage,
               settings: settings,
+              tts: tts,
               onRegenerate: onRegenerate,
             ),
         ],
+      ),
+    );
+  }
+}
+
+class _VariantSwitcher extends StatelessWidget {
+  const _VariantSwitcher({
+    required this.index,
+    required this.count,
+    required this.color,
+    this.onSwitch,
+  });
+
+  final int index;
+  final int count;
+  final Color color;
+  final void Function(int delta)? onSwitch;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 2, bottom: 4),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _ArrowButton(
+            icon: Icons.chevron_left,
+            color: color,
+            onTap: onSwitch == null ? null : () => onSwitch!(-1),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2),
+            child: Text(
+              '${index + 1}/$count',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: color,
+                fontSize: 11.5,
+              ),
+            ),
+          ),
+          _ArrowButton(
+            icon: Icons.chevron_right,
+            color: color,
+            onTap: onSwitch == null ? null : () => onSwitch!(1),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ArrowButton extends StatelessWidget {
+  const _ArrowButton({required this.icon, required this.color, this.onTap});
+
+  final IconData icon;
+  final Color color;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(20),
+      child: Padding(
+        padding: const EdgeInsets.all(2),
+        child: Icon(icon, size: 18, color: color),
       ),
     );
   }
@@ -466,14 +562,18 @@ class _ErrorBlock extends StatelessWidget {
 
 class _Actions extends StatelessWidget {
   const _Actions({
+    required this.messageId,
     required this.content,
     required this.settings,
+    required this.tts,
     this.usage,
     this.onRegenerate,
   });
 
+  final String messageId;
   final String content;
   final SettingsController settings;
+  final TtsService tts;
   final TokenUsage? usage;
   final VoidCallback? onRegenerate;
 
@@ -499,6 +599,15 @@ class _Actions extends StatelessWidget {
                   const SnackBar(content: Text('Скопировано')),
                 );
               },
+            ),
+          if (content.trim().isNotEmpty)
+            _IconAction(
+              icon: tts.isSpeaking(messageId)
+                  ? Icons.stop_circle_outlined
+                  : Icons.volume_up_outlined,
+              tooltip: tts.isSpeaking(messageId) ? 'Остановить' : 'Озвучить',
+              color: tts.isSpeaking(messageId) ? AppColors.accent : muted,
+              onTap: () => tts.toggle(messageId, content),
             ),
           if (onRegenerate != null)
             _IconAction(

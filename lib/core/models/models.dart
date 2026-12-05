@@ -240,6 +240,8 @@ class ChatMessage {
     this.blocksJson,
     this.citationsJson,
     this.usage,
+    this.variant = 0,
+    this.active = true,
   });
 
   final String id;
@@ -263,6 +265,12 @@ class ChatMessage {
 
   /// Токены и стоимость этого ответа.
   final TokenUsage? usage;
+
+  /// Номер варианта ответа на этот шаг. 0 — первый.
+  final int variant;
+
+  /// Показывается ли сообщение в текущей ветке.
+  final bool active;
 
   bool get hasReasoning => reasoning.trim().isNotEmpty;
   bool get isAssistant => role == MessageRole.assistant;
@@ -315,6 +323,8 @@ class ChatMessage {
     String? blocksJson,
     String? citationsJson,
     TokenUsage? usage,
+    int? variant,
+    bool? active,
   }) {
     return ChatMessage(
       id: id,
@@ -330,6 +340,8 @@ class ChatMessage {
       blocksJson: blocksJson ?? this.blocksJson,
       citationsJson: citationsJson ?? this.citationsJson,
       usage: usage ?? this.usage,
+      variant: variant ?? this.variant,
+      active: active ?? this.active,
     );
   }
 
@@ -348,6 +360,8 @@ class ChatMessage {
     'blocks_json': blocksJson,
     'citations_json': citationsJson,
     'usage_json': usage == null ? null : jsonEncode(usage!.toJson()),
+    'variant': variant,
+    'active': active ? 1 : 0,
     'created_at': createdAt.millisecondsSinceEpoch,
   };
 
@@ -381,6 +395,8 @@ class ChatMessage {
       blocksJson: row['blocks_json'] as String?,
       citationsJson: row['citations_json'] as String?,
       usage: _parseUsage(row['usage_json'] as String?),
+      variant: row['variant'] as int? ?? 0,
+      active: (row['active'] as int? ?? 1) == 1,
       createdAt: DateTime.fromMillisecondsSinceEpoch(row['created_at'] as int? ?? 0),
     );
   }

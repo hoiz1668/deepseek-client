@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../app/app_services.dart';
 import '../../core/billing/billing.dart';
@@ -130,6 +131,26 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     }
   }
 
+  Future<void> _shareChat(ChatController chat) async {
+    try {
+      final file = await _services.exporter.writeMarkdown(
+        chat.conversation,
+        chat.messages,
+      );
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile(file.path)],
+          subject: chat.conversation.title,
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Не удалось поделиться чатом: $error')),
+      );
+    }
+  }
+
   void _showUsage(ChatController chat) {
     showModalBottomSheet<void>(
       context: context,
@@ -151,6 +172,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     await Navigator.of(context).push(
       MaterialPageRoute(builder: (_) => const SettingsScreen()),
     );
+    // После настроек мог измениться список чатов (импорт, удаление).
+    if (mounted) await _chats.load();
   }
 
   @override
@@ -158,6 +181,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final chat = _chat;
     return Scaffold(
       key: _scaffoldKey,
+      onDrawerChanged: (opened) {
+        // Закрытие шторки сбрасывает фильтр поиска.
+        if (!opened) _chats.search('');
+      },
       appBar: AppBar(
         leading: IconButton(
           tooltip: 'Все чаты',
@@ -205,6 +232,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 );
               },
             ),
+          if (chat != null)
+            PopupMenuButton<String>(
+              tooltip: 'Ещё',
+              onSelected: (value) {
+                if (value == 'share') _shareChat(chat);
+              },
+              itemBuilder: (context) => const [
+                PopupMenuItem(
+                  value: 'share',
+                  child: Text('Поделиться чатом'),
+                ),
+              ],
+            ),
           IconButton(
             tooltip: 'Новый чат',
             onPressed: _newChat,
@@ -240,7 +280,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   child: CircularProgressIndicator(strokeWidth: 2),
                 ),
               )
-            : ChatScreen(controller: chat),
+            : ChatScreen(controller: chat, services: _services),
       ),
     );
   }

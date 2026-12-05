@@ -6,9 +6,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/api/deepseek_api.dart';
 import '../core/db/app_database.dart';
 import '../core/db/chat_repository.dart';
+import '../core/export/chat_export.dart';
 import '../core/storage/key_store.dart';
 import '../core/storage/settings_controller.dart';
 import '../core/update/update_service.dart';
+import '../core/voice/tts_service.dart';
+import '../core/voice/voice_service.dart';
 
 class AppServices {
   AppServices({
@@ -18,6 +21,9 @@ class AppServices {
     required this.settings,
     required this.hasKey,
     required this.updates,
+    required this.tts,
+    required this.voice,
+    required this.exporter,
   });
 
   final ChatRepository repository;
@@ -29,6 +35,9 @@ class AppServices {
   /// онбординг или само приложение.
   final ValueNotifier<bool> hasKey;
   final UpdateService updates;
+  final TtsService tts;
+  final VoiceService voice;
+  final ChatExportService exporter;
 
   static Future<AppServices> create() async {
     final database = await AppDatabase.open();
@@ -36,13 +45,17 @@ class AppServices {
     final keyStore = KeyStore();
     final hasKey = await keyStore.hasKey();
     unawaited(settings.maybeRefreshRates());
+    final repository = ChatRepository(database);
     return AppServices(
-      repository: ChatRepository(database),
+      repository: repository,
       keyStore: keyStore,
       api: DeepSeekApi(),
       settings: settings,
       hasKey: ValueNotifier<bool>(hasKey),
       updates: UpdateService(),
+      tts: TtsService(),
+      voice: VoiceService(),
+      exporter: ChatExportService(repository),
     );
   }
 }

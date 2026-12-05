@@ -42,21 +42,77 @@ class ChatController extends ChangeNotifier {
   /// Шаги поиска текущего стрима (до финального чанка).
   List<Map<String, dynamic>> liveToolCalls = [];
 
+  /// Все варианты ответов по номеру шага (включая скрытые).
+  Map<int, List<ChatMessage>> _variantGroups = {};
+
   ChatSession? _session;
   Timer? _notifyTimer;
   bool _disposed = false;
   int _transportRetries = 0;
 
   Future<void> load() async {
-    messages = await repository.messages(conversation.id);
+    final all = await repository.allMessages(conversation.id);
+    _applyAll(all);
     // Незавершённый стрим после падения приложения помечаем как прерванный.
     for (var i = 0; i < messages.length; i++) {
       if (messages[i].status == MessageStatus.streaming) {
         messages[i] = messages[i].copyWith(status: MessageStatus.cancelled);
         await repository.saveMessage(messages[i]);
+        _trackMessage(messages[i]);
       }
     }
     loading = false;
+    _safeNotify();
+  }
+
+  void _applyAll(List<ChatMessage> all) {
+    final groups = <int, List<ChatMessage>>{};
+    for (final message in all) {
+      (groups[message.seq] ??= []).add(message);
+    }
+    _variantGroups = groups;
+    messages = all.where((m) => m.active).toList();
+  }
+
+  void _trackMessage(ChatMessage message) {
+    final group = _variantGroups[message.seq] ?? <ChatMessage>[];
+    final index = group.indexWhere((m) => m.id == message.id);
+    if (index == -1) {
+      group.add(message);
+    } else {
+      group[index] = message;
+    }
+    group.sort((a, b) => a.variant.compareTo(b.variant));
+    _variantGroups[message.seq] = group;
+  }
+
+  int variantCount(int seq) => _variantGroups[seq]?.length ?? 1;
+
+  int variantIndexOf(int seq) {
+    final group = _variantGroups[seq];
+    if (group == null) return 0;
+    final index = group.indexWhere((m) => m.active);
+    return index < 0 ? 0 : index;
+  }
+
+  /// Переключает ветку ответа: -1 — предыдущая, 1 — следующая.
+  Future<void> switchVariant(int seq, int delta) async {
+    if (streaming) return;
+    final group = _variantGroups[seq];
+    if (group == null || group.length < 2) return;
+
+    final current = group.indexWhere((m) => m.active);
+    final next = (current + delta + group.length) % group.length;
+
+    for (var i = 0; i < group.length; i++) {
+      final message = group[i];
+      final shouldBeActive = i == next;
+      if (message.active != shouldBeActive) {
+        await repository.setActive(message.id, shouldBeActive);
+      }
+    }
+
+    _applyAll(await repository.allMessages(conversation.id));
     _safeNotify();
   }
 
@@ -187,26 +243,31 @@ class ChatController extends ChangeNotifier {
     );
     if (lastAssistant == -1) return;
 
-    await repository.deleteMessagesFrom(
-      conversation.id,
-      messages[lastAssistant].seq,
-    );
-    messages.removeRange(lastAssistant, messages.length);
+    final target = messages[lastAssistant];
+    await repository.setActive(target.id, false);
+    final variants = _variantGroups[target.seq];
+    if (variants != null) {
+      _variantGroups[target.seq] = variants
+          .map((m) => m.id == target.id ? m.copyWith(active: false) : m)
+          .toList();
+    }
+    messages.removeAt(lastAssistant);
 
     conversationError = null;
     _transportRetries = 0;
-    final seq = await repository.nextSeq(conversation.id);
-    messages.add(
-      ChatMessage(
-        id: _uuid.v4(),
-        conversationId: conversation.id,
-        seq: seq,
-        role: MessageRole.assistant,
-        status: MessageStatus.streaming,
-        createdAt: DateTime.now(),
-      ),
+    final variant = await repository.maxVariant(conversation.id, target.seq) + 1;
+    final next = ChatMessage(
+      id: _uuid.v4(),
+      conversationId: conversation.id,
+      seq: target.seq,
+      variant: variant,
+      role: MessageRole.assistant,
+      status: MessageStatus.streaming,
+      createdAt: DateTime.now(),
     );
-    await repository.saveMessage(messages.last);
+    messages.add(next);
+    _trackMessage(next);
+    await repository.saveMessage(next);
     _safeNotify();
 
     await _startStream(apiKey);
@@ -477,6 +538,7 @@ class ChatController extends ChangeNotifier {
       usage: usage,
     );
     messages[index] = message;
+    _trackMessage(message);
     await repository.saveMessage(message);
     await repository.touchConversation(
       conversation.id,
@@ -491,6 +553,7 @@ class ChatController extends ChangeNotifier {
     if (index == -1) return;
     final message = messages[index].copyWith(status: status);
     messages[index] = message;
+    _trackMessage(message);
     await repository.saveMessage(message);
   }
 
