@@ -69,8 +69,9 @@ class UsageSheet extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             Text(
-              'Оценка по тарифам DeepSeek с учётом пиковых часов. '
-              'Курс валют обновляется автоматически.',
+              'Учтены все ответы диалога, включая перегенерированные. '
+              'Оценка по тарифам DeepSeek с учётом пиковых часов; '
+              'курс валют обновляется автоматически.',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurface.withValues(alpha: 0.55),
                 height: 1.4,

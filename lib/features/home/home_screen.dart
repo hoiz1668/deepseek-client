@@ -160,7 +160,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       ),
       builder: (context) => UsageSheet(
         conversation: chat.conversation,
-        messages: chat.messages,
+        messages: chat.allMessages,
         settings: _services.settings,
       ),
     );

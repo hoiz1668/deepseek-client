@@ -477,18 +477,29 @@ class ChatController extends ChangeNotifier {
     return usage.withCost(costUsd: costUsd, model: conversation.model);
   }
 
-  /// Суммарная стоимость всех ответов в диалоге, в долларах.
+  /// Все сообщения диалога, включая неактивные ветки.
+  List<ChatMessage> get allMessages {
+    final all = <ChatMessage>[];
+    for (final group in _variantGroups.values) {
+      all.addAll(group);
+    }
+    return all;
+  }
+
+  /// Суммарная стоимость диалога, в долларах.
+  /// Учитывает все ответы, включая перегенерированные ветки.
   double get totalCostUsd {
     var total = 0.0;
-    for (final message in messages) {
+    for (final message in allMessages) {
       total += message.usage?.costUsd ?? 0;
     }
     return total;
   }
 
+  /// Все токены диалога, включая перегенерированные ветки.
   int get totalTokens {
     var total = 0;
-    for (final message in messages) {
+    for (final message in allMessages) {
       total += message.usage?.totalTokens ?? 0;
     }
     return total;
