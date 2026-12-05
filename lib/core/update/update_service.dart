@@ -157,8 +157,14 @@ class UpdateService {
     } catch (_) {}
   }
 
-  static String _normalizeVersion(String tag) {
-    var value = tag.trim();
+  /// true, если релиз `latest` новее установленной версии `current`.
+  static bool isNewer({required String latest, required String current}) {
+    final normalized = _normalizeVersion(latest);
+    if (normalized.isEmpty) return false;
+    return _compareVersions(normalized, current) > 0;
+  }
+
+  static String _normalizeVersion(String tag) {    var value = tag.trim();
     if (value.startsWith('v') || value.startsWith('V')) {
       value = value.substring(1);
     }
