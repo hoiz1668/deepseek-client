@@ -929,47 +929,101 @@ class _ImportProgressDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return AlertDialog(
-      title: const Text('Импорт чатов'),
-      content: ValueListenableBuilder<(double?, String)>(
-        valueListenable: state,
-        builder: (context, value, _) {
-          final (progress, label) = value;
-          return Column(
+    // Фиксированная ширина: иначе AlertDialog подстраивается под длину
+    // названия чата, и окно «прыгает» во время импорта.
+    final width = (MediaQuery.sizeOf(context).width * 0.84)
+        .clamp(0.0, 380.0)
+        .toDouble();
+
+    return Dialog(
+      backgroundColor: theme.colorScheme.surfaceContainerHighest,
+      surfaceTintColor: Colors.transparent,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: theme.dividerColor),
+      ),
+      child: SizedBox(
+        width: width,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 18),
+          child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(6),
-                child: LinearProgressIndicator(value: progress, minHeight: 6),
+              Text(
+                'Импорт чатов',
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
               ),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  Expanded(
-                    child: AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 220),
-                      child: Text(
-                        label,
-                        key: ValueKey(label),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall,
+              const SizedBox(height: 16),
+              ValueListenableBuilder<(double?, String)>(
+                valueListenable: state,
+                builder: (context, value, _) {
+                  final (progress, label) = value;
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(6),
+                        child: LinearProgressIndicator(
+                          value: progress,
+                          minHeight: 6,
+                          color: AppColors.accent,
+                          backgroundColor: theme.colorScheme.onSurface
+                              .withValues(alpha: 0.09),
+                        ),
                       ),
-                    ),
-                  ),
-                  if (progress != null)
-                    Text(
-                      '${(progress * 100).round()}%',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        fontWeight: FontWeight.w600,
+                      const SizedBox(height: 14),
+                      SizedBox(
+                        // Фиксированная высота под две строки: смена
+                        // названия чата не меняет размер окна.
+                        height: 38,
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: AnimatedSwitcher(
+                                duration: const Duration(milliseconds: 220),
+                                switchInCurve: Curves.easeOut,
+                                switchOutCurve: Curves.easeIn,
+                                child: Text(
+                                  label,
+                                  key: ValueKey(label),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: theme.colorScheme.onSurface
+                                        .withValues(alpha: 0.72),
+                                    height: 1.25,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            SizedBox(
+                              width: 42,
+                              child: Text(
+                                progress == null
+                                    ? ''
+                                    : '${(progress * 100).round()}%',
+                                textAlign: TextAlign.right,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                ],
+                    ],
+                  );
+                },
               ),
             ],
-          );
-        },
+          ),
+        ),
       ),
     );
   }
