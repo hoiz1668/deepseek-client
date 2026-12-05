@@ -70,8 +70,8 @@ class _ComposerState extends State<Composer> {
   }
 
   String get _modelLabel => switch (widget.model) {
-    'deepseek-v4-pro' => 'V4 Pro',
-    _ => 'V4.1 Flash',
+    'deepseek-v4-pro' => 'Pro',
+    _ => 'Flash',
   };
 
   Future<void> _showEffortMenu() async {
@@ -188,31 +188,38 @@ class _ComposerState extends State<Composer> {
                   visualDensity: VisualDensity.compact,
                 ),
                 Expanded(
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
-                        _Pill(
-                          key: _thinkingKey,
-                          icon: Icons.psychology_outlined,
-                          label: 'DeepThink',
-                          selected: widget.thinking,
-                          onTap: () => widget.onThinkingChanged(!widget.thinking),
-                          onLongPress: widget.thinking ? _showEffortMenu : null,
-                        ),
-                        const SizedBox(width: 6),
-                        _Pill(
-                          icon: Icons.travel_explore,
-                          label: 'Search',
-                          selected: widget.webSearch,
-                          onTap: () => widget.onWebSearchChanged(!widget.webSearch),
-                        ),
-                        const SizedBox(width: 6),
-                        _ModelPill(
-                          label: _modelLabel,
-                          onSelected: widget.onModelChanged,
-                        ),
-                      ],
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _Pill(
+                            key: _thinkingKey,
+                            icon: Icons.psychology_outlined,
+                            label: 'DeepThink',
+                            selected: widget.thinking,
+                            onTap: () =>
+                                widget.onThinkingChanged(!widget.thinking),
+                            onLongPress: widget.thinking ? _showEffortMenu : null,
+                          ),
+                          const SizedBox(width: 6),
+                          _Pill(
+                            icon: Icons.travel_explore,
+                            label: 'Search',
+                            selected: widget.webSearch,
+                            onTap: () =>
+                                widget.onWebSearchChanged(!widget.webSearch),
+                          ),
+                          const SizedBox(width: 6),
+                          _ModelPill(
+                            label: _modelLabel,
+                            onSelected: widget.onModelChanged,
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -331,7 +338,7 @@ class _Pill extends StatelessWidget {
       onLongPress: onLongPress,
       borderRadius: BorderRadius.circular(20),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
         decoration: BoxDecoration(
           color: selected
               ? accent.withValues(alpha: isDark ? 0.18 : 0.12)
@@ -385,7 +392,7 @@ class _ModelPill extends StatelessWidget {
         PopupMenuItem(value: 'deepseek-v4-pro', child: Text('DeepSeek V4 Pro')),
       ],
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(20),
           border: Border.all(color: theme.dividerColor),

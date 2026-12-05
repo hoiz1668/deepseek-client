@@ -295,24 +295,6 @@ class _ChatScreenState extends State<ChatScreen> {
               onPickAttachment: () => _showAttachSheet(context),
               onRemoveAttachment: controller.removeAttachment,
             ),
-            Padding(
-              padding: const EdgeInsets.only(bottom: 4),
-              child: Text(
-                controller.conversation.model == 'deepseek-v4-pro'
-                    ? 'DeepSeek V4 Pro'
-                    : 'DeepSeek V4.1 Flash',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  fontSize: 10.5,
-                  letterSpacing: 0.3,
-                  color: Theme.of(
-                    context,
-                  ).colorScheme.onSurface.withValues(alpha: 0.42),
-                ),
-              ),
-            ),
           ],
         );
       },
