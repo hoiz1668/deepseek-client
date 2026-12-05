@@ -238,7 +238,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     try {
       final files = await FilePicker.pickFiles(
         type: FileType.custom,
-        allowedExtensions: ['json'],
+        allowedExtensions: ['json', 'zip'],
       );
       if (files.isEmpty) return;
       final path = files.first.path;
@@ -266,7 +266,22 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       );
       if (confirmed != true || !mounted) return;
 
-      final count = await _services.exporter.importAll(File(path));
+      final file = File(path);
+      if (path.toLowerCase().endsWith('.zip')) {
+        final result = await _services.deepSeekImporter.importZip(file);
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Импортировано: ${result.conversations} чатов, '
+              '${result.messages} сообщений, ${result.images} фото',
+            ),
+          ),
+        );
+        return;
+      }
+
+      final count = await _services.exporter.importAll(file);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Импортировано чатов: $count')),
@@ -550,7 +565,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   ListTile(
                     leading: const Icon(Icons.file_download_outlined),
                     title: const Text('Импорт чатов'),
-                    subtitle: const Text('Из ранее сохранённого JSON'),
+                    subtitle: const Text('JSON DeepChat или ZIP из DeepSeek'),
                     trailing: const Icon(Icons.chevron_right, size: 20),
                     onTap: _importChats,
                   ),

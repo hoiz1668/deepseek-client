@@ -7,6 +7,7 @@ import '../core/api/deepseek_api.dart';
 import '../core/db/app_database.dart';
 import '../core/db/chat_repository.dart';
 import '../core/export/chat_export.dart';
+import '../core/export/deepseek_importer.dart';
 import '../core/storage/key_store.dart';
 import '../core/storage/settings_controller.dart';
 import '../core/update/update_service.dart';
@@ -24,6 +25,7 @@ class AppServices {
     required this.tts,
     required this.voice,
     required this.exporter,
+    required this.deepSeekImporter,
   });
 
   final ChatRepository repository;
@@ -38,6 +40,7 @@ class AppServices {
   final TtsService tts;
   final VoiceService voice;
   final ChatExportService exporter;
+  final DeepSeekImporter deepSeekImporter;
 
   static Future<AppServices> create() async {
     final database = await AppDatabase.open();
@@ -56,6 +59,7 @@ class AppServices {
       tts: TtsService(),
       voice: VoiceService(),
       exporter: ChatExportService(repository),
+      deepSeekImporter: DeepSeekImporter(repository),
     );
   }
 }

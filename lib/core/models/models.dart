@@ -157,6 +157,7 @@ class Conversation {
     this.webSearch = false,
     this.pinned = false,
     this.preview = '',
+    this.currentMessageId,
   });
 
   final String id;
@@ -171,6 +172,9 @@ class Conversation {
   final bool pinned;
   final String preview;
 
+  /// Последнее сообщение текущей ветки.
+  final String? currentMessageId;
+
   Conversation copyWith({
     String? title,
     bool? titleAuto,
@@ -181,6 +185,7 @@ class Conversation {
     DateTime? updatedAt,
     bool? pinned,
     String? preview,
+    String? currentMessageId,
   }) {
     return Conversation(
       id: id,
@@ -194,6 +199,7 @@ class Conversation {
       updatedAt: updatedAt ?? this.updatedAt,
       pinned: pinned ?? this.pinned,
       preview: preview ?? this.preview,
+      currentMessageId: currentMessageId ?? this.currentMessageId,
     );
   }
 
@@ -207,6 +213,7 @@ class Conversation {
     'web_search': webSearch ? 1 : 0,
     'pinned': pinned ? 1 : 0,
     'preview': preview,
+    'current_message_id': currentMessageId,
     'created_at': createdAt.millisecondsSinceEpoch,
     'updated_at': updatedAt.millisecondsSinceEpoch,
   };
@@ -221,6 +228,7 @@ class Conversation {
     webSearch: (row['web_search'] as int? ?? 0) == 1,
     pinned: (row['pinned'] as int? ?? 0) == 1,
     preview: row['preview'] as String? ?? '',
+    currentMessageId: row['current_message_id'] as String?,
     createdAt: DateTime.fromMillisecondsSinceEpoch(row['created_at'] as int? ?? 0),
     updatedAt: DateTime.fromMillisecondsSinceEpoch(row['updated_at'] as int? ?? 0),
   );
@@ -245,6 +253,7 @@ class ChatMessage {
     this.active = true,
     this.toolCallsJson,
     this.toolResultsJson,
+    this.parentId,
   });
 
   final String id;
@@ -280,6 +289,9 @@ class ChatMessage {
 
   /// Результаты выполненных вызовов: `[{id, content, ok}]`.
   final String? toolResultsJson;
+
+  /// Родительское сообщение в дереве веток.
+  final String? parentId;
 
   bool get hasReasoning => reasoning.trim().isNotEmpty;
   bool get isAssistant => role == MessageRole.assistant;
@@ -336,6 +348,7 @@ class ChatMessage {
     bool? active,
     String? toolCallsJson,
     String? toolResultsJson,
+    String? parentId,
   }) {
     return ChatMessage(
       id: id,
@@ -355,6 +368,7 @@ class ChatMessage {
       active: active ?? this.active,
       toolCallsJson: toolCallsJson ?? this.toolCallsJson,
       toolResultsJson: toolResultsJson ?? this.toolResultsJson,
+      parentId: parentId ?? this.parentId,
     );
   }
 
@@ -409,6 +423,7 @@ class ChatMessage {
     'active': active ? 1 : 0,
     'tool_calls_json': toolCallsJson,
     'tool_results_json': toolResultsJson,
+    'parent_id': parentId,
     'created_at': createdAt.millisecondsSinceEpoch,
   };
 
@@ -446,6 +461,7 @@ class ChatMessage {
       active: (row['active'] as int? ?? 1) == 1,
       toolCallsJson: row['tool_calls_json'] as String?,
       toolResultsJson: row['tool_results_json'] as String?,
+      parentId: row['parent_id'] as String?,
       createdAt: DateTime.fromMillisecondsSinceEpoch(row['created_at'] as int? ?? 0),
     );
   }

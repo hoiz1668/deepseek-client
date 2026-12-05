@@ -4,6 +4,31 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.1] — 2026-12-05
+
+### Fixed
+
+- Branch switcher is shown on user messages too, so branches created by
+  editing a prompt can be flipped.
+
+## [1.4.0] — 2026-12-05
+
+### Added
+
+- Import of the official DeepSeek export (`deepseek_data-*.zip`,
+  `export_format_version: 3`): full message tree with branches, images from
+  the archive, thinking, search steps and pinned chats.
+- Messages are now stored as a tree (`parent_id` + `current_message_id`);
+  existing chats are migrated automatically.
+- Branch switcher works for any message with siblings.
+- Non-image attachments are kept as labels when the export has no file bytes.
+- Imported images are uploaded to the Files API lazily on first use.
+
+### Notes
+
+- The archive is parsed on the UI isolate; very large exports may block the
+  interface while importing.
+
 ## [1.3.1] — 2026-12-05
 
 ### Changed

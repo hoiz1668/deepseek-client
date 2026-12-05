@@ -6,11 +6,11 @@ import 'package:uuid/uuid.dart';
 
 import '../../core/api/deepseek_api.dart';
 import '../../core/billing/billing.dart';
-import '../../core/tools/client_tools.dart';
 import '../../core/db/chat_repository.dart';
 import '../../core/models/models.dart';
 import '../../core/storage/key_store.dart';
 import '../../core/storage/settings_controller.dart';
+import '../../core/tools/client_tools.dart';
 
 class ChatController extends ChangeNotifier {
   ChatController({
@@ -31,30 +31,34 @@ class ChatController extends ChangeNotifier {
   static const _uuid = Uuid();
 
   Conversation conversation;
+
+  /// Сообщения текущей ветки (от корня до листа).
   List<ChatMessage> messages = [];
   bool loading = true;
   bool streaming = false;
   bool uploading = false;
   String? conversationError;
 
-  /// Вложения, уже загруженные в Files API, но ещё не отправленные.
   List<Attachment> pendingAttachments = [];
-
-  /// Шаги поиска текущего стрима (до финального чанка).
   List<Map<String, dynamic>> liveToolCalls = [];
 
-  /// Все варианты ответов по номеру шага (включая скрытые).
-  Map<int, List<ChatMessage>> _variantGroups = {};
+  List<ChatMessage> _all = [];
+  Map<String, ChatMessage> _byId = {};
+  Map<String?, List<ChatMessage>> _children = {};
 
   ChatSession? _session;
   Timer? _notifyTimer;
   bool _disposed = false;
   int _transportRetries = 0;
 
+  bool get _toolsActive => settings.tools && !conversation.webSearch;
+
+  // ---------------------------------------------------------------- загрузка
+
   Future<void> load() async {
     final all = await repository.allMessages(conversation.id);
     _applyAll(all);
-    // Незавершённый стрим после падения приложения помечаем как прерванный.
+
     for (var i = 0; i < messages.length; i++) {
       if (messages[i].status == MessageStatus.streaming) {
         messages[i] = messages[i].copyWith(status: MessageStatus.cancelled);
@@ -62,62 +66,141 @@ class ChatController extends ChangeNotifier {
         _trackMessage(messages[i]);
       }
     }
+    if (messages.isNotEmpty &&
+        conversation.currentMessageId != messages.last.id) {
+      conversation = conversation.copyWith(currentMessageId: messages.last.id);
+      await repository.touchConversation(
+        conversation.id,
+        currentMessageId: messages.last.id,
+      );
+    }
     loading = false;
     _safeNotify();
   }
 
   void _applyAll(List<ChatMessage> all) {
-    final groups = <int, List<ChatMessage>>{};
+    _all = all;
+    _byId = {for (final message in all) message.id: message};
+
+    final children = <String?, List<ChatMessage>>{};
     for (final message in all) {
-      (groups[message.seq] ??= []).add(message);
+      (children[message.parentId] ??= []).add(message);
     }
-    _variantGroups = groups;
-    messages = all.where((m) => m.active).toList();
+    for (final list in children.values) {
+      list.sort((a, b) {
+        final byDate = a.createdAt.compareTo(b.createdAt);
+        return byDate != 0 ? byDate : a.id.compareTo(b.id);
+      });
+    }
+    _children = children;
+    _rebuildPath();
+  }
+
+  void _rebuildPath() {
+    var current = conversation.currentMessageId;
+    if (current == null || !_byId.containsKey(current)) {
+      current = _deepestLeafId();
+    }
+
+    final path = <ChatMessage>[];
+    var guard = 0;
+    while (current != null && guard++ < 5000) {
+      final message = _byId[current];
+      if (message == null) break;
+      path.add(message);
+      current = message.parentId;
+    }
+    messages = path.reversed.toList();
+  }
+
+  String? _deepestLeafId() {
+    final roots = _children[null];
+    if (roots == null || roots.isEmpty) return null;
+    var node = roots.last;
+    var guard = 0;
+    while (guard++ < 5000) {
+      final kids = _children[node.id];
+      if (kids == null || kids.isEmpty) return node.id;
+      node = kids.last;
+    }
+    return node.id;
   }
 
   void _trackMessage(ChatMessage message) {
-    final group = _variantGroups[message.seq] ?? <ChatMessage>[];
-    final index = group.indexWhere((m) => m.id == message.id);
+    _byId[message.id] = message;
+    final index = _all.indexWhere((m) => m.id == message.id);
     if (index == -1) {
-      group.add(message);
+      _all.add(message);
     } else {
-      group[index] = message;
+      _all[index] = message;
     }
-    group.sort((a, b) => a.variant.compareTo(b.variant));
-    _variantGroups[message.seq] = group;
+
+    final siblings = _children[message.parentId] ?? <ChatMessage>[];
+    final siblingIndex = siblings.indexWhere((m) => m.id == message.id);
+    if (siblingIndex == -1) {
+      siblings.add(message);
+    } else {
+      siblings[siblingIndex] = message;
+    }
+    _children[message.parentId] = siblings;
   }
 
-  int variantCount(int seq) => _variantGroups[seq]?.length ?? 1;
+  // --------------------------------------------------------------- ветки
 
-  int variantIndexOf(int seq) {
-    final group = _variantGroups[seq];
-    if (group == null) return 0;
-    final index = group.indexWhere((m) => m.active);
+  int branchCount(String messageId) {
+    final message = _byId[messageId];
+    if (message == null) return 1;
+    return _children[message.parentId]?.length ?? 1;
+  }
+
+  int branchIndex(String messageId) {
+    final message = _byId[messageId];
+    if (message == null) return 0;
+    final siblings = _children[message.parentId] ?? const <ChatMessage>[];
+    final index = siblings.indexWhere((m) => m.id == messageId);
     return index < 0 ? 0 : index;
   }
 
-  /// Переключает ветку ответа: -1 — предыдущая, 1 — следующая.
-  Future<void> switchVariant(int seq, int delta) async {
+  /// Переключает ветку: выбирает соседнее сообщение и уходит в его лист.
+  Future<void> switchBranch(String messageId, int delta) async {
     if (streaming) return;
-    final group = _variantGroups[seq];
-    if (group == null || group.length < 2) return;
+    final message = _byId[messageId];
+    if (message == null) return;
+    final siblings = _children[message.parentId] ?? const <ChatMessage>[];
+    if (siblings.length < 2) return;
 
-    final current = group.indexWhere((m) => m.active);
-    final next = (current + delta + group.length) % group.length;
+    final index = siblings.indexWhere((m) => m.id == messageId);
+    if (index == -1) return;
+    final next = siblings[(index + delta + siblings.length) % siblings.length];
 
-    for (var i = 0; i < group.length; i++) {
-      final message = group[i];
-      final shouldBeActive = i == next;
-      if (message.active != shouldBeActive) {
-        await repository.setActive(message.id, shouldBeActive);
-      }
+    var leaf = next;
+    var guard = 0;
+    while (guard++ < 5000) {
+      final kids = _children[leaf.id];
+      if (kids == null || kids.isEmpty) break;
+      leaf = kids.last;
     }
 
-    _applyAll(await repository.allMessages(conversation.id));
+    conversation = conversation.copyWith(currentMessageId: leaf.id);
+    await repository.touchConversation(
+      conversation.id,
+      currentMessageId: leaf.id,
+    );
+    _rebuildPath();
+    onConversationChanged?.call(conversation);
     _safeNotify();
   }
 
-  // --- вложения ---
+  Future<void> _setCurrent(String messageId) async {
+    conversation = conversation.copyWith(currentMessageId: messageId);
+    await repository.touchConversation(
+      conversation.id,
+      currentMessageId: messageId,
+    );
+    _rebuildPath();
+  }
+
+  // ------------------------------------------------------------- вложения
 
   Future<void> addAttachment({
     required String path,
@@ -159,15 +242,62 @@ class ChatController extends ChangeNotifier {
     _safeNotify();
   }
 
-  // --- отправка ---
+  /// Импортированные картинки лежат локально — отправляем их при первой
+  /// необходимости и запоминаем полученный `file_id`.
+  Future<void> _ensureImagesUploaded(String apiKey) async {
+    for (var i = 0; i < messages.length; i++) {
+      final message = messages[i];
+      if (message.attachments.isEmpty) continue;
+
+      var changed = false;
+      final updated = <Attachment>[];
+      for (final attachment in message.attachments) {
+        if (attachment.fileId.isNotEmpty ||
+            !attachment.isImage ||
+            attachment.localPath == null) {
+          updated.add(attachment);
+          continue;
+        }
+        try {
+          final uploaded = await api.uploadFile(
+            apiKey: apiKey,
+            path: attachment.localPath!,
+            filename: attachment.filename,
+            mime: attachment.mime,
+            isImage: true,
+          );
+          updated.add(
+            Attachment(
+              fileId: uploaded.fileId,
+              filename: attachment.filename,
+              mime: attachment.mime,
+              bytes: uploaded.bytes,
+              isImage: true,
+              localPath: attachment.localPath,
+            ),
+          );
+          changed = true;
+        } catch (_) {
+          updated.add(attachment);
+        }
+      }
+
+      if (changed) {
+        messages[i] = message.copyWith(attachments: updated);
+        _trackMessage(messages[i]);
+        await repository.saveMessage(messages[i]);
+      }
+    }
+  }
+
+  // -------------------------------------------------------------- отправка
 
   Future<void> send(String text, {List<Attachment>? attachments}) async {
     final trimmed = text.trim();
     final files = attachments ?? pendingAttachments;
     if ((trimmed.isEmpty && files.isEmpty) || streaming) return;
     if (messages.any((m) => m.status == MessageStatus.awaitingTool)) {
-      conversationError =
-          'Сначала разрешите или отклоните запрос инструмента.';
+      conversationError = 'Сначала разрешите или отклоните запрос инструмента.';
       _safeNotify();
       return;
     }
@@ -179,7 +309,6 @@ class ChatController extends ChangeNotifier {
       return;
     }
 
-    // Картинки понимает только Flash.
     if (files.any((a) => a.isImage) && conversation.model != 'deepseek-flash') {
       await setModel('deepseek-flash');
     }
@@ -187,43 +316,45 @@ class ChatController extends ChangeNotifier {
     conversationError = null;
     _transportRetries = 0;
     final now = DateTime.now();
-    var seq = await repository.nextSeq(conversation.id);
 
+    final parentId = conversation.currentMessageId ?? _deepestLeafId();
     final userMessage = ChatMessage(
       id: _uuid.v4(),
       conversationId: conversation.id,
-      seq: seq++,
+      seq: messages.length,
       role: MessageRole.user,
       content: trimmed,
       attachments: files,
+      parentId: parentId,
       createdAt: now,
     );
-    messages.add(userMessage);
     await repository.saveMessage(userMessage);
+    _trackMessage(userMessage);
+
+    final assistant = ChatMessage(
+      id: _uuid.v4(),
+      conversationId: conversation.id,
+      seq: messages.length + 1,
+      role: MessageRole.assistant,
+      status: MessageStatus.streaming,
+      parentId: userMessage.id,
+      createdAt: now,
+    );
+    await repository.saveMessage(assistant);
+    _trackMessage(assistant);
 
     pendingAttachments = [];
+    await _setCurrent(assistant.id);
     await _applyAutoTitle(trimmed.isEmpty ? files.first.filename : trimmed);
     await repository.touchConversation(
       conversation.id,
       preview: trimmed.isEmpty ? files.first.filename : trimmed,
     );
-
-    final assistant = ChatMessage(
-      id: _uuid.v4(),
-      conversationId: conversation.id,
-      seq: seq,
-      role: MessageRole.assistant,
-      status: MessageStatus.streaming,
-      createdAt: now,
-    );
-    messages.add(assistant);
-    await repository.saveMessage(assistant);
     _safeNotify();
 
     await _startStream(apiKey);
   }
 
-  /// Останавливает генерацию, сохраняя уже полученный текст.
   Future<void> stop() async {
     final session = _session;
     _session = null;
@@ -235,7 +366,6 @@ class ChatController extends ChangeNotifier {
     _safeNotify();
   }
 
-  /// Перегенерирует последний ответ ассистента.
   Future<void> regenerate() async {
     if (streaming) return;
     final apiKey = await keyStore.read();
@@ -249,38 +379,28 @@ class ChatController extends ChangeNotifier {
       (m) => m.role == MessageRole.assistant,
     );
     if (lastAssistant == -1) return;
-
     final target = messages[lastAssistant];
-    await repository.setActive(target.id, false);
-    final variants = _variantGroups[target.seq];
-    if (variants != null) {
-      _variantGroups[target.seq] = variants
-          .map((m) => m.id == target.id ? m.copyWith(active: false) : m)
-          .toList();
-    }
-    messages.removeAt(lastAssistant);
 
     conversationError = null;
     _transportRetries = 0;
-    final variant = await repository.maxVariant(conversation.id, target.seq) + 1;
     final next = ChatMessage(
       id: _uuid.v4(),
       conversationId: conversation.id,
       seq: target.seq,
-      variant: variant,
       role: MessageRole.assistant,
       status: MessageStatus.streaming,
+      parentId: target.parentId,
       createdAt: DateTime.now(),
     );
-    messages.add(next);
-    _trackMessage(next);
     await repository.saveMessage(next);
+    _trackMessage(next);
+    await _setCurrent(next.id);
     _safeNotify();
 
     await _startStream(apiKey);
   }
 
-  // --- настройки диалога ---
+  // --------------------------------------------------- настройки диалога
 
   void applyLocalTitle(String title) {
     conversation = conversation.copyWith(title: title, titleAuto: false);
@@ -319,7 +439,7 @@ class ChatController extends ChangeNotifier {
     _safeNotify();
   }
 
-  // --- стриминг ---
+  // -------------------------------------------------------------- стриминг
 
   Future<void> _startStream(String apiKey) async {
     streaming = true;
@@ -327,18 +447,15 @@ class ChatController extends ChangeNotifier {
     liveToolCalls = [];
     _safeNotify();
 
-    final placeholderIndex = messages.length - 1;
+    await _ensureImagesUploaded(apiKey);
+
+    final placeholderId = conversation.currentMessageId;
     final payload = <Map<String, dynamic>>[];
-    for (var i = 0; i < placeholderIndex; i++) {
-      final message = messages[i];
+    for (final message in messages) {
+      if (message.id == placeholderId) continue;
       if (message.role == MessageRole.system) continue;
       if (message.content.trim().isEmpty &&
           message.attachments.isEmpty &&
-          message.functionCalls.isEmpty) {
-        continue;
-      }
-      if (message.role == MessageRole.assistant &&
-          message.content.trim().isEmpty &&
           message.functionCalls.isEmpty) {
         continue;
       }
@@ -347,6 +464,7 @@ class ChatController extends ChangeNotifier {
 
     final content = StringBuffer();
     final reasoning = StringBuffer();
+    final index = messages.length - 1;
 
     final session = api.startChat(
       ChatTurnRequest(
@@ -366,19 +484,11 @@ class ChatController extends ChangeNotifier {
         switch (event) {
           case ReasoningDelta(:final text):
             reasoning.write(text);
-            _patchPlaceholder(
-              placeholderIndex,
-              content: content.toString(),
-              reasoning: reasoning.toString(),
-            );
+            _patch(index, content: content.toString(), reasoning: reasoning.toString());
             _scheduleNotify();
           case ContentDelta(:final text):
             content.write(text);
-            _patchPlaceholder(
-              placeholderIndex,
-              content: content.toString(),
-              reasoning: reasoning.toString(),
-            );
+            _patch(index, content: content.toString(), reasoning: reasoning.toString());
             _scheduleNotify();
           case ToolStepStarted(:final call):
             _upsertLiveCall(call);
@@ -395,7 +505,7 @@ class ChatController extends ChangeNotifier {
             liveToolCalls = [];
             final hasToolCalls = toolCalls != null && toolCalls.isNotEmpty;
             await _persistAssistant(
-              placeholderIndex,
+              index,
               content: content.toString(),
               reasoning: reasoning.toString(),
               status: hasToolCalls
@@ -403,14 +513,13 @@ class ChatController extends ChangeNotifier {
                   : MessageStatus.done,
               blocksJson: blocksJson,
               citationsJson: citationsJson,
-              usage: _priceUsage(usage, placeholderIndex),
+              usage: _priceUsage(usage, index),
               toolCallsJson: hasToolCalls ? jsonEncode(toolCalls) : null,
             );
             _safeNotify();
           case ChatFailed(:final message, :final retryable):
             _session = null;
             final nothingYet = content.isEmpty && reasoning.isEmpty;
-            // Транспортный сбой до первого токена — до двух автоматических повторов.
             if (retryable &&
                 nothingYet &&
                 _transportRetries < 2 &&
@@ -427,7 +536,7 @@ class ChatController extends ChangeNotifier {
             liveToolCalls = [];
             conversationError = message;
             await _persistAssistant(
-              placeholderIndex,
+              index,
               content: content.toString(),
               reasoning: reasoning.toString(),
               status: MessageStatus.error,
@@ -442,7 +551,7 @@ class ChatController extends ChangeNotifier {
         liveToolCalls = [];
         conversationError = error.toString();
         await _persistAssistant(
-          placeholderIndex,
+          index,
           content: content.toString(),
           reasoning: reasoning.toString(),
           status: MessageStatus.error,
@@ -462,13 +571,15 @@ class ChatController extends ChangeNotifier {
             ? null
             : message.content,
       };
-      // С tools API требует вернуть reasoning_content предыдущих шагов.
       if ((conversation.webSearch || _toolsActive) &&
           message.reasoning.isNotEmpty) {
         map['reasoning_content'] = message.reasoning;
       }
+      // Импортированные блоки показываем, но в API не отправляем.
       final blocks = message.blocksJson;
-      if (blocks != null && blocks.isNotEmpty) {
+      if (blocks != null &&
+          blocks.isNotEmpty &&
+          !message.id.startsWith('imp_')) {
         map['server_tool_calls'] = jsonDecode(blocks);
       }
       if (calls.isNotEmpty) {
@@ -493,7 +604,6 @@ class ChatController extends ChangeNotifier {
           'content': toolResult['content'] ?? '',
         });
       }
-      // Страховка для истории, где ответ на вызов потерялся.
       for (final call in calls) {
         if (!results.any((r) => r['id'] == call['id'])) {
           result.add({
@@ -512,7 +622,13 @@ class ChatController extends ChangeNotifier {
         blocks.add({'type': 'text', 'text': message.content});
       }
       for (final attachment in message.attachments) {
+        if (attachment.fileId.isEmpty) continue;
         blocks.add({'type': 'file', 'file_id': attachment.fileId});
+      }
+      if (blocks.isEmpty) {
+        return [
+          {'role': message.role.name, 'content': message.content},
+        ];
       }
       return [
         {'role': message.role.name, 'content': blocks},
@@ -524,7 +640,8 @@ class ChatController extends ChangeNotifier {
     ];
   }
 
-  /// Выполняет (или отклоняет) вызов инструмента и продолжает диалог.
+  // -------------------------------------------------------- вызовы функций
+
   Future<void> resolveTool(
     String messageId,
     String callId, {
@@ -533,9 +650,8 @@ class ChatController extends ChangeNotifier {
     String? fileName,
   }) async {
     if (streaming) return;
-    final index = messages.indexWhere((m) => m.id == messageId);
-    if (index == -1) return;
-    final message = messages[index];
+    final message = _byId[messageId];
+    if (message == null) return;
     final calls = message.functionCalls;
     Map<String, dynamic> call = const {};
     for (final item in calls) {
@@ -585,99 +701,40 @@ class ChatController extends ChangeNotifier {
           ? MessageStatus.done
           : MessageStatus.awaitingTool,
     );
-    messages[index] = updated;
     _trackMessage(updated);
     await repository.saveMessage(updated);
     _safeNotify();
 
-    if (pending.isEmpty) await _continueAfterTools();
+    if (pending.isEmpty) await _continueAfterTools(updated.id);
   }
 
-  Future<void> _continueAfterTools() async {
+  Future<void> _continueAfterTools(String parentId) async {
     final apiKey = await keyStore.read();
     if (apiKey == null) {
       conversationError = 'API-ключ не задан.';
       _safeNotify();
       return;
     }
-    final seq = await repository.nextSeq(conversation.id);
-    final placeholder = ChatMessage(
+    final assistant = ChatMessage(
       id: _uuid.v4(),
       conversationId: conversation.id,
-      seq: seq,
+      seq: messages.length,
       role: MessageRole.assistant,
       status: MessageStatus.streaming,
+      parentId: parentId,
       createdAt: DateTime.now(),
     );
-    messages.add(placeholder);
-    _trackMessage(placeholder);
-    await repository.saveMessage(placeholder);
+    await repository.saveMessage(assistant);
+    _trackMessage(assistant);
+    await _setCurrent(assistant.id);
     _safeNotify();
     await _startStream(apiKey);
   }
 
-  /// Клиентские инструменты нельзя совмещать с веб-поиском.
-  bool get _toolsActive => settings.tools && !conversation.webSearch;
+  // ------------------------------------------------------------ сохранение
 
-  TokenUsage? _priceUsage(TokenUsage? usage, int index) {
-    if (usage == null || usage.isEmpty) return null;
-    final at = index < messages.length ? messages[index].createdAt : DateTime.now();
-    final costUsd = estimateCostUsd(
-      promptTokens: usage.promptTokens,
-      completionTokens: usage.completionTokens,
-      cacheHitTokens: usage.cacheHitTokens,
-      cacheMissTokens: usage.cacheMissTokens,
-      model: conversation.model,
-      at: at,
-    );
-    return usage.withCost(costUsd: costUsd, model: conversation.model);
-  }
-
-  /// Все сообщения диалога, включая неактивные ветки.
-  List<ChatMessage> get allMessages {
-    final all = <ChatMessage>[];
-    for (final group in _variantGroups.values) {
-      all.addAll(group);
-    }
-    return all;
-  }
-
-  /// Суммарная стоимость диалога, в долларах.
-  /// Учитывает все ответы, включая перегенерированные ветки.
-  double get totalCostUsd {
-    var total = 0.0;
-    for (final message in allMessages) {
-      total += message.usage?.costUsd ?? 0;
-    }
-    return total;
-  }
-
-  /// Все токены диалога, включая перегенерированные ветки.
-  int get totalTokens {
-    var total = 0;
-    for (final message in allMessages) {
-      total += message.usage?.totalTokens ?? 0;
-    }
-    return total;
-  }
-
-  void _upsertLiveCall(Map<String, dynamic> call) {
-    final id = call['id'] as String?;
-    final index = liveToolCalls.indexWhere((c) => c['id'] == id);
-    if (index == -1) {
-      liveToolCalls = [...liveToolCalls, call];
-    } else {
-      liveToolCalls = [...liveToolCalls]..[index] = call;
-    }
-    _scheduleNotify();
-  }
-
-  void _patchPlaceholder(
-    int index, {
-    required String content,
-    required String reasoning,
-  }) {
-    if (index >= messages.length) return;
+  void _patch(int index, {required String content, required String reasoning}) {
+    if (index < 0 || index >= messages.length) return;
     messages[index] = messages[index].copyWith(
       content: content,
       reasoning: reasoning,
@@ -695,7 +752,7 @@ class ChatController extends ChangeNotifier {
     TokenUsage? usage,
     String? toolCallsJson,
   }) async {
-    if (_disposed || index >= messages.length) return;
+    if (_disposed || index < 0 || index >= messages.length) return;
     final message = messages[index].copyWith(
       content: content,
       reasoning: reasoning,
@@ -728,10 +785,8 @@ class ChatController extends ChangeNotifier {
 
   Future<void> _applyAutoTitle(String text) async {
     if (!conversation.titleAuto) return;
-    final userCount = messages
-        .where((m) => m.role == MessageRole.user)
-        .length;
-    if (userCount > 1) return;
+    final isFirst = _all.where((m) => m.role == MessageRole.user).length <= 1;
+    if (!isFirst) return;
 
     var title = text.replaceAll(RegExp(r'\s+'), ' ').trim();
     if (title.length > 48) title = '${title.substring(0, 48)}…';
@@ -740,6 +795,53 @@ class ChatController extends ChangeNotifier {
     conversation = conversation.copyWith(title: title);
     await repository.touchConversation(conversation.id, title: title);
     onConversationChanged?.call(conversation);
+  }
+
+  // --------------------------------------------------------------- прочее
+
+  List<ChatMessage> get allMessages => List.unmodifiable(_all);
+
+  double get totalCostUsd {
+    var total = 0.0;
+    for (final message in _all) {
+      total += message.usage?.costUsd ?? 0;
+    }
+    return total;
+  }
+
+  int get totalTokens {
+    var total = 0;
+    for (final message in _all) {
+      total += message.usage?.totalTokens ?? 0;
+    }
+    return total;
+  }
+
+  TokenUsage? _priceUsage(TokenUsage? usage, int index) {
+    if (usage == null || usage.isEmpty) return null;
+    final at = index >= 0 && index < messages.length
+        ? messages[index].createdAt
+        : DateTime.now();
+    final costUsd = estimateCostUsd(
+      promptTokens: usage.promptTokens,
+      completionTokens: usage.completionTokens,
+      cacheHitTokens: usage.cacheHitTokens,
+      cacheMissTokens: usage.cacheMissTokens,
+      model: conversation.model,
+      at: at,
+    );
+    return usage.withCost(costUsd: costUsd, model: conversation.model);
+  }
+
+  void _upsertLiveCall(Map<String, dynamic> call) {
+    final id = call['id'] as String?;
+    final index = liveToolCalls.indexWhere((c) => c['id'] == id);
+    if (index == -1) {
+      liveToolCalls = [...liveToolCalls, call];
+    } else {
+      liveToolCalls = [...liveToolCalls]..[index] = call;
+    }
+    _scheduleNotify();
   }
 
   void _scheduleNotify() {

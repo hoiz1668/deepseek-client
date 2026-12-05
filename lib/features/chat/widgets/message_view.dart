@@ -46,7 +46,12 @@ class MessageView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (message.role == MessageRole.user) {
-      return _UserBubble(message: message);
+      return _UserBubble(
+        message: message,
+        variantCount: variantCount,
+        variantIndex: variantIndex,
+        onSwitchVariant: onSwitchVariant,
+      );
     }
     return _AssistantMessage(
       message: message,
@@ -65,9 +70,17 @@ class MessageView extends StatelessWidget {
 }
 
 class _UserBubble extends StatelessWidget {
-  const _UserBubble({required this.message});
+  const _UserBubble({
+    required this.message,
+    this.variantCount = 1,
+    this.variantIndex = 0,
+    this.onSwitchVariant,
+  });
 
   final ChatMessage message;
+  final int variantCount;
+  final int variantIndex;
+  final void Function(int delta)? onSwitchVariant;
 
   @override
   Widget build(BuildContext context) {
@@ -78,9 +91,12 @@ class _UserBubble extends StatelessWidget {
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Align(
-        alignment: Alignment.centerRight,
-        child: Container(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Align(
+            alignment: Alignment.centerRight,
+            child: Container(
           constraints: BoxConstraints(
             maxWidth: MediaQuery.sizeOf(context).width * 0.84,
           ),
@@ -121,7 +137,18 @@ class _UserBubble extends StatelessWidget {
                 ),
             ],
           ),
-        ),
+          ),
+          ),
+          if (variantCount > 1)
+            _VariantSwitcher(
+              index: variantIndex,
+              count: variantCount,
+              color: theme.brightness == Brightness.dark
+                  ? AppColors.darkMuted
+                  : AppColors.lightMuted,
+              onSwitch: onSwitchVariant,
+            ),
+        ],
       ),
     );
   }

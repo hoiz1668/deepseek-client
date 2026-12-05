@@ -13,7 +13,7 @@ class AppDatabase {
     final path = p.join(dir, 'deepchat.db');
     final database = await openDatabase(
       path,
-      version: 5,
+      version: 6,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE conversations (
@@ -26,6 +26,7 @@ class AppDatabase {
             web_search INTEGER NOT NULL DEFAULT 0,
             pinned INTEGER NOT NULL DEFAULT 0,
             preview TEXT NOT NULL DEFAULT '',
+            current_message_id TEXT,
             created_at INTEGER NOT NULL,
             updated_at INTEGER NOT NULL
           )
@@ -48,6 +49,7 @@ class AppDatabase {
             active INTEGER NOT NULL DEFAULT 1,
             tool_calls_json TEXT,
             tool_results_json TEXT,
+            parent_id TEXT,
             created_at INTEGER NOT NULL
           )
         ''');
@@ -83,8 +85,66 @@ class AppDatabase {
           await db.execute('ALTER TABLE messages ADD COLUMN tool_calls_json TEXT');
           await db.execute('ALTER TABLE messages ADD COLUMN tool_results_json TEXT');
         }
+        if (oldVersion < 6) {
+          await db.execute('ALTER TABLE messages ADD COLUMN parent_id TEXT');
+          await db.execute(
+            'ALTER TABLE conversations ADD COLUMN current_message_id TEXT',
+          );
+          await _migrateToTree(db);
+        }
       },
     );
     return AppDatabase._(database);
+  }
+
+  /// Превращает старые линейные диалоги в дерево: каждое сообщение
+  /// ссылается на предыдущее, текущая ветка — последнее активное.
+  static Future<void> _migrateToTree(Database db) async {
+    final conversations = await db.query('conversations');
+    for (final conversation in conversations) {
+      final id = conversation['id'] as String;
+      final rows = await db.query(
+        'messages',
+        where: 'conversation_id = ?',
+        whereArgs: [id],
+        orderBy: 'seq ASC, variant ASC',
+      );
+      if (rows.isEmpty) continue;
+
+      final active = rows.where((row) => (row['active'] as int? ?? 1) == 1).toList();
+      final parentBySeq = <int, String?>{};
+      String? previous;
+      for (final row in active) {
+        final seq = row['seq'] as int? ?? 0;
+        parentBySeq[seq] = previous;
+        await db.update(
+          'messages',
+          {'parent_id': previous},
+          where: 'id = ?',
+          whereArgs: [row['id']],
+        );
+        previous = row['id'] as String;
+      }
+
+      for (final row in rows) {
+        if ((row['active'] as int? ?? 1) == 1) continue;
+        final seq = row['seq'] as int? ?? 0;
+        await db.update(
+          'messages',
+          {'parent_id': parentBySeq[seq]},
+          where: 'id = ?',
+          whereArgs: [row['id']],
+        );
+      }
+
+      if (previous != null) {
+        await db.update(
+          'conversations',
+          {'current_message_id': previous},
+          where: 'id = ?',
+          whereArgs: [id],
+        );
+      }
+    }
   }
 }

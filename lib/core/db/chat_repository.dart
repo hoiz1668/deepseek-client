@@ -45,6 +45,7 @@ class ChatRepository {
     bool? thinking,
     String? effort,
     bool? webSearch,
+    String? currentMessageId,
   }) async {
     final values = <String, Object?>{
       'updated_at': DateTime.now().millisecondsSinceEpoch,
@@ -55,6 +56,9 @@ class ChatRepository {
     if (thinking != null) values['thinking'] = thinking ? 1 : 0;
     if (effort != null) values['effort'] = effort;
     if (webSearch != null) values['web_search'] = webSearch ? 1 : 0;
+    if (currentMessageId != null) {
+      values['current_message_id'] = currentMessageId;
+    }
     await _db.db.update(
       'conversations',
       values,

@@ -242,9 +242,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       itemBuilder: (context, index) {
                         final message = messages[messages.length - 1 - index];
                         final isLast = index == 0;
-                        final variants = message.role == MessageRole.assistant
-                            ? controller.variantCount(message.seq)
-                            : 1;
+                        final variants = controller.branchCount(message.id);
                         return MessageView(
                           message: message,
                           streaming: controller.streaming,
@@ -253,11 +251,11 @@ class _ChatScreenState extends State<ChatScreen> {
                           liveToolCalls: controller.liveToolCalls,
                           variantCount: variants,
                           variantIndex: variants > 1
-                              ? controller.variantIndexOf(message.seq)
+                              ? controller.branchIndex(message.id)
                               : 0,
                           onSwitchVariant: variants > 1
                               ? (delta) =>
-                                    controller.switchVariant(message.seq, delta)
+                                    controller.switchBranch(message.id, delta)
                               : null,
                           onResolveTool: (call, allow) =>
                               _resolveTool(message, call, allow),
