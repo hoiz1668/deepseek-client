@@ -16,6 +16,8 @@ class ApiStatusIndicator extends StatefulWidget {
 
 class _ApiStatusIndicatorState extends State<ApiStatusIndicator>
     with SingleTickerProviderStateMixin {
+  final _tooltipKey = GlobalKey<TooltipState>();
+
   late final AnimationController _pulse = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 1300),
@@ -55,23 +57,11 @@ class _ApiStatusIndicatorState extends State<ApiStatusIndicator>
     if (_pulse.value != 0) _pulse.value = 0;
   }
 
-  void _showDetails(ApiStatusSnapshot snapshot) {
+  void _showDetails() {
     AppFeedback.selection();
-    final messenger = ScaffoldMessenger.of(context);
-    messenger.hideCurrentSnackBar();
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(snapshot.tooltip),
-        duration: const Duration(seconds: 4),
-        action: SnackBarAction(
-          label: 'Проверить',
-          onPressed: () {
-            AppFeedback.light();
-            widget.controller.probe(force: true);
-          },
-        ),
-      ),
-    );
+    // Tooltip живёт в overlay и не перехватывает нажатия: в отличие от
+    // SnackBar он не закрывает композер, пока пользователь печатает.
+    _tooltipKey.currentState?.ensureTooltipVisible();
   }
 
   @override
@@ -86,16 +76,41 @@ class _ApiStatusIndicatorState extends State<ApiStatusIndicator>
             snapshot.reason == ApiStatusReason.paymentRequired ||
             snapshot.reason == ApiStatusReason.forbidden;
 
+        final theme = Theme.of(context);
         return Tooltip(
+          key: _tooltipKey,
           message: snapshot.tooltip,
-          triggerMode: TooltipTriggerMode.longPress,
+          triggerMode: TooltipTriggerMode.manual,
+          showDuration: const Duration(seconds: 3),
+          exitDuration: const Duration(milliseconds: 120),
+          enableFeedback: false,
+          verticalOffset: 8,
+          constraints: const BoxConstraints(maxWidth: 300),
+          decoration: BoxDecoration(
+            color: theme.colorScheme.surfaceContainerHighest,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: theme.dividerColor),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.2),
+                blurRadius: 16,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          textStyle: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.onSurface,
+            height: 1.35,
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           child: Semantics(
             button: true,
             label: 'Статус DeepSeek API: ${snapshot.title}',
             child: PressScale(
               pressedScale: 0.86,
               child: InkResponse(
-                onTap: () => _showDetails(snapshot),
+                onTap: _showDetails,
+                onLongPress: _showDetails,
                 radius: 22,
                 child: Padding(
                   padding: const EdgeInsets.all(9),

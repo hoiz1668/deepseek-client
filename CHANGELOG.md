@@ -29,6 +29,8 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 - The pending-response label only says "searching the web" when a real
   server-side search/read step has arrived; ordinary DeepThink shows
   "thinking" / "preparing an answer".
+- Tapping the API status dot shows a themed tooltip that auto-hides and lets
+  pointer events through, instead of a snackbar covering the composer.
 
 ## [2.0.1] — 2026-12-06
 
