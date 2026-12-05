@@ -4,6 +4,18 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.0] — 2026-12-05
+
+### Added
+
+- Copy button in the corner of every code block.
+- Import progress dialog with a progress bar, percentage and the name of the
+  chat being imported.
+
+### Fixed
+
+- Long code lines wrap inside the block instead of being clipped on the right.
+
 ## [1.4.1] — 2026-12-05
 
 ### Fixed

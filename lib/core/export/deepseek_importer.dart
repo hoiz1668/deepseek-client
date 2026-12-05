@@ -7,6 +7,12 @@ import 'package:path_provider/path_provider.dart';
 import '../db/chat_repository.dart';
 import '../models/models.dart';
 
+typedef ImportProgressCallback = void Function(
+  int done,
+  int total,
+  String label,
+);
+
 class DeepSeekImportResult {
   const DeepSeekImportResult({
     required this.conversations,
@@ -26,7 +32,11 @@ class DeepSeekImporter {
 
   final ChatRepository repository;
 
-  Future<DeepSeekImportResult> importZip(File file) async {
+  Future<DeepSeekImportResult> importZip(
+    File file, {
+    ImportProgressCallback? onProgress,
+  }) async {
+    onProgress?.call(0, 0, 'Читаю архив…');
     final bytes = await file.readAsBytes();
     final archive = ZipDecoder().decodeBytes(bytes, verify: false);
 
@@ -49,16 +59,29 @@ class DeepSeekImporter {
     var messages = 0;
     var images = 0;
 
-    for (final entry in entries.entries) {
-      final name = entry.key;
-      if (!name.startsWith('chat_sessions/') ||
-          !name.endsWith('.json') ||
-          name.contains('_files/')) {
-        continue;
-      }
+    final sessionEntries = entries.entries
+        .where(
+          (entry) =>
+              entry.key.startsWith('chat_sessions/') &&
+              entry.key.endsWith('.json') &&
+              !entry.key.contains('_files/'),
+        )
+        .toList();
+    final total = sessionEntries.length;
+    var done = 0;
+
+    for (final entry in sessionEntries) {
       try {
         final session = jsonDecode(utf8.decode(entry.value.content));
         if (session is! Map<String, dynamic>) continue;
+        final title = (session['title'] as String?)?.trim();
+        onProgress?.call(
+          done,
+          total,
+          title == null || title.isEmpty
+              ? 'Импортирую диалог ${done + 1} из $total…'
+              : 'Импортирую «$title»…',
+        );
         final result = await _importSession(session, entries, imageRoot);
         conversations++;
         messages += result.messages;
@@ -66,6 +89,10 @@ class DeepSeekImporter {
       } catch (_) {
         // Повреждённый диалог пропускаем, остальные импортируем.
       }
+      done++;
+      onProgress?.call(done, total, 'Импортировано $done из $total');
+      // Даём интерфейсу перерисовать прогресс.
+      await Future<void>.delayed(Duration.zero);
     }
 
     return DeepSeekImportResult(

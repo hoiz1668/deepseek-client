@@ -234,6 +234,44 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     }
   }
 
+  Future<void> _importDeepSeekZip(File file) async {
+    final state = ValueNotifier<(double?, String)>((null, 'Читаю архив…'));
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _ImportProgressDialog(state: state),
+    );
+
+    try {
+      final result = await _services.deepSeekImporter.importZip(
+        file,
+        onProgress: (done, total, label) {
+          state.value = total <= 0 ? (null, label) : (done / total, label);
+        },
+      );
+      if (!mounted) return;
+      Navigator.of(context, rootNavigator: true).pop();
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      state.dispose();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Импортировано: ${result.conversations} чатов, '
+            '${result.messages} сообщений, ${result.images} фото',
+          ),
+        ),
+      );
+    } catch (error) {
+      if (mounted) {
+        Navigator.of(context, rootNavigator: true).pop();
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+      }
+      state.dispose();
+      rethrow;
+    }
+  }
+
   Future<void> _importChats() async {
     try {
       final files = await FilePicker.pickFiles(
@@ -268,16 +306,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
       final file = File(path);
       if (path.toLowerCase().endsWith('.zip')) {
-        final result = await _services.deepSeekImporter.importZip(file);
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Импортировано: ${result.conversations} чатов, '
-              '${result.messages} сообщений, ${result.images} фото',
-            ),
-          ),
-        );
+        await _importDeepSeekZip(file);
         return;
       }
 
@@ -665,6 +694,63 @@ class _Card extends StatelessWidget {
         border: Border.all(color: Theme.of(context).dividerColor),
       ),
       child: child,
+    );
+  }
+}
+
+class _ImportProgressDialog extends StatelessWidget {
+  const _ImportProgressDialog({required this.state});
+
+  final ValueNotifier<(double?, String)> state;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return AlertDialog(
+      title: const Text('Импорт чатов'),
+      content: ValueListenableBuilder<(double?, String)>(
+        valueListenable: state,
+        builder: (context, value, _) {
+          final (progress, label) = value;
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(6),
+                child: LinearProgressIndicator(
+                  value: progress,
+                  minHeight: 6,
+                ),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 220),
+                      child: Text(
+                        label,
+                        key: ValueKey(label),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ),
+                  ),
+                  if (progress != null)
+                    Text(
+                      '${(progress * 100).round()}%',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          );
+        },
+      ),
     );
   }
 }

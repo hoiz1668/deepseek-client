@@ -3,6 +3,8 @@ import 'package:flutter_math_fork/flutter_math.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:markdown/markdown.dart' as md;
 
+import 'code_block.dart';
+
 /// Рендерит markdown и превращает формулы LaTeX в настоящие формулы.
 /// Поддерживает `$$...$$`, `\[...\]`, `\(...\)` и `$...$`.
 class MarkdownWithMath extends StatelessWidget {
@@ -20,23 +22,25 @@ class MarkdownWithMath extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bundle = _MathBundle.extract(data);
-    if (bundle.segments.isEmpty) {
-      return MarkdownBody(
-        data: data,
-        selectable: selectable,
-        styleSheet: styleSheet,
-      );
-    }
 
     return MarkdownBody(
       data: bundle.markdown,
       selectable: selectable,
       styleSheet: styleSheet,
-      extensionSet: md.ExtensionSet(
-        md.ExtensionSet.gitHubFlavored.blockSyntaxes,
-        [...md.ExtensionSet.gitHubFlavored.inlineSyntaxes, _MathTokenSyntax()],
-      ),
-      builders: {'math': _MathBuilder(bundle.segments, styleSheet)},
+      extensionSet: bundle.segments.isEmpty
+          ? null
+          : md.ExtensionSet(
+              md.ExtensionSet.gitHubFlavored.blockSyntaxes,
+              [
+                ...md.ExtensionSet.gitHubFlavored.inlineSyntaxes,
+                _MathTokenSyntax(),
+              ],
+            ),
+      builders: {
+        'pre': CodeBlockBuilder(styleSheet),
+        if (bundle.segments.isNotEmpty)
+          'math': _MathBuilder(bundle.segments, styleSheet),
+      },
     );
   }
 }
