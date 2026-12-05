@@ -323,7 +323,10 @@ class DeepSeekApi {
   }) async {
     final client = _clientFactory();
     try {
-      final request = http.MultipartRequest('POST', Uri.parse('$baseUrl/files'));
+      final request = http.MultipartRequest(
+        'POST',
+        Uri.parse('$baseUrl/files'),
+      );
       request.headers['Authorization'] = 'Bearer $apiKey';
       // purpose должен идти до file — multipart-поля отправляются первыми.
       request.fields['purpose'] = _purposeFor(filename, isImage: isImage);
@@ -403,6 +406,6 @@ class DeepSeekApi {
         text.contains('Connection reset')) {
       return 'Соединение прервалось. Попробуйте ещё раз.';
     }
-    return 'Не удалось получить ответ: $error';
+    return 'Не удалось получить ответ. Попробуйте ещё раз.';
   }
 }

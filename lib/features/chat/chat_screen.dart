@@ -7,6 +7,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../app/app_services.dart';
 import '../../app/theme.dart';
+import '../../core/errors/friendly_error.dart';
 import '../../core/models/models.dart';
 import '../../core/tools/client_tools.dart';
 import '../chat/chat_controller.dart';
@@ -30,6 +31,7 @@ class ChatScreen extends StatefulWidget {
 class _ChatScreenState extends State<ChatScreen> {
   final _textController = TextEditingController();
   bool _listening = false;
+  bool _micRationaleShown = false;
   String _baseText = '';
 
   @override
@@ -44,6 +46,32 @@ class _ChatScreenState extends State<ChatScreen> {
       await widget.services.voice.stop();
       if (mounted) setState(() => _listening = false);
       return;
+    }
+
+    if (!_micRationaleShown) {
+      final proceed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Голосовой ввод'),
+          content: const Text(
+            'Для голосового ввода нужен доступ к микрофону. '
+            'Аудио обрабатывает системный сервис распознавания речи; '
+            'на некоторых устройствах он может работать через облако.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Отмена'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Продолжить'),
+            ),
+          ],
+        ),
+      );
+      if (proceed != true || !mounted) return;
+      _micRationaleShown = true;
     }
 
     final started = await widget.services.voice.listen(
@@ -151,8 +179,20 @@ class _ChatScreenState extends State<ChatScreen> {
             ListTile(
               leading: const Icon(Icons.attach_file),
               title: const Text('Файл или документ'),
-              subtitle: const Text('PDF, Word, таблицы, текст'),
+              subtitle: const Text(
+                'PDF, Word, PowerPoint, таблицы, текст, книги',
+              ),
               onTap: () => Navigator.pop(context, 'file'),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+              child: Text(
+                'Выбранный файл или фото будет загружен в DeepSeek для обработки.',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurface
+                      .withValues(alpha: 0.6),
+                ),
+              ),
             ),
           ],
         ),
@@ -170,7 +210,10 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
-  Future<void> _pickImage(BuildContext context, {required bool fromCamera}) async {
+  Future<void> _pickImage(
+    BuildContext context, {
+    required bool fromCamera,
+  }) async {
     try {
       final picker = ImagePicker();
       final file = await picker.pickImage(
@@ -188,7 +231,14 @@ class _ChatScreenState extends State<ChatScreen> {
     } catch (error) {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Не удалось выбрать фото: $error')),
+        SnackBar(
+          content: Text(
+            friendlyError(
+              error,
+              fallback: 'Не удалось выбрать фото. Попробуйте ещё раз.',
+            ),
+          ),
+        ),
       );
     }
   }
@@ -211,7 +261,14 @@ class _ChatScreenState extends State<ChatScreen> {
     } catch (error) {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Не удалось выбрать файл: $error')),
+        SnackBar(
+          content: Text(
+            friendlyError(
+              error,
+              fallback: 'Не удалось выбрать файл. Попробуйте ещё раз.',
+            ),
+          ),
+        ),
       );
     }
   }
@@ -270,17 +327,16 @@ class _ChatScreenState extends State<ChatScreen> {
                                 ? controller.branchIndex(current.id)
                                 : 0,
                             onSwitchVariant: variants > 1
-                                ? (delta) => controller.switchBranch(
-                                    current.id,
-                                    delta,
-                                  )
+                                ? (delta) =>
+                                      controller.switchBranch(current.id, delta)
                                 : null,
                             onResolveTool: (call, allow) =>
                                 _resolveTool(current, call, allow),
                             onShareText: (text) => SharePlus.instance.share(
                               ShareParams(text: text),
                             ),
-                            onRegenerate: isLast &&
+                            onRegenerate:
+                                isLast &&
                                     current.role == MessageRole.assistant &&
                                     !controller.streaming
                                 ? controller.regenerate
@@ -296,8 +352,7 @@ class _ChatScreenState extends State<ChatScreen> {
                             valueListenable: controller.liveDraft,
                             builder: (context, draft, _) {
                               final current =
-                                  draft != null &&
-                                      draft.messageId == message.id
+                                  draft != null && draft.messageId == message.id
                                   ? message.copyWith(
                                       content: draft.content,
                                       reasoning: draft.reasoning,
@@ -316,7 +371,23 @@ class _ChatScreenState extends State<ChatScreen> {
                     ),
             ),
             if (streamingIndex == -1 && controller.conversationError != null)
-              _ErrorBanner(message: controller.conversationError!),
+              _ErrorBanner(
+                message: controller.conversationError!,
+                onRetry: controller.messages.isEmpty
+                    ? null
+                    : () => controller.regenerate(),
+              ),
+            if (controller.conversation.webSearch && controller.settings.tools)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+                child: Text(
+                  'Веб-поиск включён: инструменты временно недоступны.',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurface
+                        .withValues(alpha: 0.6),
+                  ),
+                ),
+              ),
             Composer(
               thinking: controller.conversation.thinking,
               model: controller.conversation.model,
@@ -383,7 +454,11 @@ class _Welcome extends StatelessWidget {
                   end: Alignment.bottomRight,
                 ),
               ),
-              child: const Icon(Icons.auto_awesome, color: Colors.white, size: 28),
+              child: const Icon(
+                Icons.auto_awesome,
+                color: Colors.white,
+                size: 28,
+              ),
             ),
             const SizedBox(height: 18),
             Text(
@@ -435,7 +510,9 @@ class _Suggestion extends StatelessWidget {
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(14),
           border: Border.all(color: theme.dividerColor),
-          color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.35),
+          color: theme.colorScheme.surfaceContainerHighest.withValues(
+            alpha: 0.35,
+          ),
         ),
         child: Text(text, style: theme.textTheme.bodySmall),
       ),
@@ -444,9 +521,10 @@ class _Suggestion extends StatelessWidget {
 }
 
 class _ErrorBanner extends StatelessWidget {
-  const _ErrorBanner({required this.message});
+  const _ErrorBanner({required this.message, this.onRetry});
 
   final String message;
+  final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context) {
@@ -466,11 +544,21 @@ class _ErrorBanner extends StatelessWidget {
           Expanded(
             child: Text(
               message,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: const Color(0xFFFFC9C4),
-              ),
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: const Color(0xFFFFC9C4)),
             ),
           ),
+          if (onRetry != null)
+            TextButton(
+              onPressed: onRetry,
+              style: TextButton.styleFrom(
+                foregroundColor: const Color(0xFFFFC9C4),
+                minimumSize: const Size(0, 32),
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: const Text('Повторить'),
+            ),
         ],
       ),
     );

@@ -1,6 +1,8 @@
 # DeepChat — Android-клиент DeepSeek на своём API-ключе
 
-Архитектура и план реализации. Статус: черновик для согласования, кода ещё нет.
+> **Статус (2026-12-06): исторический design draft.** Приложение уже реализовано, и фактический стек отличается от описанного ниже. Актуальный стек: Flutter 3.50, Riverpod, `sqflite_sqlcipher`, `flutter_secure_storage`, `http`; локализация пока ru-only; `go_router`, drift, freezed, ARB, папки, balance, `safety_check` и `latest_reminder` не используются. Актуальные пользовательские тексты — в `README.md`, `PRIVACY.md` и `TERMS.md`. Ниже сохранён исходный план; читайте его как историю решений, а не как описание текущего кода.
+
+Архитектура и план реализации.
 
 - Цель: мобильное приложение, максимально похожее по функциям на официальное приложение DeepSeek Chat, но работающее напрямую с `api.deepseek.com` по ключу пользователя.
 - Платформа: только Android (minSdk 24). Код на Flutter, поэтому iOS останется возможным позже.
@@ -51,22 +53,24 @@
 
 ## 2. Стек
 
-| Слой | Выбор | Почему |
-|---|---|---|
-| UI | Flutter 3.50 / Dart 3.14, Material 3 | уже установлен, один код, нормальный стриминг |
-| Состояние | `flutter_riverpod` + `riverpod_annotation` | предсказуемо, тестируемо, без InheritedWidget-хаоса |
-| Навигация | `go_router` | диплинки, вложенные маршруты, восстановление стека |
-| HTTP/SSE | `dio` (`ResponseType.stream`) + свой SSE-парсер | нужен полный контроль над DeepSeek-расширениями, стандартные OpenAI-SDK их не типизируют |
-| БД | `drift` (SQLite) | типизированные запросы, миграции, FTS для поиска по чатам |
-| Ключ | `flutter_secure_storage` (Android Keystore) | ключ не попадает в обычные prefs/бэкап |
-| Настройки | таблица `settings` в drift | один источник правды, экспорт вместе с историей |
-| Markdown | `flutter_markdown_plus` + `flutter_highlight` | поддерживаемый форк, код-блоки с подсветкой |
-| Файлы | `file_picker`, `image_picker`, `path_provider` | документы и камера/галерея |
-| Голос | локально: `speech_to_text` + `flutter_tts`; опционально API `/asr`, `/tts` | локально бесплатно и без задержек |
-| Локализация | `flutter_localizations` + ARB (ru/en) | ru по умолчанию |
-| Прочее | `uuid`, `intl`, `freezed`, `json_serializable` | модели и утилиты |
+Фактический стек на 2026-12-06:
 
-Зависимости добавляются по мере фаз, не всё сразу.
+| Слой | Выбор | Примечание |
+|---|---|---|
+| UI | Flutter 3.50 / Dart 3.14, Material 3 | один код, Android-only |
+| Состояние | `flutter_riverpod` | без codegen |
+| Навигация | `Navigator` / `MaterialPageRoute` | `go_router` не используется |
+| HTTP/SSE | `http` + свой SSE-парсер | полный контроль над расширениями DeepSeek |
+| БД | `sqflite_sqlcipher` | SQLCipher, FTS5 с LIKE-fallback |
+| Ключ | `flutter_secure_storage` | значение зашифровано ключом из Android Keystore |
+| Настройки | `shared_preferences` | не секретные значения |
+| Markdown | `flutter_markdown_plus` + `flutter_math_fork` | код-блоки и LaTeX |
+| Файлы | `file_picker`, `image_picker`, `path_provider` | документы, камера, галерея |
+| Голос | `speech_to_text` + `flutter_tts` | системный сервис; on-device не гарантируется |
+| Локализация | пока нет | строки на русском, ARB не подключён |
+| Прочее | `uuid`, `intl`, `share_plus`, `open_filex` | без freezed/json_serializable |
+
+Исходный план ниже описывал drift, go_router и ARB ru/en; в текущей реализации они не используются.
 
 ---
 

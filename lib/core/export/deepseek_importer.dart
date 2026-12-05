@@ -20,11 +20,13 @@ class DeepSeekImportResult {
     required this.conversations,
     required this.messages,
     required this.images,
+    this.skipped = 0,
   });
 
   final int conversations;
   final int messages;
   final int images;
+  final int skipped;
 }
 
 /// Импорт официального экспорта DeepSeek (`deepseek_data-*.zip`,
@@ -78,11 +80,8 @@ class DeepSeekImporter {
       if (manifestPath == null) {
         throw const FormatException('В архиве нет manifest.json');
       }
-      final manifestJson = jsonDecode(
-        await File(manifestPath).readAsString(),
-      );
-      if (manifestJson is! Map ||
-          manifestJson['export_format_version'] != 3) {
+      final manifestJson = jsonDecode(await File(manifestPath).readAsString());
+      if (manifestJson is! Map || manifestJson['export_format_version'] != 3) {
         throw const FormatException('Неизвестная версия экспорта DeepSeek');
       }
 
@@ -90,6 +89,7 @@ class DeepSeekImporter {
       var conversations = 0;
       var messages = 0;
       var images = 0;
+      var skipped = 0;
 
       final sessionEntries = entries.entries
           .where(
@@ -104,9 +104,7 @@ class DeepSeekImporter {
 
       for (final entry in sessionEntries) {
         try {
-          final session = jsonDecode(
-            await File(entry.value).readAsString(),
-          );
+          final session = jsonDecode(await File(entry.value).readAsString());
           if (session is! Map<String, dynamic>) continue;
           final title = (session['title'] as String?)?.trim();
           onProgress?.call(
@@ -121,9 +119,12 @@ class DeepSeekImporter {
             conversations++;
             messages += result.messages;
             images += result.images;
+          } else {
+            skipped++;
           }
         } catch (_) {
           // Повреждённый диалог пропускаем, остальные импортируем.
+          skipped++;
         }
         done++;
         onProgress?.call(done, total, 'Импортировано $done из $total');
@@ -135,6 +136,7 @@ class DeepSeekImporter {
         conversations: conversations,
         messages: messages,
         images: images,
+        skipped: skipped,
       );
     } finally {
       try {
@@ -211,11 +213,7 @@ class DeepSeekImporter {
             if (files is! List) break;
             for (final item in files) {
               if (item is! Map<String, dynamic>) continue;
-              final attachment = await _attachment(
-                item,
-                entries,
-                sessionDir,
-              );
+              final attachment = await _attachment(item, entries, sessionDir);
               if (attachment == null) continue;
               if (attachment.isImage) images++;
               attachments.add(attachment);
@@ -235,7 +233,9 @@ class DeepSeekImporter {
         attachments: attachments,
         blocksJson: isUser ? null : _toolBlocks(fragments, '$rawId'),
         status: status,
-        error: status == MessageStatus.error ? 'Импортированный ответ: ${raw['status']}' : null,
+        error: status == MessageStatus.error
+            ? 'Импортированный ответ: ${raw['status']}'
+            : null,
         parentId: parentId == null ? null : 'imp_${sessionId}_$parentId',
         createdAt: _parseDate(raw['inserted_at']) ?? now,
       );
@@ -324,10 +324,7 @@ class DeepSeekImporter {
       fallback: 'img',
     );
     final path = p.normalize(
-      p.join(
-        sessionDir.path,
-        '${safeFileId}_${_shortHash(fileId)}_$safeName',
-      ),
+      p.join(sessionDir.path, '${safeFileId}_${_shortHash(fileId)}_$safeName'),
     );
     if (!p.isWithin(sessionDir.path, path)) return null;
 

@@ -97,9 +97,9 @@ class _ComposerState extends State<Composer> {
       context: context,
       position: RelativeRect.fromRect(rect, Offset.zero & overlay.size),
       items: const [
-        PopupMenuItem(value: 'low', child: Text('Быстро — low')),
-        PopupMenuItem(value: 'high', child: Text('Сбалансированно — high')),
-        PopupMenuItem(value: 'max', child: Text('Максимально — max')),
+        PopupMenuItem(value: 'low', child: Text('Низкая — быстрее')),
+        PopupMenuItem(value: 'high', child: Text('Высокая — баланс')),
+        PopupMenuItem(value: 'max', child: Text('Максимальная — глубже')),
       ],
     );
     if (selected != null) widget.onEffortChanged(selected);
@@ -147,6 +147,15 @@ class _ComposerState extends State<Composer> {
                 ],
               ),
             ),
+          if (widget.attachments.any((a) => a.isImage) &&
+              widget.model != 'deepseek-flash')
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
+              child: Text(
+                'Для изображений будет использован DeepSeek V4.1 Flash.',
+                style: theme.textTheme.bodySmall?.copyWith(color: muted),
+              ),
+            ),
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
             child: TextField(
@@ -174,7 +183,9 @@ class _ComposerState extends State<Composer> {
             child: Row(
               children: [
                 IconButton(
-                  tooltip: widget.listening ? 'Остановить запись' : 'Голосом',
+                  tooltip: widget.listening
+                      ? 'Остановить запись'
+                      : 'Голосовой ввод',
                   onPressed: widget.onMicTap,
                   icon: Icon(
                     widget.listening ? Icons.mic : Icons.mic_none_rounded,
@@ -206,12 +217,14 @@ class _ComposerState extends State<Composer> {
                             selected: widget.thinking,
                             onTap: () =>
                                 widget.onThinkingChanged(!widget.thinking),
-                            onLongPress: widget.thinking ? _showEffortMenu : null,
+                            onLongPress: widget.thinking
+                                ? _showEffortMenu
+                                : null,
                           ),
                           const SizedBox(width: 6),
                           _Pill(
                             icon: Icons.travel_explore,
-                            label: 'Search',
+                            label: 'Поиск',
                             selected: widget.webSearch,
                             onTap: () =>
                                 widget.onWebSearchChanged(!widget.webSearch),
@@ -232,7 +245,8 @@ class _ComposerState extends State<Composer> {
                   builder: (context, value, _) {
                     return _SendButton(
                       streaming: widget.streaming,
-                      enabled: !widget.uploading &&
+                      enabled:
+                          !widget.uploading &&
                           (value.text.trim().isNotEmpty ||
                               widget.attachments.isNotEmpty),
                       onSend: _send,
@@ -281,10 +295,8 @@ class _AttachmentChip extends StatelessWidget {
                     fit: BoxFit.cover,
                     cacheWidth: 124,
                     cacheHeight: 124,
-                    errorBuilder: (_, __, ___) => const Icon(
-                      Icons.broken_image_outlined,
-                      size: 18,
-                    ),
+                    errorBuilder: (_, __, ___) =>
+                        const Icon(Icons.broken_image_outlined, size: 18),
                   )
                 : Padding(
                     padding: const EdgeInsets.all(6),
@@ -298,7 +310,9 @@ class _AttachmentChip extends StatelessWidget {
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           textAlign: TextAlign.center,
-                          style: theme.textTheme.bodySmall?.copyWith(fontSize: 8.5),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            fontSize: 8.5,
+                          ),
                         ),
                       ],
                     ),
@@ -362,7 +376,9 @@ class _Pill extends StatelessWidget {
               : Colors.transparent,
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
-            color: selected ? accent.withValues(alpha: 0.5) : theme.dividerColor,
+            color: selected
+                ? accent.withValues(alpha: 0.5)
+                : theme.dividerColor,
           ),
         ),
         child: Row(
@@ -405,7 +421,10 @@ class _ModelPill extends StatelessWidget {
       color: theme.colorScheme.surfaceContainerHighest,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       itemBuilder: (context) => const [
-        PopupMenuItem(value: 'deepseek-flash', child: Text('DeepSeek V4.1 Flash')),
+        PopupMenuItem(
+          value: 'deepseek-flash',
+          child: Text('DeepSeek V4.1 Flash'),
+        ),
         PopupMenuItem(value: 'deepseek-v4-pro', child: Text('DeepSeek V4 Pro')),
       ],
       child: Container(
@@ -460,7 +479,11 @@ class _SendButton extends StatelessWidget {
           child: InkWell(
             customBorder: const CircleBorder(),
             onTap: onStop,
-            child: const Icon(Icons.stop_rounded, color: AppColors.accent, size: 22),
+            child: const Icon(
+              Icons.stop_rounded,
+              color: AppColors.accent,
+              size: 22,
+            ),
           ),
         ),
       );
@@ -471,7 +494,9 @@ class _SendButton extends StatelessWidget {
       width: 40,
       height: 40,
       child: Material(
-        color: active ? AppColors.accent : AppColors.accent.withValues(alpha: 0.18),
+        color: active
+            ? AppColors.accent
+            : AppColors.accent.withValues(alpha: 0.18),
         shape: const CircleBorder(),
         child: InkWell(
           customBorder: const CircleBorder(),

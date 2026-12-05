@@ -2,15 +2,12 @@ import 'package:flutter/material.dart';
 
 import '../../../app/theme.dart';
 import '../../../core/network/safe_link_launcher.dart';
+import '../../../core/text/plural.dart';
 
 /// Панель шагов веб-поиска и чтения ссылок.
 /// Показывает, что модель искала, какие страницы открыла и что нашла.
 class ToolCallsPanel extends StatefulWidget {
-  const ToolCallsPanel({
-    super.key,
-    required this.calls,
-    this.live = false,
-  });
+  const ToolCallsPanel({super.key, required this.calls, this.live = false});
 
   final List<Map<String, dynamic>> calls;
   final bool live;
@@ -22,7 +19,8 @@ class ToolCallsPanel extends StatefulWidget {
 class _ToolCallsPanelState extends State<ToolCallsPanel> {
   bool? _manualExpanded;
 
-  bool get _expanded => _manualExpanded ?? (widget.live || widget.calls.length == 1);
+  bool get _expanded =>
+      _manualExpanded ?? (widget.live || widget.calls.length == 1);
 
   @override
   void didUpdateWidget(covariant ToolCallsPanel oldWidget) {
@@ -46,18 +44,24 @@ class _ToolCallsPanelState extends State<ToolCallsPanel> {
         ? AppColors.darkMuted
         : AppColors.lightMuted;
 
-    final label = switch (_sourceCount) {
-      0 => 'Веб-поиск',
-      1 => 'Веб-поиск · 1 источник',
-      _ => 'Веб-поиск · $_sourceCount источников',
-    };
+    final sourcesWord = pluralRu(
+      _sourceCount,
+      'источник',
+      'источника',
+      'источников',
+    );
+    final label = _sourceCount == 0
+        ? 'Веб-поиск'
+        : 'Веб-поиск · $_sourceCount $sourcesWord';
 
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: theme.dividerColor),
-        color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.35),
+        color: theme.colorScheme.surfaceContainerHighest.withValues(
+          alpha: 0.35,
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -165,9 +169,7 @@ class _CallTileState extends State<_CallTile> {
     final sources = rawSources is List
         ? rawSources.whereType<Map<String, dynamic>>().toList()
         : const <Map<String, dynamic>>[];
-    final visibleSources = _showAll
-        ? sources
-        : sources.take(_collapsedSources);
+    final visibleSources = _showAll ? sources : sources.take(_collapsedSources);
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
@@ -205,7 +207,8 @@ class _CallTileState extends State<_CallTile> {
             _SourceRow(
               title: (source['title'] as String? ?? '').trim(),
               subtitle:
-                  (source['site_name'] as String?) ?? _host(source['url'] as String?),
+                  (source['site_name'] as String?) ??
+                  _host(source['url'] as String?),
               url: source['url'] as String?,
             ),
           if (sources.length > _collapsedSources)
@@ -220,9 +223,7 @@ class _CallTileState extends State<_CallTile> {
                   textStyle: const TextStyle(fontSize: 12),
                 ),
                 child: Text(
-                  _showAll
-                      ? 'Свернуть'
-                      : 'Показать все (${sources.length})',
+                  _showAll ? 'Свернуть' : 'Показать все (${sources.length})',
                 ),
               ),
             ),
@@ -288,7 +289,9 @@ class _SourceRow extends StatelessWidget {
                       subtitle!,
                       style: theme.textTheme.bodySmall?.copyWith(
                         fontSize: 11,
-                        color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
+                        color: theme.colorScheme.onSurface.withValues(
+                          alpha: 0.5,
+                        ),
                       ),
                     ),
                 ],

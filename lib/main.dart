@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -16,6 +17,11 @@ Future<void> main() async {
     );
   } catch (error) {
     // Ошибка Keystore/БД/миграции не должна оставлять пустой экран.
+    // Сырые детали пишем только в debug-лог: в интерфейсе они могут
+    // содержать пути, SQL и другую внутреннюю информацию.
+    if (kDebugMode) {
+      debugPrint('DeepChat startup failure: $error');
+    }
     runApp(
       MaterialApp(
         debugShowCheckedModeBanner: false,
@@ -34,10 +40,10 @@ Future<void> main() async {
                       textAlign: TextAlign.center,
                     ),
                     const SizedBox(height: 8),
-                    Text(
-                      '$error',
+                    const Text(
+                      'Код ошибки: DB-INIT',
                       textAlign: TextAlign.center,
-                      style: const TextStyle(fontSize: 12),
+                      style: TextStyle(fontSize: 12),
                     ),
                     const SizedBox(height: 16),
                     const Text(

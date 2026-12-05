@@ -3,6 +3,8 @@ import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:open_filex/open_filex.dart';
 
 import '../../app/theme.dart';
+import '../../core/errors/friendly_error.dart';
+import '../../core/network/safe_link_launcher.dart';
 import '../../core/update/apk_verifier.dart';
 import '../../core/update/update_service.dart';
 
@@ -19,11 +21,7 @@ Future<void> showUpdateDialog(
 }
 
 class UpdateDialog extends StatefulWidget {
-  const UpdateDialog({
-    super.key,
-    required this.update,
-    required this.service,
-  });
+  const UpdateDialog({super.key, required this.update, required this.service});
 
   final AppUpdate update;
   final UpdateService service;
@@ -64,7 +62,10 @@ class _UpdateDialogState extends State<UpdateDialog> {
         if (!mounted) return;
         setState(() {
           _downloading = false;
-          _error = 'Файл обновления не прошёл проверку: $error';
+          _error = friendlyError(
+            error,
+            fallback: 'Файл обновления не прошёл проверку. Скачайте его с GitHub Releases ещё раз.',
+          );
         });
         return;
       }
@@ -78,9 +79,9 @@ class _UpdateDialogState extends State<UpdateDialog> {
       if (result.type != ResultType.done) {
         setState(() {
           _downloading = false;
-          _error = result.message.isEmpty
-              ? 'Не удалось открыть установщик. Разрешите установку из этого приложения.'
-              : result.message;
+          _error =
+              'Не удалось открыть установщик. Разрешите установку из этого '
+              'приложения и повторите.';
         });
         return;
       }
@@ -89,7 +90,11 @@ class _UpdateDialogState extends State<UpdateDialog> {
       if (!mounted) return;
       setState(() {
         _downloading = false;
-        _error = 'Не удалось скачать обновление: $error';
+        _error = friendlyError(
+          error,
+          fallback:
+              'Не удалось скачать обновление. Проверьте интернет и повторите.',
+        );
       });
     }
   }
@@ -110,15 +115,24 @@ class _UpdateDialogState extends State<UpdateDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (update.notes.isNotEmpty)
+            if (update.notes.isNotEmpty) ...[
+              Text(
+                'Что нового',
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 6),
               ConstrainedBox(
                 constraints: const BoxConstraints(maxHeight: 220),
                 child: SingleChildScrollView(
                   child: MarkdownBody(
                     data: update.notes,
                     selectable: true,
-                    imageBuilder: (uri, title, alt) =>
-                        const SizedBox.shrink(),
+                    onTapLink: (text, href, title) {
+                      if (href != null) openSafeExternalLink(href);
+                    },
+                    imageBuilder: (uri, title, alt) => const SizedBox.shrink(),
                     styleSheet: MarkdownStyleSheet(
                       p: theme.textTheme.bodySmall?.copyWith(height: 1.45),
                       h1: theme.textTheme.titleSmall,
@@ -130,15 +144,15 @@ class _UpdateDialogState extends State<UpdateDialog> {
                         decoration: TextDecoration.none,
                       ),
                       codeblockDecoration: BoxDecoration(
-                        color:
-                            theme.colorScheme.surfaceContainerHighest
-                                .withValues(alpha: 0.4),
+                        color: theme.colorScheme.surfaceContainerHighest
+                            .withValues(alpha: 0.4),
                         borderRadius: BorderRadius.circular(8),
                       ),
                     ),
                   ),
                 ),
               ),
+            ],
             if (sizeMb != null) ...[
               const SizedBox(height: 12),
               Text(
@@ -190,9 +204,18 @@ Future<void> checkUpdatesAndPrompt(
   bool force = false,
   bool silent = true,
 }) async {
-  final update = await service.checkForUpdate(force: force);
+  final result = await service.checkForUpdate(force: force);
   if (!context.mounted) return;
 
+  if (result.failed) {
+    if (!silent) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(result.error!)));
+    }
+    return;
+  }
+
+  final update = result.update;
   if (update == null) {
     if (!silent) {
       ScaffoldMessenger.of(context).showSnackBar(

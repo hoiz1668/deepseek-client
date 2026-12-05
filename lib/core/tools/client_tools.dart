@@ -6,8 +6,7 @@ const List<Map<String, dynamic>> kClientTools = [
     'type': 'function',
     'function': {
       'name': 'get_current_time',
-      'description':
-          'Возвращает текущие дату и время устройства пользователя.',
+      'description': 'Возвращает текущие дату и время устройства пользователя.',
       'parameters': {
         'type': 'object',
         'properties': <String, dynamic>{},
@@ -57,7 +56,9 @@ const List<Map<String, dynamic>> kClientTools = [
     'function': {
       'name': 'save_file',
       'description':
-          'Сохраняет текст в файл в папке приложения и возвращает путь.',
+          'Сохраняет текст в файл в «Загрузки/DeepChat» на Android 10 и '
+          'новее или в папке приложения на Android 9 и ниже. '
+          'Возвращает путь.',
       'parameters': {
         'type': 'object',
         'properties': {
@@ -104,7 +105,13 @@ class ClientTools {
           final value = _ExpressionParser(expression).parse();
           return ToolExecution(true, '$expression = ${_trimNumber(value)}');
         } catch (error) {
-          return ToolExecution(false, 'Не удалось вычислить: $error');
+          if (error is FormatException) {
+            return const ToolExecution(
+              false,
+              'Не удалось вычислить выражение. Проверьте синтаксис.',
+            );
+          }
+          return const ToolExecution(false, 'Не удалось вычислить выражение.');
         }
 
       case 'read_local_file':
@@ -114,13 +121,12 @@ class ClientTools {
         final text = fileContent.length > maxFileChars
             ? fileContent.substring(0, maxFileChars)
             : fileContent;
-        return ToolExecution(
-          true,
-          'Файл ${fileName ?? ''}:\n$text',
-        );
+        return ToolExecution(true, 'Файл ${fileName ?? ''}:\n$text');
 
       case 'save_file':
-        final filename = _safeName(arguments['filename'] as String? ?? 'file.txt');
+        final filename = _safeName(
+          arguments['filename'] as String? ?? 'file.txt',
+        );
         final content = arguments['content'] as String? ?? '';
         if (content.isEmpty) {
           return const ToolExecution(false, 'Нечего сохранять: файл пустой');
@@ -134,8 +140,11 @@ class ClientTools {
             true,
             'Сохранено: $path (${content.length} символов)',
           );
-        } catch (error) {
-          return ToolExecution(false, 'Не удалось сохранить файл: $error');
+        } catch (_) {
+          return const ToolExecution(
+            false,
+            'Не удалось сохранить файл. Попробуйте другое имя.',
+          );
         }
 
       default:

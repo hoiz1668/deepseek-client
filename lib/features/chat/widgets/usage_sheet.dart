@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/billing/billing.dart';
+import '../../../core/models/model_names.dart';
 import '../../../core/models/models.dart';
 import '../../../core/storage/settings_controller.dart';
+import '../../../core/text/plural.dart';
 
 /// Нижняя панель с расходом токенов и стоимостью текущего чата.
 class UsageSheet extends StatelessWidget {
@@ -51,12 +53,28 @@ class UsageSheet extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 16),
-            _Row(label: 'Модель', value: conversation.model),
-            _Row(label: 'Вход', value: '${formatTokens(prompt)} ток'),
+            _Row(label: 'Модель', value: modelDisplayName(conversation.model)),
+            _Row(
+              label: 'Вход',
+              value:
+                  '${formatTokens(prompt)} ${pluralRu(prompt, 'токен', 'токена', 'токенов')}',
+            ),
             if (cacheHit > 0)
-              _Row(label: '  из кэша', value: '${formatTokens(cacheHit)} ток'),
-            _Row(label: 'Выход', value: '${formatTokens(completion)} ток'),
-            _Row(label: 'Всего', value: '${formatTokens(total)} ток'),
+              _Row(
+                label: 'из кэша',
+                value:
+                    '${formatTokens(cacheHit)} ${pluralRu(cacheHit, 'токен', 'токена', 'токенов')}',
+              ),
+            _Row(
+              label: 'Выход',
+              value:
+                  '${formatTokens(completion)} ${pluralRu(completion, 'токен', 'токена', 'токенов')}',
+            ),
+            _Row(
+              label: 'Всего',
+              value:
+                  '${formatTokens(total)} ${pluralRu(total, 'токен', 'токена', 'токенов')}',
+            ),
             const Divider(height: 24),
             _Row(
               label: 'Стоимость',
@@ -70,8 +88,9 @@ class UsageSheet extends StatelessWidget {
             const SizedBox(height: 12),
             Text(
               'Учтены все ответы диалога, включая перегенерированные. '
-              'Оценка по тарифам DeepSeek с учётом пиковых часов; '
-              'курс валют обновляется автоматически.',
+              'Оценка по тарифам DeepSeek от $kPricingVersion с учётом '
+              'пиковых часов; это не официальный счёт DeepSeek. '
+              'Курс валют обновляется автоматически.',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurface.withValues(alpha: 0.55),
                 height: 1.4,

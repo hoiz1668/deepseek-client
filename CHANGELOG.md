@@ -4,7 +4,40 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [2.0.0] - 2026-12-06
+## [2.0.1] — 2026-12-06
+
+### Fixed
+
+- Raw exceptions are no longer shown in the UI: onboarding, settings, import,
+  export, updates, chat, sharing and tools now use human-readable errors.
+- API errors include the next step; raw DeepSeek `error.message` is kept out
+  of the interface.
+- Update checks distinguish "no update" from "check failed" instead of showing
+  "latest version" on a network error.
+- File save location is described consistently: `Downloads/DeepChat` on
+  Android 10+, app folder on Android 9 and below.
+- ZIP import has a dedicated confirmation, reports skipped chats and explains
+  an empty result. Export warns that the JSON file contains the full history.
+- Attachments disclose that files and photos are uploaded to DeepSeek; voice
+  input explains microphone access before the system permission dialog.
+- Tools and web search no longer conflict silently: the UI explains that tools
+  are unavailable while search is on. Images explain the automatic switch to
+  Flash.
+- Russian plural forms are fixed: sources, chats, messages, tokens and symbols.
+- Effort levels, Search and other mixed-language labels are localized.
+- About now links privacy policy, terms, source code, issues, GPL-3.0, component
+  licenses, and includes AI and cost disclaimers.
+- Signing verification is documented in `docs/SIGNING.md`, including the
+  release certificate SHA-256 fingerprint.
+
+### Changed
+
+- GitHub Releases now use curated notes from `docs/release-notes/<version>.md`
+  or the matching CHANGELOG section instead of a bare compare link.
+- README, CHANGELOG and ARCHITECTURE were corrected to match actual behavior
+  and the real stack.
+
+## [2.0.0] — 2026-12-06
 
 ### Security
 
@@ -98,10 +131,13 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 ### Added
 
 - Files saved by the model go to the public `Downloads/DeepChat` folder through
-  MediaStore and are visible in any file manager.
+  MediaStore on Android 10+ and are visible in any file manager.
 - **Share** button in the tool card for a saved file.
-- Fixed model caption at the bottom of the chat that does not scroll.
 - Animated update check: rotating spinner and a live status line.
+
+### Fixed
+
+- Fixed model caption at the bottom of the chat that does not scroll.
 
 ## [1.2.1] — 2026-12-05
 
@@ -118,7 +154,7 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 - Client-side tools (function calling): current date and time, arithmetic
   calculator, reading a local text file, saving a file.
-- Every tool call asks for confirmation in a card with **Allow** / **Deny**;
+- Every tool call asks for confirmation in a card with **Разрешить** / **Отклонить**;
   the result is shown in the same card and sent back to the model.
 - Tools toggle in settings.
 

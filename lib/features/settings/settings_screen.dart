@@ -10,8 +10,12 @@ import '../../app/app_services.dart';
 import '../../app/theme.dart';
 import '../../core/api/api_exception.dart';
 import '../../core/billing/billing.dart';
+import '../../core/errors/friendly_error.dart';
+import '../../core/legal/legal_links.dart';
+import '../../core/network/safe_link_launcher.dart';
 import '../../core/storage/attachment_file_cleaner.dart';
 import '../../core/storage/settings_controller.dart';
+import '../../core/text/plural.dart';
 import '../update/update_dialog.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -99,7 +103,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       messenger.showSnackBar(
         SnackBar(
           content: Text(
-            error is ApiException ? error.message : 'Не удалось проверить ключ',
+            error is ApiException
+                ? error.message
+                : 'Не удалось проверить ключ. Проверьте интернет и повторите.',
           ),
         ),
       );
@@ -162,6 +168,27 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     }
   }
 
+  Future<void> _openLink(String url) async {
+    final opened = await openSafeExternalLink(url);
+    if (!mounted || opened) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('Не удалось открыть ссылку')));
+  }
+
+  void _showLicenses() {
+    final info = _packageInfo;
+    showLicensePage(
+      context: context,
+      applicationName: 'DeepChat',
+      applicationVersion: info == null
+          ? null
+          : '${info.version} (${info.buildNumber})',
+      applicationLegalese:
+          'GPL-3.0. Неофициальный клиент DeepSeek. Не связан с DeepSeek.',
+    );
+  }
+
   String _themeValue(SettingsController settings) {
     if (settings.oled) return 'oled';
     return switch (settings.themeMode) {
@@ -195,7 +222,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   String _rateLine(SettingsController settings) {
     if (settings.currency == 'USD') return 'Курсы валют';
     final rate = rateFor(settings.currency, settings.rates);
-    return '1 \$ = ${formatNumber(rate, 2)} ${symbolFor(settings.currency)}';
+    return '1 USD = ${formatNumber(rate, 2)} ${symbolFor(settings.currency)}';
   }
 
   String _ratesSubtitle(SettingsController settings) {
@@ -219,6 +246,29 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   Future<void> _exportAll() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Экспортировать все чаты?'),
+        content: const Text(
+          'В JSON-файле будет вся переписка и метаданные вложений. '
+          'Файл не шифруется приложением — храните его безопасно '
+          'и не публикуйте.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Отмена'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Экспортировать'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
     try {
       final file = await _services.exporter.exportAll();
       await SharePlus.instance.share(
@@ -230,7 +280,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Не удалось экспортировать: $error')),
+        SnackBar(
+          content: Text(
+            friendlyError(
+              error,
+              fallback: 'Не удалось экспортировать чаты. Попробуйте ещё раз.',
+            ),
+          ),
+        ),
       );
     }
   }
@@ -254,14 +311,22 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       Navigator.of(context, rootNavigator: true).pop();
       await Future<void>.delayed(const Duration(milliseconds: 250));
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Импортировано: ${result.conversations} чатов, '
-            '${result.messages} сообщений, ${result.images} фото',
-          ),
-        ),
+      final chats = pluralRu(result.conversations, 'чат', 'чата', 'чатов');
+      final messages = pluralRu(
+        result.messages,
+        'сообщение',
+        'сообщения',
+        'сообщений',
       );
+      final photos = pluralRu(result.images, 'фото', 'фото', 'фото');
+      final skippedText = result.skipped == 0
+          ? ''
+          : ' Пропущено: ${result.skipped}.';
+      final text = result.conversations == 0
+          ? 'Новых чатов нет: возможно, они уже импортированы.$skippedText'
+          : 'Импортировано: ${result.conversations} $chats, '
+                '${result.messages} $messages, ${result.images} $photos.$skippedText';
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
     } catch (error) {
       if (mounted) {
         Navigator.of(context, rootNavigator: true).pop();
@@ -284,14 +349,20 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       if (path == null) return;
       if (!mounted) return;
 
+      final isZip = path.toLowerCase().endsWith('.zip');
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: const Text('Импортировать чаты?'),
-          content: const Text(
-            'Чаты из файла добавятся к текущим. Если идентификатор уже '
-            'существует, такой диалог будет пропущен — существующая '
-            'история не перезаписывается.',
+          title: Text(
+            isZip ? 'Импортировать архив DeepSeek?' : 'Импортировать чаты?',
+          ),
+          content: Text(
+            isZip
+                ? 'Из архива добавятся чаты, ветки и фотографии. '
+                      'Текущие чаты не изменятся; совпадающие чаты будут '
+                      'пропущены. Импортируйте только свой архив.'
+                : 'Чаты из файла добавятся к текущим. Существующие чаты '
+                      'не перезаписываются; совпадающие будут пропущены.',
           ),
           actions: [
             TextButton(
@@ -308,7 +379,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       if (confirmed != true || !mounted) return;
 
       final file = File(path);
-      if (path.toLowerCase().endsWith('.zip')) {
+      if (isZip) {
         await _importDeepSeekZip(file);
         _services.historyRevision.value++;
         return;
@@ -317,13 +388,22 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       final count = await _services.exporter.importAll(file);
       _services.historyRevision.value++;
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Импортировано чатов: $count')),
-      );
+      final countText = count == 0
+          ? 'Новых чатов нет: возможно, они уже есть в истории.'
+          : 'Импортировано $count ${pluralRu(count, 'чат', 'чата', 'чатов')}.';
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(countText)));
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Не удалось импортировать: $error')),
+        SnackBar(
+          content: Text(
+            friendlyError(
+              error,
+              fallback: 'Не удалось импортировать. Проверьте, что это экспорт DeepChat или DeepSeek.',
+            ),
+          ),
+        ),
       );
     }
   }
@@ -334,8 +414,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       builder: (context) => AlertDialog(
         title: const Text('Удалить все чаты?'),
         content: const Text(
-          'Вся переписка будет удалена с устройства. Ключ и настройки '
-          'останутся.',
+          'Все чаты и вложения приложения будут удалены безвозвратно. '
+          'Ключ и настройки останутся. Файлы, сохранённые в '
+          '«Загрузки/DeepChat», нужно удалить отдельно.',
         ),
         actions: [
           TextButton(
@@ -379,16 +460,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     dense: true,
                     leading: const Icon(Icons.key_outlined),
                     title: Text(
-                      _loadingKey
-                          ? 'Загрузка…'
-                          : _maskedKey ?? 'Ключ не задан',
+                      _loadingKey ? 'Загрузка…' : _maskedKey ?? 'Ключ не задан',
                       style: const TextStyle(
                         fontFamily: 'monospace',
                         fontSize: 14,
                       ),
                     ),
                     subtitle: const Text(
-                      'Хранится только на устройстве, в Keystore',
+                      'Хранится на устройстве, передаётся только в DeepSeek',
                     ),
                   ),
                   Row(
@@ -410,7 +489,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ),
             ),
             const SizedBox(height: 20),
-            const _SectionTitle('Модель и размышления'),
+            const _SectionTitle('Модель, размышления и инструменты'),
             _Card(
               child: Column(
                 children: [
@@ -442,33 +521,46 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     onChanged: settings.setTools,
                     title: const Text('Инструменты'),
                     subtitle: const Text(
-                      'Время, калькулятор и файлы — каждый вызов с подтверждением',
+                      'Время, калькулятор и файлы. Каждый вызов требует '
+                      'подтверждения; при веб-поиске инструменты недоступны',
                     ),
                     contentPadding: const EdgeInsets.symmetric(horizontal: 8),
                   ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(8, 4, 8, 12),
-                    child: Row(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(
-                          child: Text(
-                            'Глубина размышлений',
-                            style: Theme.of(context).textTheme.bodyMedium,
-                          ),
+                        Text(
+                          'Глубина размышлений',
+                          style: Theme.of(context).textTheme.bodyMedium,
                         ),
-                        SegmentedButton<String>(
-                          showSelectedIcon: false,
-                          style: const ButtonStyle(
-                            visualDensity: VisualDensity.compact,
+                        const SizedBox(height: 8),
+                        SizedBox(
+                          width: double.infinity,
+                          child: SegmentedButton<String>(
+                            showSelectedIcon: false,
+                            style: const ButtonStyle(
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            segments: const [
+                              ButtonSegment(
+                                value: 'low',
+                                label: Text('Низкая'),
+                              ),
+                              ButtonSegment(
+                                value: 'high',
+                                label: Text('Высокая'),
+                              ),
+                              ButtonSegment(
+                                value: 'max',
+                                label: Text('Максимальная'),
+                              ),
+                            ],
+                            selected: {settings.effort},
+                            onSelectionChanged: (values) =>
+                                settings.setEffort(values.first),
                           ),
-                          segments: const [
-                            ButtonSegment(value: 'low', label: Text('low')),
-                            ButtonSegment(value: 'high', label: Text('high')),
-                            ButtonSegment(value: 'max', label: Text('max')),
-                          ],
-                          selected: {settings.effort},
-                          onSelectionChanged: (values) =>
-                              settings.setEffort(values.first),
                         ),
                       ],
                     ),
@@ -543,12 +635,74 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   ListTile(
                     dense: true,
                     leading: const Icon(Icons.info_outline),
-                    title: const Text('DeepChat'),
+                    title: const Text('DeepChat — неофициальный клиент'),
                     subtitle: Text(
                       _packageInfo == null
                           ? 'Загрузка версии…'
-                          : 'Версия ${_packageInfo!.version} (${_packageInfo!.buildNumber})',
+                          : 'Версия ${_packageInfo!.version} (${_packageInfo!.buildNumber})\n'
+                                'Не связан с DeepSeek и не поддерживается компанией DeepSeek.',
                     ),
+                    isThreeLine: true,
+                  ),
+                  const ListTile(
+                    dense: true,
+                    leading: Icon(Icons.auto_awesome_outlined),
+                    title: Text('Ответы генерирует ИИ'),
+                    subtitle: Text(
+                      'Они могут быть неточными. Проверяйте важную информацию.',
+                    ),
+                  ),
+                  ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.privacy_tip_outlined),
+                    title: const Text('Политика конфиденциальности'),
+                    subtitle: const Text(
+                      'Что хранится на устройстве и что передаётся в DeepSeek',
+                    ),
+                    trailing: const Icon(Icons.open_in_new, size: 16),
+                    onTap: () => _openLink(privacyPolicyUrl),
+                  ),
+                  ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.description_outlined),
+                    title: const Text('Условия использования'),
+                    subtitle: const Text(
+                      'Правила использования приложения и API DeepSeek',
+                    ),
+                    trailing: const Icon(Icons.open_in_new, size: 16),
+                    onTap: () => _openLink(termsUrl),
+                  ),
+                  ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.code),
+                    title: const Text('Исходный код'),
+                    subtitle: const Text('GitHub · GPL-3.0'),
+                    trailing: const Icon(Icons.open_in_new, size: 16),
+                    onTap: () => _openLink(repositoryUrl),
+                  ),
+                  ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.bug_report_outlined),
+                    title: const Text('Сообщить о проблеме'),
+                    subtitle: const Text('GitHub Issues'),
+                    trailing: const Icon(Icons.open_in_new, size: 16),
+                    onTap: () => _openLink(issuesUrl),
+                  ),
+                  ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.gavel),
+                    title: const Text('Лицензия GPL-3.0'),
+                    subtitle: const Text('Полный текст лицензии'),
+                    trailing: const Icon(Icons.open_in_new, size: 16),
+                    onTap: () => _openLink(licenseUrl),
+                  ),
+                  ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.inventory_2_outlined),
+                    title: const Text('Лицензии компонентов'),
+                    subtitle: const Text('Сторонние open-source библиотеки'),
+                    trailing: const Icon(Icons.chevron_right, size: 20),
+                    onTap: _showLicenses,
                   ),
                   ListTile(
                     dense: true,
@@ -556,8 +710,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     title: const Text('Проверить обновления'),
                     subtitle: Text(
                       _checkingUpdate
-                          ? 'Проверяю GitHub…'
-                          : 'Обновления приходят из GitHub Releases',
+                          ? 'Проверяю обновления…'
+                          : 'Обновления скачиваются с GitHub',
                     ),
                     trailing: AnimatedSwitcher(
                       duration: const Duration(milliseconds: 220),
@@ -609,7 +763,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   ListTile(
                     leading: const Icon(Icons.delete_sweep_outlined),
                     title: const Text('Удалить все чаты'),
-                    subtitle: const Text('Переписка хранится только на устройстве'),
+                    subtitle: const Text(
+                      'Переписка хранится только на устройстве',
+                    ),
                     trailing: const Icon(Icons.chevron_right, size: 20),
                     onTap: _deleteAllChats,
                   ),
@@ -619,13 +775,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             const SizedBox(height: 24),
             Center(
               child: Text(
-                'DeepChat · open source (GPL-3.0)\n'
-                'Запросы идут напрямую в api.deepseek.com',
+                'DeepChat · GPL-3.0 · открытый исходный код\n'
+                'Неофициальный клиент DeepSeek · запросы идут напрямую в api.deepseek.com',
                 textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: AppColors.darkMuted,
-                  height: 1.6,
-                ),
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: AppColors.darkMuted, height: 1.6),
               ),
             ),
           ],
@@ -695,9 +849,8 @@ class _Card extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(
-          alpha: 0.4,
-        ),
+        color: Theme.of(context).colorScheme.surfaceContainerHighest
+            .withValues(alpha: 0.4),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: Theme.of(context).dividerColor),
       ),
@@ -726,10 +879,7 @@ class _ImportProgressDialog extends StatelessWidget {
             children: [
               ClipRRect(
                 borderRadius: BorderRadius.circular(6),
-                child: LinearProgressIndicator(
-                  value: progress,
-                  minHeight: 6,
-                ),
+                child: LinearProgressIndicator(value: progress, minHeight: 6),
               ),
               const SizedBox(height: 14),
               Row(

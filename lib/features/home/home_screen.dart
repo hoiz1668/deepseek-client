@@ -6,6 +6,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../app/app_services.dart';
 import '../../core/billing/billing.dart';
+import '../../core/errors/friendly_error.dart';
 import '../../core/models/models.dart';
 import '../chat/chat_controller.dart';
 import '../chat/chat_screen.dart';
@@ -176,7 +177,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Не удалось поделиться чатом: $error')),
+        SnackBar(
+          content: Text(
+            friendlyError(
+              error,
+              fallback: 'Не удалось поделиться чатом. Попробуйте ещё раз.',
+            ),
+          ),
+        ),
       );
     }
   }
@@ -199,9 +207,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Future<void> _openSettings() async {
     FocusManager.instance.primaryFocus?.unfocus();
     _scaffoldKey.currentState?.closeDrawer();
-    await Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => const SettingsScreen()),
-    );
+    await Navigator.of(context)
+        .push(MaterialPageRoute(builder: (_) => const SettingsScreen()));
     // После настроек мог измениться список чатов (импорт, удаление).
     if (mounted) await _chats.load();
   }
@@ -240,9 +247,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 return TextButton(
                   onPressed: () => _showUsage(chat),
                   style: TextButton.styleFrom(
-                    foregroundColor: Theme.of(context)
-                        .colorScheme
-                        .onSurface
+                    foregroundColor: Theme.of(context).colorScheme.onSurface
                         .withValues(alpha: 0.62),
                     padding: const EdgeInsets.symmetric(horizontal: 8),
                     minimumSize: const Size(0, 36),
@@ -269,10 +274,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 if (value == 'share') _shareChat(chat);
               },
               itemBuilder: (context) => const [
-                PopupMenuItem(
-                  value: 'share',
-                  child: Text('Поделиться чатом'),
-                ),
+                PopupMenuItem(value: 'share', child: Text('Поделиться чатом')),
               ],
             ),
           IconButton(

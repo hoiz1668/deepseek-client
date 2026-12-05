@@ -25,6 +25,15 @@ class AppUpdate {
   final DateTime? publishedAt;
 }
 
+class UpdateCheckResult {
+  const UpdateCheckResult({this.update, this.error});
+
+  final AppUpdate? update;
+  final String? error;
+
+  bool get failed => error != null;
+}
+
 /// Обновления «по воздуху» через GitHub Releases.
 class UpdateService {
   UpdateService({http.Client Function()? clientFactory})
@@ -58,16 +67,19 @@ class UpdateService {
   final http.Client Function() _clientFactory;
   final FlutterSecureStorage _storage = const FlutterSecureStorage();
 
-  /// Возвращает обновление, если на GitHub есть релиз новее установленного.
-  Future<AppUpdate?> checkForUpdate({bool force = false}) async {
-    if (!force && !await _shouldCheck()) return null;
+  /// Возвращает обновление, если на GitHub есть релиз новее установленного,
+  /// либо ошибку, если проверка не удалась.
+  Future<UpdateCheckResult> checkForUpdate({bool force = false}) async {
+    if (!force && !await _shouldCheck()) return const UpdateCheckResult();
     await _markChecked();
 
     final client = _clientFactory();
     try {
       final response = await client
           .get(
-            Uri.parse('https://api.github.com/repos/$owner/$repo/releases/latest'),
+            Uri.parse(
+              'https://api.github.com/repos/$owner/$repo/releases/latest',
+            ),
             headers: {
               'Accept': 'application/vnd.github+json',
               'User-Agent': 'DeepChat-Android',
@@ -75,18 +87,32 @@ class UpdateService {
           )
           .timeout(const Duration(seconds: 20));
 
-      if (response.statusCode != 200) return null;
+      if (response.statusCode != 200) {
+        return const UpdateCheckResult(
+          error: 'Не удалось проверить обновления. GitHub вернул ошибку.',
+        );
+      }
 
       final json = jsonDecode(response.body);
-      if (json is! Map<String, dynamic>) return null;
-      if (json['draft'] == true) return null;
+      if (json is! Map<String, dynamic>) {
+        return const UpdateCheckResult(
+          error: 'GitHub вернул неожиданный ответ. Попробуйте позже.',
+        );
+      }
+      if (json['draft'] == true) return const UpdateCheckResult();
 
       final tag = (json['tag_name'] as String? ?? '').trim();
       final latest = _normalizeVersion(tag);
-      if (latest.isEmpty) return null;
+      if (latest.isEmpty) {
+        return const UpdateCheckResult(
+          error: 'Не удалось определить версию последнего релиза.',
+        );
+      }
 
       final info = await PackageInfo.fromPlatform();
-      if (_compareVersions(latest, info.version) <= 0) return null;
+      if (_compareVersions(latest, info.version) <= 0) {
+        return const UpdateCheckResult();
+      }
 
       final assets = json['assets'];
       String? apkUrl;
@@ -102,19 +128,32 @@ class UpdateService {
           }
         }
       }
-      if (apkUrl == null || !isTrustedApkUrl(apkUrl)) return null;
-      if (size > maxApkBytes) return null;
+      if (apkUrl == null || !isTrustedApkUrl(apkUrl)) {
+        return const UpdateCheckResult(
+          error: 'В последнем релизе нет подходящего APK. Проверьте GitHub Releases.',
+        );
+      }
+      if (size > maxApkBytes) {
+        return const UpdateCheckResult(
+          error:
+              'APK обновления слишком большой. Скачайте его с GitHub Releases.',
+        );
+      }
 
-      return AppUpdate(
-        version: latest,
-        tag: tag,
-        notes: (json['body'] as String? ?? '').trim(),
-        apkUrl: apkUrl,
-        sizeBytes: size,
-        publishedAt: DateTime.tryParse(json['published_at'] as String? ?? ''),
+      return UpdateCheckResult(
+        update: AppUpdate(
+          version: latest,
+          tag: tag,
+          notes: (json['body'] as String? ?? '').trim(),
+          apkUrl: apkUrl,
+          sizeBytes: size,
+          publishedAt: DateTime.tryParse(json['published_at'] as String? ?? ''),
+        ),
       );
     } catch (_) {
-      return null;
+      return const UpdateCheckResult(
+        error: 'Не удалось проверить обновления. Проверьте подключение и повторите.',
+      );
     } finally {
       client.close();
     }
@@ -226,7 +265,8 @@ class UpdateService {
     return _compareVersions(normalized, current) > 0;
   }
 
-  static String _normalizeVersion(String tag) {    var value = tag.trim();
+  static String _normalizeVersion(String tag) {
+    var value = tag.trim();
     if (value.startsWith('v') || value.startsWith('V')) {
       value = value.substring(1);
     }

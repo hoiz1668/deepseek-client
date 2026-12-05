@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/app_services.dart';
 import '../../app/theme.dart';
 import '../../core/api/api_exception.dart';
+import '../../core/legal/legal_links.dart';
+import '../../core/network/safe_link_launcher.dart';
 
 class OnboardingScreen extends ConsumerStatefulWidget {
   const OnboardingScreen({super.key});
@@ -43,13 +45,23 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     } catch (error) {
       if (!mounted) return;
       setState(() {
-        _error = error is ApiException ? error.message : 'Не удалось проверить ключ: $error';
+        _error = error is ApiException
+            ? error.message
+            : 'Не удалось проверить ключ. Проверьте интернет и повторите.';
         _busy = false;
       });
       return;
     }
     if (!mounted) return;
     setState(() => _busy = false);
+  }
+
+  Future<void> _openPrivacyPolicy() async {
+    final opened = await openSafeExternalLink(privacyPolicyUrl);
+    if (!mounted || opened) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('Не удалось открыть ссылку')));
   }
 
   @override
@@ -94,9 +106,17 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'Чат с DeepSeek на вашем API-ключе',
+                    'Неофициальный клиент DeepSeek на вашем API-ключе',
                     textAlign: TextAlign.center,
                     style: theme.textTheme.bodyMedium?.copyWith(
+                      color: AppColors.darkMuted,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Не связан с DeepSeek и не поддерживается компанией DeepSeek.',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodySmall?.copyWith(
                       color: AppColors.darkMuted,
                     ),
                   ),
@@ -153,9 +173,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                   ),
                   const SizedBox(height: 20),
                   Text(
-                    'Ключ хранится только на этом устройстве, в защищённом '
-                    'хранилище Android. Приложение отправляет запросы напрямую '
-                    'в DeepSeek и не имеет своего сервера.',
+                    'Ключ хранится на устройстве в защищённом хранилище Android '
+                    'и передаётся только в api.deepseek.com. Приложение '
+                    'отправляет запросы напрямую в DeepSeek и не имеет '
+                    'своего сервера.',
                     textAlign: TextAlign.center,
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: AppColors.darkMuted,
@@ -163,6 +184,17 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                     ),
                   ),
                   const SizedBox(height: 12),
+                  Text(
+                    'Запросы расходуют баланс вашего аккаунта DeepSeek по его '
+                    'тарифам. Ответы генерирует ИИ: они могут быть неточными, '
+                    'проверяйте важную информацию.',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: AppColors.darkMuted,
+                      height: 1.5,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
                   Center(
                     child: Text(
                       'Ключ можно создать на platform.deepseek.com',
@@ -170,6 +202,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                         color: AppColors.accent,
                       ),
                     ),
+                  ),
+                  TextButton(
+                    onPressed: _openPrivacyPolicy,
+                    child: const Text('Политика конфиденциальности'),
                   ),
                 ],
               ),

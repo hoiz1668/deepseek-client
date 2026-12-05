@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../../app/theme.dart';
 import '../../../core/models/models.dart';
+import '../../../core/text/plural.dart';
 
 /// Карточка запроса модели к клиентскому инструменту.
 /// Показывает, что именно произойдёт, и требует подтверждения.
@@ -134,7 +135,9 @@ class ToolRequestCard extends StatelessWidget {
                       _preview(result['content'] as String? ?? ''),
                       style: theme.textTheme.bodySmall?.copyWith(
                         fontSize: 12,
-                        color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
+                        color: theme.colorScheme.onSurface.withValues(
+                          alpha: 0.7,
+                        ),
                         height: 1.35,
                       ),
                     ),
@@ -183,8 +186,14 @@ class ToolRequestCard extends StatelessWidget {
         return 'Прочитать файл с устройства';
       case 'save_file':
         final content = (args['content'] as String? ?? '');
+        final suffix = pluralRu(
+          content.length,
+          'символ',
+          'символа',
+          'символов',
+        );
         return 'Сохранить файл ${args['filename'] ?? 'file.txt'} '
-            '(${content.length} символов)';
+            '(${content.length} $suffix)';
       default:
         return name.isEmpty ? 'Вызов инструмента' : name;
     }
@@ -204,7 +213,10 @@ class ToolRequestCard extends StatelessWidget {
       final preview = content.length > 240
           ? '${content.substring(0, 240)}…'
           : content;
-      return 'Будет записан файл в папку приложения.\n\n$preview';
+      final suffix = pluralRu(content.length, 'символ', 'символа', 'символов');
+      return 'Будет записан весь текст (${content.length} $suffix). '
+          'Файл сохранится в «Загрузки/DeepChat» на Android 10 и новее '
+          'или в папке приложения на Android 9 и ниже.\n\n$preview';
     }
     return null;
   }

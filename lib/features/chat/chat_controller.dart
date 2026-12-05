@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 import '../../core/api/deepseek_api.dart';
 import '../../core/billing/billing.dart';
 import '../../core/db/chat_repository.dart';
+import '../../core/errors/friendly_error.dart';
 import '../../core/models/models.dart';
 import '../../core/storage/key_store.dart';
 import '../../core/storage/local_file_policy.dart';
@@ -91,7 +92,10 @@ class ChatController extends ChangeNotifier {
       await _load();
     } catch (error) {
       loading = false;
-      conversationError = 'Не удалось загрузить чат: $error';
+      conversationError = friendlyError(
+        error,
+        fallback: 'Не удалось загрузить чат. Вернитесь к списку и откройте его снова.',
+      );
       _safeNotify();
     }
   }
@@ -261,7 +265,8 @@ class ChatController extends ChangeNotifier {
   }) async {
     final apiKey = await keyStore.read();
     if (apiKey == null) {
-      conversationError = 'API-ключ не задан. Откройте настройки и добавьте ключ.';
+      conversationError =
+          'API-ключ не задан. Откройте настройки и добавьте ключ.';
       _safeNotify();
       return;
     }
@@ -279,7 +284,10 @@ class ChatController extends ChangeNotifier {
       );
       pendingAttachments = [...pendingAttachments, attachment];
     } catch (error) {
-      conversationError = 'Не удалось загрузить файл: $error';
+      conversationError = friendlyError(
+        error,
+        fallback: 'Не удалось загрузить файл. Проверьте размер и подключение.',
+      );
     } finally {
       uploading = false;
       _safeNotify();
@@ -395,7 +403,8 @@ class ChatController extends ChangeNotifier {
 
     try {
       if (messages.any((m) => m.status == MessageStatus.awaitingTool)) {
-        conversationError = 'Сначала разрешите или отклоните запрос инструмента.';
+        conversationError =
+            'Сначала разрешите или отклоните запрос инструмента.';
         _safeNotify();
         return;
       }
@@ -403,7 +412,8 @@ class ChatController extends ChangeNotifier {
       final apiKey = await keyStore.read();
       if (_disposed) return;
       if (apiKey == null) {
-        conversationError = 'API-ключ не задан. Откройте настройки и добавьте ключ.';
+        conversationError =
+            'API-ключ не задан. Откройте настройки и добавьте ключ.';
         _safeNotify();
         return;
       }
@@ -506,7 +516,8 @@ class ChatController extends ChangeNotifier {
       final apiKey = await keyStore.read();
       if (_disposed) return;
       if (apiKey == null) {
-        conversationError = 'API-ключ не задан. Откройте настройки и добавьте ключ.';
+        conversationError =
+            'API-ключ не задан. Откройте настройки и добавьте ключ.';
         _safeNotify();
         return;
       }
@@ -727,7 +738,11 @@ class ChatController extends ChangeNotifier {
         _session = null;
         streaming = false;
         liveToolCalls = [];
-        conversationError = error.toString();
+        final text = friendlyError(
+          error,
+          fallback: 'Соединение прервалось. Попробуйте ещё раз.',
+        );
+        conversationError = text;
         await _flushDraft();
         if (generation != _streamGeneration) return;
         await _persistAssistant(
@@ -735,7 +750,7 @@ class ChatController extends ChangeNotifier {
           content: content.toString(),
           reasoning: reasoning.toString(),
           status: MessageStatus.error,
-          error: error.toString(),
+          error: text,
         );
         _clearLive();
         _safeNotify();
@@ -879,11 +894,7 @@ class ChatController extends ChangeNotifier {
 
       final results = [
         ...message.toolResults,
-        {
-          'id': callId,
-          'content': result.content,
-          'ok': result.ok,
-        },
+        {'id': callId, 'content': result.content, 'ok': result.ok},
       ];
       final pending = calls
           .where((c) => !results.any((r) => r['id'] == c['id']))

@@ -2,7 +2,7 @@
 
 **Unofficial Android client for the DeepSeek API — bring your own key.**
 
-A native Flutter client that talks to `api.deepseek.com` directly. No account, no backend, no telemetry: your API key stays in the Android Keystore and every request goes straight from your phone to DeepSeek.
+A Flutter client that talks to `api.deepseek.com` directly. No account with us, no backend, no telemetry: your API key is stored on your device and sent only to DeepSeek, and chat requests go straight from your phone to `api.deepseek.com`.
 
 [![CI](https://github.com/hoiz1668/deepseek-client/actions/workflows/ci.yml/badge.svg)](https://github.com/hoiz1668/deepseek-client/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/hoiz1668/deepseek-client?display_name=tag&sort=semver)](https://github.com/hoiz1668/deepseek-client/releases/latest)
@@ -28,26 +28,29 @@ A native Flutter client that talks to `api.deepseek.com` directly. No account, n
 - **Web search** with citations: server-side `deepseek_web_search` and `deepseek_read_url`, query cards, source list, inline citation links.
 - **Files and photos**: PDF, Word, PowerPoint via layout recognition; text, spreadsheets and ebooks as plain data; images through vision.
 - **Rich rendering**: markdown, tables, code blocks with a copy button, and native LaTeX formulas.
-- **Token usage and cost** for every reply, priced from the current DeepSeek tariffs with peak/off-peak hours, shown in RUB, USD, CNY or EUR.
-- **Voice input** with on-device speech recognition and **read aloud** via system TTS.
+- **Token usage and cost** for every reply, estimated from the DeepSeek tariff table of 2026-12-05 with peak/off-peak hours, shown in RUB, USD, CNY or EUR.
+- **Voice input** through the system speech recognition service (depending on the device, audio may be processed in the cloud by that service) and **read aloud** via system TTS.
 - **Local history** in SQLCipher-encrypted SQLite: search by text, rename, pin, delete, restore after restart.
 - **Message branches**: regenerate keeps previous answers, switch with ‹ 1/2 ›.
 - **Export / import**: a chat as Markdown, the whole history as JSON.
 - **DeepSeek export import**: `deepseek_data-*.zip` with the full message tree,
   branches and images.
 - **Tools (function calling)**: time, calculator, reading a text file and saving
-  a file to `Downloads/DeepChat` — every call requires explicit confirmation.
+  a file to `Downloads/DeepChat` on Android 10+, or to the app folder on Android 9
+  and below — every call requires explicit confirmation.
 - **Over-the-air updates** via GitHub Releases.
 
 ## Install
 
 1. Download the latest `deepchat-*.apk` from [Releases](https://github.com/hoiz1668/deepseek-client/releases/latest).
 2. Allow installing from unknown sources for your file manager.
-3. Open the app, paste your DeepSeek API key and tap **Check and start**.
+3. Open the app, paste your DeepSeek API key and tap **«Проверить и начать»** (the UI is currently in Russian).
 
-The key is validated with `GET /models` before it is stored, and it never leaves the device.
+The key is validated with `GET /models` before it is stored. It is stored on your device and sent only to `api.deepseek.com` in the `Authorization` header.
 
-Updates are delivered in-app: on launch the client checks the latest GitHub release and offers to install a newer APK.
+Updates are delivered in-app: at most once every 24 hours the client checks the latest GitHub release and offers to install a newer APK.
+
+DeepChat is distributed via GitHub Releases. If you plan to publish it on Google Play, review the self-update and `REQUEST_INSTALL_PACKAGES` policy plus the AI-content requirements; see [docs/STORE_LISTING.md](docs/STORE_LISTING.md).
 
 ## Build from source
 
@@ -74,7 +77,7 @@ Release builds are signed with `android/key.properties` + `android/app/release.j
 
 The release workflow derives `versionCode` as `1000 + github.run_number`, so every published APK has a monotonically increasing build number and can update the previous one.
 
-The CI workflow expects these repository secrets:
+The release workflow expects these repository secrets:
 
 | Secret | Purpose |
 |---|---|
@@ -82,6 +85,17 @@ The CI workflow expects these repository secrets:
 | `KEYSTORE_PASSWORD` | Keystore password |
 | `KEY_PASSWORD` | Key password |
 | `KEY_ALIAS` | Key alias (`deepchat`) |
+
+### Verifying a release APK
+
+Every release is built by GitHub Actions and signed with the same release certificate. The certificate SHA-256 fingerprint is `31e73eb58536b1440284e44121116647600812e6260525e916652af9c249042f`. See [docs/SIGNING.md](docs/SIGNING.md) for the full verification steps and safety rules.
+
+```bash
+apksigner verify --print-certs deepchat-v2.0.0.apk
+sha256sum deepchat-v2.0.0.apk
+```
+
+Download APKs only from [GitHub Releases](https://github.com/hoiz1668/deepseek-client/releases/latest). Do not install builds from mirrors or file-sharing sites.
 
 ## Project structure
 
@@ -116,14 +130,15 @@ Local environment setup: [`docs/SETUP.md`](docs/SETUP.md) (Russian).
 
 ## Privacy
 
-- The API key is stored in the Android Keystore through `flutter_secure_storage`.
+- The API key is stored on your device in encrypted storage backed by the Android Keystore through `flutter_secure_storage`. It is sent only to `api.deepseek.com` in the `Authorization` header.
 - Conversations and attachments metadata live in a local SQLCipher-encrypted SQLite database; the database key is stored separately in the Android Keystore.
-- The only network calls are to `api.deepseek.com` (your requests), `open.er-api.com` (daily FX rates) and `api.github.com` (update checks).
-- No analytics, no crash reporting, no third-party SDKs.
+- Network calls are made to `api.deepseek.com` (your requests), `open.er-api.com` (daily FX rates), and `api.github.com` plus GitHub download hosts such as `objects.githubusercontent.com` (update checks and APK download). Voice input uses the system speech recognition service, which may process audio in the cloud depending on the device. External links open in your browser, and sharing opens the app you choose.
+- No analytics, no crash reporting, no advertising SDKs. The app uses open-source Flutter libraries only.
+- Full policy: [PRIVACY.md](PRIVACY.md). It describes local storage, data sent to DeepSeek, retention, deletion and contacts.
 
 ## Disclaimer
 
-This is an independent, community-built client. It is **not affiliated with, endorsed by, or supported by DeepSeek**. DeepSeek and the DeepSeek logo are trademarks of their respective owners. You are responsible for your own API usage and for complying with the DeepSeek Open Platform Terms of Service.
+This is an independent, community-built client. It is **not affiliated with, endorsed by, or supported by DeepSeek**. DeepSeek and the DeepSeek logo are trademarks of their respective owners. You are responsible for your own API usage and for complying with the DeepSeek Open Platform Terms of Service. See [PRIVACY.md](PRIVACY.md) for how data is handled and [TERMS.md](TERMS.md) for the terms of use.
 
 ## License
 
@@ -133,4 +148,4 @@ This is an independent, community-built client. It is **not affiliated with, end
 
 ### Кратко по-русски
 
-Неофициальный Android-клиент DeepSeek, работающий напрямую с API на вашем ключе: стриминг, DeepThink, веб-поиск с цитатами, файлы и фото, формулы, стоимость запросов и обновления через GitHub Releases. Ключ хранится в Keystore, своего сервера нет. Лицензия GPL-3.0.
+Неофициальный Android-клиент DeepSeek, работающий напрямую с API на вашем ключе: стриминг, DeepThink, веб-поиск с цитатами, файлы и фото, формулы, стоимость запросов и обновления через GitHub Releases. Ключ хранится на устройстве и передаётся только в DeepSeek, своего сервера нет. Лицензия GPL-3.0. Политика конфиденциальности: [PRIVACY.md](PRIVACY.md). Условия использования: [TERMS.md](TERMS.md).

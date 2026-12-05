@@ -1,8 +1,11 @@
 import 'package:flutter/services.dart';
 
-/// Сохранение файлов в общую папку «Загрузки» через нативный слой.
+/// Сохранение файлов в «Загрузки/DeepChat» через нативный слой.
+/// На Android 9 и ниже используется папка приложения.
 class DownloadService {
-  static const MethodChannel _channel = MethodChannel('ai.deepchat.app/storage');
+  static const MethodChannel _channel = MethodChannel(
+    'ai.deepchat.app/storage',
+  );
 
   /// Возвращает человекочитаемый путь, например `Загрузки/DeepChat/file.txt`.
   static Future<String> saveText({

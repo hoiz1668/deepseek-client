@@ -10,6 +10,7 @@ import '../../../core/network/safe_link_launcher.dart';
 import '../../../core/storage/settings_controller.dart';
 import '../../../core/voice/tts_service.dart';
 import '../../../core/models/models.dart';
+import '../../../core/text/plural.dart';
 import 'math_markdown.dart';
 import 'thinking_panel.dart';
 import 'tool_calls_panel.dart';
@@ -97,47 +98,50 @@ class _UserBubble extends StatelessWidget {
           Align(
             alignment: Alignment.centerRight,
             child: Container(
-          constraints: BoxConstraints(
-            maxWidth: MediaQuery.sizeOf(context).width * 0.84,
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-          decoration: BoxDecoration(
-            color: theme.colorScheme.surfaceContainerHighest,
-            borderRadius: const BorderRadius.only(
-              topLeft: Radius.circular(18),
-              topRight: Radius.circular(18),
-              bottomLeft: Radius.circular(18),
-              bottomRight: Radius.circular(6),
+              constraints: BoxConstraints(
+                maxWidth: MediaQuery.sizeOf(context).width * 0.84,
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surfaceContainerHighest,
+                borderRadius: const BorderRadius.only(
+                  topLeft: Radius.circular(18),
+                  topRight: Radius.circular(18),
+                  bottomLeft: Radius.circular(18),
+                  bottomRight: Radius.circular(6),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (images.isNotEmpty)
+                    Padding(
+                      padding: EdgeInsets.only(
+                        bottom: hasText || files.isNotEmpty ? 8 : 0,
+                      ),
+                      child: Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          for (final image in images.take(4))
+                            _ImageThumb(image: image),
+                        ],
+                      ),
+                    ),
+                  for (final file in files)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: _FileChip(attachment: file),
+                    ),
+                  if (hasText)
+                    SelectableText(
+                      message.content,
+                      style: theme.textTheme.bodyMedium?.copyWith(fontSize: 15),
+                    ),
+                ],
+              ),
             ),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (images.isNotEmpty)
-                Padding(
-                  padding: EdgeInsets.only(bottom: hasText || files.isNotEmpty ? 8 : 0),
-                  child: Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      for (final image in images.take(4)) _ImageThumb(image: image),
-                    ],
-                  ),
-                ),
-              for (final file in files)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
-                  child: _FileChip(attachment: file),
-                ),
-              if (hasText)
-                SelectableText(
-                  message.content,
-                  style: theme.textTheme.bodyMedium?.copyWith(fontSize: 15),
-                ),
-            ],
-          ),
-          ),
           ),
           if (variantCount > 1)
             _VariantSwitcher(
@@ -253,7 +257,8 @@ class _AssistantMessage extends StatelessWidget {
         : AppColors.lightMuted;
 
     final hasContent = message.content.trim().isNotEmpty;
-    final isStreamingThis = streaming && message.status == MessageStatus.streaming;
+    final isStreamingThis =
+        streaming && message.status == MessageStatus.streaming;
 
     final storedCalls = message.toolCalls;
     final calls = isStreamingThis && liveToolCalls.isNotEmpty
@@ -271,8 +276,7 @@ class _AssistantMessage extends StatelessWidget {
               text: message.reasoning,
               streaming: isStreamingThis && !hasContent,
             ),
-          if (calls.isNotEmpty)
-            ToolCallsPanel(calls: calls, live: showLive),
+          if (calls.isNotEmpty) ToolCallsPanel(calls: calls, live: showLive),
           if (message.functionCalls.isNotEmpty && onResolveTool != null)
             ToolRequestCard(
               message: message,
@@ -307,7 +311,8 @@ class _AssistantMessage extends StatelessWidget {
               'Генерация остановлена',
               style: theme.textTheme.bodySmall?.copyWith(color: muted),
             ),
-          if (message.citations.isNotEmpty) _Sources(citations: message.citations),
+          if (message.citations.isNotEmpty)
+            _Sources(citations: message.citations),
           if (variantCount > 1 && !isStreamingThis)
             _VariantSwitcher(
               index: variantIndex,
@@ -359,10 +364,8 @@ class _VariantSwitcher extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 2),
             child: Text(
               '${index + 1}/$count',
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: color,
-                fontSize: 11.5,
-              ),
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: color, fontSize: 11.5),
             ),
           ),
           _ArrowButton(
@@ -497,7 +500,10 @@ class _Markdown extends StatelessWidget {
       blockquote: theme.textTheme.bodyMedium?.copyWith(color: muted),
       blockquoteDecoration: BoxDecoration(
         border: Border(
-          left: BorderSide(color: AppColors.accent.withValues(alpha: 0.6), width: 3),
+          left: BorderSide(
+            color: AppColors.accent.withValues(alpha: 0.6),
+            width: 3,
+          ),
         ),
       ),
       blockquotePadding: const EdgeInsets.only(left: 12, top: 2, bottom: 2),
@@ -671,9 +677,8 @@ class _Actions extends StatelessWidget {
               onTap: () async {
                 await Clipboard.setData(ClipboardData(text: content));
                 if (!context.mounted) return;
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Скопировано')),
-                );
+                ScaffoldMessenger.of(context)
+                    .showSnackBar(const SnackBar(content: Text('Скопировано')));
               },
             ),
           if (content.trim().isNotEmpty)
@@ -697,7 +702,8 @@ class _Actions extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(right: 4),
               child: Text(
-                '${formatTokens(usage!.totalTokens)} ток · '
+                '${formatTokens(usage!.totalTokens)} '
+                '${pluralRu(usage!.totalTokens, 'токен', 'токена', 'токенов')} · '
                 '${formatCost(usd: usage!.costUsd, code: settings.currency, rates: settings.rates)}',
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
                   fontSize: 11,
