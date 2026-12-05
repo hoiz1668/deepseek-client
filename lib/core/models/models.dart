@@ -1,0 +1,396 @@
+import 'dart:convert';
+
+enum MessageRole { user, assistant, system }
+
+MessageRole roleFromDb(String value) => switch (value) {
+  'user' => MessageRole.user,
+  'assistant' => MessageRole.assistant,
+  _ => MessageRole.system,
+};
+
+enum MessageStatus { done, streaming, error, cancelled }
+
+MessageStatus statusFromDb(String value) => switch (value) {
+  'streaming' => MessageStatus.streaming,
+  'error' => MessageStatus.error,
+  'cancelled' => MessageStatus.cancelled,
+  _ => MessageStatus.done,
+};
+
+/// Сколько токенов ушло на ответ и сколько это стоило (в долларах).
+class TokenUsage {
+  const TokenUsage({
+    this.promptTokens = 0,
+    this.completionTokens = 0,
+    this.totalTokens = 0,
+    this.cacheHitTokens = 0,
+    this.cacheMissTokens = 0,
+    this.costUsd = 0,
+    this.model = '',
+  });
+
+  final int promptTokens;
+  final int completionTokens;
+  final int totalTokens;
+  final int cacheHitTokens;
+  final int cacheMissTokens;
+  final double costUsd;
+  final String model;
+
+  bool get isEmpty => promptTokens == 0 && completionTokens == 0;
+
+  Map<String, dynamic> toJson() => {
+    'prompt_tokens': promptTokens,
+    'completion_tokens': completionTokens,
+    'total_tokens': totalTokens,
+    'cache_hit_tokens': cacheHitTokens,
+    'cache_miss_tokens': cacheMissTokens,
+    'cost_usd': costUsd,
+    'model': model,
+  };
+
+  static TokenUsage? tryParse(Object? raw) {
+    if (raw is! Map) return null;
+    final json = raw.cast<String, dynamic>();
+    return TokenUsage(
+      promptTokens: json['prompt_tokens'] as int? ?? 0,
+      completionTokens: json['completion_tokens'] as int? ?? 0,
+      totalTokens: json['total_tokens'] as int? ?? 0,
+      cacheHitTokens: json['cache_hit_tokens'] as int? ?? 0,
+      cacheMissTokens: json['cache_miss_tokens'] as int? ?? 0,
+      costUsd: (json['cost_usd'] as num?)?.toDouble() ?? 0,
+      model: json['model'] as String? ?? '',
+    );
+  }
+
+  TokenUsage withCost({required double costUsd, required String model}) {
+    return TokenUsage(
+      promptTokens: promptTokens,
+      completionTokens: completionTokens,
+      totalTokens: totalTokens,
+      cacheHitTokens: cacheHitTokens,
+      cacheMissTokens: cacheMissTokens,
+      costUsd: costUsd,
+      model: model,
+    );
+  }
+}
+
+/// Файл, загруженный в Files API и прикреплённый к сообщению.
+class Attachment {
+  const Attachment({
+    required this.fileId,
+    required this.filename,
+    this.mime,
+    this.bytes = 0,
+    this.isImage = false,
+    this.localPath,
+  });
+
+  final String fileId;
+  final String filename;
+  final String? mime;
+  final int bytes;
+  final bool isImage;
+
+  /// Локальная копия для превью. Может отсутствовать.
+  final String? localPath;
+
+  Map<String, dynamic> toJson() => {
+    'file_id': fileId,
+    'filename': filename,
+    if (mime != null) 'mime': mime,
+    'bytes': bytes,
+    'is_image': isImage,
+    if (localPath != null) 'local_path': localPath,
+  };
+
+  static Attachment fromJson(Map<String, dynamic> json) => Attachment(
+    fileId: json['file_id'] as String? ?? '',
+    filename: json['filename'] as String? ?? 'file',
+    mime: json['mime'] as String?,
+    bytes: json['bytes'] as int? ?? 0,
+    isImage: json['is_image'] as bool? ?? false,
+    localPath: json['local_path'] as String?,
+  );
+}
+
+/// Ссылка-источник, на которую ссылается ответ.
+class Citation {
+  const Citation({
+    required this.url,
+    required this.title,
+    required this.startIndex,
+    required this.endIndex,
+  });
+
+  final String url;
+  final String title;
+  final int startIndex;
+  final int endIndex;
+
+  static Citation? tryParse(Map<String, dynamic> json) {
+    final citation = json['url_citation'];
+    if (citation is! Map) return null;
+    final url = citation['url'] as String?;
+    if (url == null || url.isEmpty) return null;
+    return Citation(
+      url: url,
+      title: (citation['title'] as String?) ?? url,
+      startIndex: citation['start_index'] as int? ?? 0,
+      endIndex: citation['end_index'] as int? ?? 0,
+    );
+  }
+}
+
+class Conversation {
+  const Conversation({
+    required this.id,
+    required this.title,
+    required this.titleAuto,
+    required this.model,
+    required this.thinking,
+    required this.effort,
+    required this.createdAt,
+    required this.updatedAt,
+    this.webSearch = false,
+    this.pinned = false,
+    this.preview = '',
+  });
+
+  final String id;
+  final String title;
+  final bool titleAuto;
+  final String model;
+  final bool thinking;
+  final String effort;
+  final bool webSearch;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+  final bool pinned;
+  final String preview;
+
+  Conversation copyWith({
+    String? title,
+    bool? titleAuto,
+    String? model,
+    bool? thinking,
+    String? effort,
+    bool? webSearch,
+    DateTime? updatedAt,
+    bool? pinned,
+    String? preview,
+  }) {
+    return Conversation(
+      id: id,
+      title: title ?? this.title,
+      titleAuto: titleAuto ?? this.titleAuto,
+      model: model ?? this.model,
+      thinking: thinking ?? this.thinking,
+      effort: effort ?? this.effort,
+      webSearch: webSearch ?? this.webSearch,
+      createdAt: createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      pinned: pinned ?? this.pinned,
+      preview: preview ?? this.preview,
+    );
+  }
+
+  Map<String, Object?> toDb() => {
+    'id': id,
+    'title': title,
+    'title_auto': titleAuto ? 1 : 0,
+    'model': model,
+    'thinking': thinking ? 1 : 0,
+    'effort': effort,
+    'web_search': webSearch ? 1 : 0,
+    'pinned': pinned ? 1 : 0,
+    'preview': preview,
+    'created_at': createdAt.millisecondsSinceEpoch,
+    'updated_at': updatedAt.millisecondsSinceEpoch,
+  };
+
+  static Conversation fromDb(Map<String, Object?> row) => Conversation(
+    id: row['id'] as String,
+    title: row['title'] as String? ?? '',
+    titleAuto: (row['title_auto'] as int? ?? 1) == 1,
+    model: row['model'] as String? ?? 'deepseek-flash',
+    thinking: (row['thinking'] as int? ?? 1) == 1,
+    effort: row['effort'] as String? ?? 'high',
+    webSearch: (row['web_search'] as int? ?? 0) == 1,
+    pinned: (row['pinned'] as int? ?? 0) == 1,
+    preview: row['preview'] as String? ?? '',
+    createdAt: DateTime.fromMillisecondsSinceEpoch(row['created_at'] as int? ?? 0),
+    updatedAt: DateTime.fromMillisecondsSinceEpoch(row['updated_at'] as int? ?? 0),
+  );
+}
+
+class ChatMessage {
+  const ChatMessage({
+    required this.id,
+    required this.conversationId,
+    required this.seq,
+    required this.role,
+    required this.createdAt,
+    this.content = '',
+    this.reasoning = '',
+    this.status = MessageStatus.done,
+    this.error,
+    this.attachments = const [],
+    this.blocksJson,
+    this.citationsJson,
+    this.usage,
+  });
+
+  final String id;
+  final String conversationId;
+  final int seq;
+  final MessageRole role;
+  final DateTime createdAt;
+  final String content;
+  final String reasoning;
+  final MessageStatus status;
+  final String? error;
+
+  /// Вложения, отправленные вместе с этим сообщением.
+  final List<Attachment> attachments;
+
+  /// Сырой JSON `server_tool_calls` — его нужно возвращать в API дословно.
+  final String? blocksJson;
+
+  /// Сырой JSON `annotations` с цитатами.
+  final String? citationsJson;
+
+  /// Токены и стоимость этого ответа.
+  final TokenUsage? usage;
+
+  bool get hasReasoning => reasoning.trim().isNotEmpty;
+  bool get isAssistant => role == MessageRole.assistant;
+
+  List<Citation> get citations {
+    final raw = citationsJson;
+    if (raw == null || raw.isEmpty) return const [];
+    try {
+      final list = jsonDecode(raw);
+      if (list is! List) return const [];
+      return list
+          .whereType<Map<String, dynamic>>()
+          .map(Citation.tryParse)
+          .whereType<Citation>()
+          .toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Шаги веб-поиска/чтения ссылок, отрисованные из сырого ответа.
+  List<Map<String, dynamic>> get toolCalls {
+    final raw = blocksJson;
+    if (raw == null || raw.isEmpty) return const [];
+    try {
+      final steps = jsonDecode(raw);
+      if (steps is! List) return const [];
+      final calls = <Map<String, dynamic>>[];
+      for (final step in steps) {
+        if (step is! Map) continue;
+        final stepCalls = step['calls'];
+        if (stepCalls is! List) continue;
+        for (final call in stepCalls) {
+          if (call is Map<String, dynamic>) calls.add(call);
+        }
+      }
+      return calls;
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  ChatMessage copyWith({
+    String? content,
+    String? reasoning,
+    MessageStatus? status,
+    String? error,
+    bool clearError = false,
+    List<Attachment>? attachments,
+    String? blocksJson,
+    String? citationsJson,
+    TokenUsage? usage,
+  }) {
+    return ChatMessage(
+      id: id,
+      conversationId: conversationId,
+      seq: seq,
+      role: role,
+      createdAt: createdAt,
+      content: content ?? this.content,
+      reasoning: reasoning ?? this.reasoning,
+      status: status ?? this.status,
+      error: clearError ? null : (error ?? this.error),
+      attachments: attachments ?? this.attachments,
+      blocksJson: blocksJson ?? this.blocksJson,
+      citationsJson: citationsJson ?? this.citationsJson,
+      usage: usage ?? this.usage,
+    );
+  }
+
+  Map<String, Object?> toDb() => {
+    'id': id,
+    'conversation_id': conversationId,
+    'seq': seq,
+    'role': role.name,
+    'content': content,
+    'reasoning': reasoning,
+    'status': status.name,
+    'error': error,
+    'attachments_json': attachments.isEmpty
+        ? null
+        : jsonEncode(attachments.map((a) => a.toJson()).toList()),
+    'blocks_json': blocksJson,
+    'citations_json': citationsJson,
+    'usage_json': usage == null ? null : jsonEncode(usage!.toJson()),
+    'created_at': createdAt.millisecondsSinceEpoch,
+  };
+
+  static ChatMessage fromDb(Map<String, Object?> row) {
+    var attachments = <Attachment>[];
+    final rawAttachments = row['attachments_json'] as String?;
+    if (rawAttachments != null && rawAttachments.isNotEmpty) {
+      try {
+        final list = jsonDecode(rawAttachments);
+        if (list is List) {
+          attachments = list
+              .whereType<Map<String, dynamic>>()
+              .map(Attachment.fromJson)
+              .toList();
+        }
+      } catch (_) {
+        attachments = [];
+      }
+    }
+
+    return ChatMessage(
+      id: row['id'] as String,
+      conversationId: row['conversation_id'] as String,
+      seq: row['seq'] as int? ?? 0,
+      role: roleFromDb(row['role'] as String? ?? 'user'),
+      content: row['content'] as String? ?? '',
+      reasoning: row['reasoning'] as String? ?? '',
+      status: statusFromDb(row['status'] as String? ?? 'done'),
+      error: row['error'] as String?,
+      attachments: attachments,
+      blocksJson: row['blocks_json'] as String?,
+      citationsJson: row['citations_json'] as String?,
+      usage: _parseUsage(row['usage_json'] as String?),
+      createdAt: DateTime.fromMillisecondsSinceEpoch(row['created_at'] as int? ?? 0),
+    );
+  }
+
+  static TokenUsage? _parseUsage(String? raw) {
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      return TokenUsage.tryParse(jsonDecode(raw));
+    } catch (_) {
+      return null;
+    }
+  }
+}

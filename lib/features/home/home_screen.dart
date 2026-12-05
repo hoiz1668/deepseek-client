@@ -1,0 +1,234 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../app/app_services.dart';
+import '../../core/billing/billing.dart';
+import '../../core/models/models.dart';
+import '../chat/chat_controller.dart';
+import '../chat/chat_screen.dart';
+import '../chat/widgets/usage_sheet.dart';
+import '../update/update_dialog.dart';
+import '../chats/chats_controller.dart';
+import '../chats/chats_drawer.dart';
+import '../settings/settings_screen.dart';
+
+class HomeScreen extends ConsumerStatefulWidget {
+  const HomeScreen({super.key});
+
+  @override
+  ConsumerState<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends ConsumerState<HomeScreen> {
+  final _scaffoldKey = GlobalKey<ScaffoldState>();
+
+  late final AppServices _services;
+  late final ChatsController _chats;
+
+  ChatController? _chat;
+  String? _currentId;
+  bool _ready = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _services = ref.read(appServicesProvider);
+    _chats = ChatsController(
+      repository: _services.repository,
+      settings: _services.settings,
+    );
+    _bootstrap();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) checkUpdatesAndPrompt(context, _services.updates);
+    });
+  }
+
+  @override
+  void dispose() {
+    _chat?.dispose();
+    _chats.dispose();
+    super.dispose();
+  }
+
+  Future<void> _bootstrap() async {
+    await _chats.load();
+    if (!mounted) return;
+    if (_chats.conversations.isNotEmpty) {
+      await _open(_chats.conversations.first.id);
+    } else {
+      await _newChat();
+    }
+    if (mounted) setState(() => _ready = true);
+  }
+
+  Future<void> _closeEmptyDraft() async {
+    final chat = _chat;
+    if (chat == null) return;
+    // Пустой черновик не оставляем в истории.
+    if (chat.messages.isEmpty && chat.conversation.titleAuto) {
+      await _chats.delete(chat.conversation.id);
+    }
+    chat.dispose();
+    _chat = null;
+  }
+
+  Future<void> _open(String id) async {
+    if (_currentId == id) return;
+    await _closeEmptyDraft();
+
+    final conversation =
+        _chats.byId(id) ?? await _services.repository.conversation(id);
+    if (conversation == null || !mounted) return;
+
+    final controller = ChatController(
+      repository: _services.repository,
+      api: _services.api,
+      keyStore: _services.keyStore,
+      settings: _services.settings,
+      conversation: conversation,
+      onConversationChanged: (updated) {
+        _chats.upsertLocal(updated);
+        if (mounted) setState(() {});
+      },
+    );
+
+    setState(() {
+      _chat = controller;
+      _currentId = id;
+    });
+    await controller.load();
+  }
+
+  Future<void> _newChat() async {
+    await _closeEmptyDraft();
+    final conversation = await _chats.create();
+    if (!mounted) return;
+    await _open(conversation.id);
+    _scaffoldKey.currentState?.closeDrawer();
+  }
+
+  Future<void> _rename(Conversation conversation, String title) async {
+    await _chats.rename(conversation.id, title);
+    final chat = _chat;
+    if (chat != null && chat.conversation.id == conversation.id) {
+      chat.applyLocalTitle(title.trim());
+    }
+  }
+
+  Future<void> _delete(Conversation conversation) async {
+    await _chats.delete(conversation.id);
+    if (_currentId != conversation.id) return;
+    _chat?.dispose();
+    _chat = null;
+    _currentId = null;
+    if (!mounted) return;
+    if (_chats.conversations.isNotEmpty) {
+      await _open(_chats.conversations.first.id);
+    } else {
+      await _newChat();
+    }
+  }
+
+  void _showUsage(ChatController chat) {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Theme.of(context).colorScheme.surfaceContainerHighest,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (context) => UsageSheet(
+        conversation: chat.conversation,
+        messages: chat.messages,
+        settings: _services.settings,
+      ),
+    );
+  }
+
+  Future<void> _openSettings() async {
+    _scaffoldKey.currentState?.closeDrawer();
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const SettingsScreen()),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final chat = _chat;
+    return Scaffold(
+      key: _scaffoldKey,
+      appBar: AppBar(
+        title: Text(
+          chat?.conversation.title ?? 'DeepChat',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        actions: [
+          if (chat != null)
+            ListenableBuilder(
+              listenable: Listenable.merge([chat, _services.settings]),
+              builder: (context, _) {
+                if (chat.totalTokens == 0) return const SizedBox.shrink();
+                return TextButton(
+                  onPressed: () => _showUsage(chat),
+                  style: TextButton.styleFrom(
+                    foregroundColor: Theme.of(context)
+                        .colorScheme
+                        .onSurface
+                        .withValues(alpha: 0.62),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    minimumSize: const Size(0, 36),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: Text(
+                    formatCost(
+                      usd: chat.totalCostUsd,
+                      code: _services.settings.currency,
+                      rates: _services.settings.rates,
+                    ),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                );
+              },
+            ),
+          IconButton(
+            tooltip: 'Новый чат',
+            onPressed: _newChat,
+            icon: const Icon(Icons.add_comment_outlined, size: 21),
+          ),
+          const SizedBox(width: 4),
+        ],
+      ),
+      drawer: ListenableBuilder(
+        listenable: _chats,
+        builder: (context, _) => ChatsDrawer(
+          chats: _chats,
+          currentId: _currentId,
+          onSelect: (id) async {
+            _scaffoldKey.currentState?.closeDrawer();
+            await _open(id);
+          },
+          onNewChat: _newChat,
+          onSettings: _openSettings,
+          onRename: _rename,
+          onDelete: _delete,
+          onTogglePin: (conversation) => _chats.togglePin(conversation.id),
+        ),
+      ),
+      body: SafeArea(
+        top: false,
+        child: !_ready || chat == null
+            ? const Center(
+                child: SizedBox(
+                  width: 22,
+                  height: 22,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              )
+            : ChatScreen(controller: chat),
+      ),
+    );
+  }
+}

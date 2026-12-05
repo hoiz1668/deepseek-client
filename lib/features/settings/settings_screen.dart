@@ -1,0 +1,500 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+
+import '../../app/app_services.dart';
+import '../../app/theme.dart';
+import '../../core/api/api_exception.dart';
+import '../../core/billing/billing.dart';
+import '../../core/storage/settings_controller.dart';
+import '../update/update_dialog.dart';
+
+class SettingsScreen extends ConsumerStatefulWidget {
+  const SettingsScreen({super.key});
+
+  @override
+  ConsumerState<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends ConsumerState<SettingsScreen> {
+  late final AppServices _services;
+  String? _maskedKey;
+  bool _loadingKey = true;
+  PackageInfo? _packageInfo;
+
+  @override
+  void initState() {
+    super.initState();
+    _services = ref.read(appServicesProvider);
+    _loadKey();
+    _loadPackageInfo();
+  }
+
+  Future<void> _loadKey() async {
+    final key = await _services.keyStore.read();
+    if (!mounted) return;
+    setState(() {
+      _maskedKey = key == null ? null : _mask(key);
+      _loadingKey = false;
+    });
+  }
+
+  String _mask(String key) {
+    if (key.length <= 12) return '••••••••';
+    return '${key.substring(0, 7)}••••••${key.substring(key.length - 4)}';
+  }
+
+  Future<void> _replaceKey() async {
+    final controller = TextEditingController();
+    final result = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Новый API-ключ'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          obscureText: true,
+          autocorrect: false,
+          enableSuggestions: false,
+          decoration: const InputDecoration(hintText: 'sk-...'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Отмена'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, controller.text.trim()),
+            child: const Text('Сохранить'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (result == null || result.isEmpty || !mounted) return;
+
+    final messenger = ScaffoldMessenger.of(context);
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const Center(child: CircularProgressIndicator()),
+    );
+    try {
+      await _services.api.validateKey(result);
+      await _services.keyStore.write(result);
+      _services.hasKey.value = true;
+      if (!mounted) return;
+      Navigator.of(context, rootNavigator: true).pop();
+      await _loadKey();
+      messenger.showSnackBar(const SnackBar(content: Text('Ключ сохранён')));
+    } catch (error) {
+      if (!mounted) return;
+      Navigator.of(context, rootNavigator: true).pop();
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            error is ApiException ? error.message : 'Не удалось проверить ключ',
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<void> _deleteKey() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Удалить ключ?'),
+        content: const Text(
+          'Без ключа приложение не сможет отправлять запросы. '
+          'История чатов останется на устройстве.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Отмена'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFB3261E),
+            ),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Удалить'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    await _services.keyStore.delete();
+    if (!mounted) return;
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    _services.hasKey.value = false;
+  }
+
+  Future<void> _loadPackageInfo() async {
+    try {
+      final info = await PackageInfo.fromPlatform();
+      if (!mounted) return;
+      setState(() => _packageInfo = info);
+    } catch (_) {
+      // версия недоступна — не критично
+    }
+  }
+
+  Future<void> _checkUpdates() async {
+    await checkUpdatesAndPrompt(
+      context,
+      _services.updates,
+      force: true,
+      silent: false,
+    );
+  }
+
+  String _rateLine(SettingsController settings) {
+    if (settings.currency == 'USD') return 'Курсы валют';
+    final rate = rateFor(settings.currency, settings.rates);
+    return '1 \$ = ${formatNumber(rate, 2)} ${symbolFor(settings.currency)}';
+  }
+
+  String _ratesSubtitle(SettingsController settings) {
+    final at = settings.ratesUpdatedAt;
+    if (at == null) return 'Резервный курс, обновится при появлении сети';
+    final diff = DateTime.now().difference(at);
+    if (diff.inMinutes < 2) return 'Обновлено только что';
+    if (diff.inHours < 1) return 'Обновлено ${diff.inMinutes} мин назад';
+    if (diff.inDays < 1) return 'Обновлено ${diff.inHours} ч назад';
+    return 'Обновлено ${diff.inDays} дн назад';
+  }
+
+  Future<void> _refreshRates() async {
+    final ok = await _services.settings.refreshRates();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(ok ? 'Курс обновлён' : 'Не удалось обновить курс'),
+      ),
+    );
+  }
+
+  Future<void> _deleteAllChats() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Удалить все чаты?'),
+        content: const Text(
+          'Вся переписка будет удалена с устройства. Ключ и настройки '
+          'останутся.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Отмена'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFB3261E),
+            ),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Удалить всё'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    await _services.repository.deleteAllConversations();
+    if (!mounted) return;
+    Navigator.of(context).popUntil((route) => route.isFirst);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final settings = _services.settings;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Настройки')),
+      body: ListenableBuilder(
+        listenable: settings,
+        builder: (context, _) => ListView(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+          children: [
+            const _SectionTitle('API-ключ'),
+            _Card(
+              child: Column(
+                children: [
+                  ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.key_outlined),
+                    title: Text(
+                      _loadingKey
+                          ? 'Загрузка…'
+                          : _maskedKey ?? 'Ключ не задан',
+                      style: const TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 14,
+                      ),
+                    ),
+                    subtitle: const Text(
+                      'Хранится только на устройстве, в Keystore',
+                    ),
+                  ),
+                  Row(
+                    children: [
+                      TextButton(
+                        onPressed: _replaceKey,
+                        child: const Text('Заменить ключ'),
+                      ),
+                      TextButton(
+                        onPressed: _maskedKey == null ? null : _deleteKey,
+                        style: TextButton.styleFrom(
+                          foregroundColor: const Color(0xFFFF8A80),
+                        ),
+                        child: const Text('Удалить'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 20),
+            const _SectionTitle('Модель и размышления'),
+            _Card(
+              child: Column(
+                children: [
+                  _ModelTile(
+                    title: 'DeepSeek V4.1 Flash',
+                    subtitle: 'Быстрая, поддерживает фото и файлы',
+                    selected: settings.model == 'deepseek-flash',
+                    onTap: () => settings.setModel('deepseek-flash'),
+                  ),
+                  _ModelTile(
+                    title: 'DeepSeek V4 Pro',
+                    subtitle: 'Сильнее в сложных задачах, без фото',
+                    selected: settings.model == 'deepseek-v4-pro',
+                    onTap: () => settings.setModel('deepseek-v4-pro'),
+                  ),
+                  const Divider(height: 1),
+                  SwitchListTile(
+                    value: settings.thinking,
+                    onChanged: settings.setThinking,
+                    title: const Text('DeepThink по умолчанию'),
+                    subtitle: const Text(
+                      'Модель сначала размышляет, потом отвечает',
+                    ),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 4, 8, 12),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Глубина размышлений',
+                            style: Theme.of(context).textTheme.bodyMedium,
+                          ),
+                        ),
+                        SegmentedButton<String>(
+                          showSelectedIcon: false,
+                          style: const ButtonStyle(
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          segments: const [
+                            ButtonSegment(value: 'low', label: Text('low')),
+                            ButtonSegment(value: 'high', label: Text('high')),
+                            ButtonSegment(value: 'max', label: Text('max')),
+                          ],
+                          selected: {settings.effort},
+                          onSelectionChanged: (values) =>
+                              settings.setEffort(values.first),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 20),
+            const _SectionTitle('Оформление'),
+            _Card(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: SegmentedButton<ThemeMode>(
+                  showSelectedIcon: false,
+                  segments: const [
+                    ButtonSegment(
+                      value: ThemeMode.system,
+                      label: Text('Система'),
+                    ),
+                    ButtonSegment(
+                      value: ThemeMode.light,
+                      label: Text('Светлая'),
+                    ),
+                    ButtonSegment(
+                      value: ThemeMode.dark,
+                      label: Text('Тёмная'),
+                    ),
+                  ],
+                  selected: {settings.themeMode},
+                  onSelectionChanged: (values) =>
+                      settings.setThemeMode(values.first),
+                ),
+              ),
+            ),
+            const SizedBox(height: 20),
+            const _SectionTitle('Валюта и курс'),
+            _Card(
+              child: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: SegmentedButton<String>(
+                      showSelectedIcon: false,
+                      segments: const [
+                        ButtonSegment(value: 'RUB', label: Text('₽')),
+                        ButtonSegment(value: 'USD', label: Text('\$')),
+                        ButtonSegment(value: 'CNY', label: Text('¥')),
+                        ButtonSegment(value: 'EUR', label: Text('€')),
+                      ],
+                      selected: {settings.currency},
+                      onSelectionChanged: (values) =>
+                          settings.setCurrency(values.first),
+                    ),
+                  ),
+                  ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.currency_exchange, size: 20),
+                    title: Text(_rateLine(settings)),
+                    subtitle: Text(_ratesSubtitle(settings)),
+                    trailing: IconButton(
+                      icon: const Icon(Icons.refresh, size: 18),
+                      tooltip: 'Обновить курс',
+                      onPressed: _refreshRates,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 20),
+            const _SectionTitle('О приложении'),
+            _Card(
+              child: Column(
+                children: [
+                  ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.info_outline),
+                    title: const Text('DeepChat'),
+                    subtitle: Text(
+                      _packageInfo == null
+                          ? 'Загрузка версии…'
+                          : 'Версия ${_packageInfo!.version} (${_packageInfo!.buildNumber})',
+                    ),
+                  ),
+                  ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.system_update_alt),
+                    title: const Text('Проверить обновления'),
+                    subtitle: const Text('Обновления приходят из GitHub Releases'),
+                    trailing: const Icon(Icons.chevron_right, size: 20),
+                    onTap: _checkUpdates,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 20),
+            const _SectionTitle('Данные'),
+            _Card(
+              child: ListTile(
+                leading: const Icon(Icons.delete_sweep_outlined),
+                title: const Text('Удалить все чаты'),
+                subtitle: const Text('Переписка хранится только на устройстве'),
+                trailing: const Icon(Icons.chevron_right, size: 20),
+                onTap: _deleteAllChats,
+              ),
+            ),
+            const SizedBox(height: 24),
+            Center(
+              child: Text(
+                'DeepChat · open source (GPL-3.0)\n'
+                'Запросы идут напрямую в api.deepseek.com',
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: AppColors.darkMuted,
+                  height: 1.6,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ModelTile extends StatelessWidget {
+  const _ModelTile({
+    required this.title,
+    required this.subtitle,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String title;
+  final String subtitle;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      dense: true,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+      title: Text(title),
+      subtitle: Text(subtitle),
+      trailing: Icon(
+        selected ? Icons.radio_button_checked : Icons.radio_button_off,
+        size: 20,
+        color: selected ? AppColors.accent : AppColors.darkMuted,
+      ),
+      onTap: onTap,
+    );
+  }
+}
+
+class _SectionTitle extends StatelessWidget {
+  const _SectionTitle(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+      child: Text(
+        text.toUpperCase(),
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+          color: AppColors.darkMuted,
+          letterSpacing: 1.1,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
+}
+
+class _Card extends StatelessWidget {
+  const _Card({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(
+          alpha: 0.4,
+        ),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Theme.of(context).dividerColor),
+      ),
+      child: child,
+    );
+  }
+}

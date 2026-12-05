@@ -1,0 +1,127 @@
+# DeepChat
+
+**Unofficial Android client for the DeepSeek API — bring your own key.**
+
+A native Flutter client that talks to `api.deepseek.com` directly. No account, no backend, no telemetry: your API key stays in the Android Keystore and every request goes straight from your phone to DeepSeek.
+
+[![CI](https://github.com/hoiz1668/deepseek-client/actions/workflows/ci.yml/badge.svg)](https://github.com/hoiz1668/deepseek-client/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/hoiz1668/deepseek-client?display_name=tag&sort=semver)](https://github.com/hoiz1668/deepseek-client/releases/latest)
+[![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
+[![Platform](https://img.shields.io/badge/platform-Android%2024%2B-3ddc84.svg)](https://developer.android.com)
+[![Flutter](https://img.shields.io/badge/Flutter-3.50-02569B.svg)](https://flutter.dev)
+
+<p align="center">
+  <img src="docs/screenshots/01-onboarding.png" width="220" alt="Onboarding">
+  <img src="docs/screenshots/02-math.png" width="220" alt="LaTeX rendering">
+  <img src="docs/screenshots/03-web-search.png" width="220" alt="Web search with citations">
+</p>
+<p align="center">
+  <img src="docs/screenshots/04-files.png" width="220" alt="PDF analysis">
+  <img src="docs/screenshots/05-usage.png" width="220" alt="Token usage and cost">
+  <img src="docs/screenshots/06-settings.png" width="220" alt="Settings">
+</p>
+
+## Features
+
+- **Streaming chat** with the DeepSeek Chat Completions API (`deepseek-flash`, `deepseek-v4-pro`).
+- **DeepThink** — `reasoning_content` streamed into a collapsible reasoning panel, with `low` / `high` / `max` effort.
+- **Web search** with citations: server-side `deepseek_web_search` and `deepseek_read_url`, query cards, source list, inline citation links.
+- **Files and photos**: PDF, Word, PowerPoint via layout recognition; text, spreadsheets and ebooks as plain data; images through vision.
+- **Rich rendering**: markdown, tables, highlighted code blocks and native LaTeX formulas.
+- **Token usage and cost** for every reply, priced from the current DeepSeek tariffs with peak/off-peak hours, shown in RUB, USD, CNY or EUR.
+- **Local history** in SQLite: rename, pin, delete, restore after restart.
+- **Over-the-air updates** via GitHub Releases.
+
+## Install
+
+1. Download the latest `deepchat-*.apk` from [Releases](https://github.com/hoiz1668/deepseek-client/releases/latest).
+2. Allow installing from unknown sources for your file manager.
+3. Open the app, paste your DeepSeek API key and tap **Check and start**.
+
+The key is validated with `GET /models` before it is stored, and it never leaves the device.
+
+Updates are delivered in-app: on launch the client checks the latest GitHub release and offers to install a newer APK.
+
+## Build from source
+
+Requirements: Flutter 3.50+, JDK 17, Android SDK 36.
+
+```bash
+git clone https://github.com/hoiz1668/deepseek-client.git
+cd deepseek-client
+flutter pub get
+flutter run
+```
+
+Release build:
+
+```bash
+flutter build apk --release
+```
+
+The output is `build/app/outputs/flutter-apk/app-release.apk`.
+
+### Signing
+
+Release builds are signed with `android/key.properties` + `android/app/release.jks`, both git-ignored. Without them Gradle falls back to the debug signature, which is fine for local testing but cannot update an installed release build.
+
+The CI workflow expects these repository secrets:
+
+| Secret | Purpose |
+|---|---|
+| `KEYSTORE_BASE64` | Base64 of `release.jks` |
+| `KEYSTORE_PASSWORD` | Keystore password |
+| `KEY_PASSWORD` | Key password |
+| `KEY_ALIAS` | Key alias (`deepchat`) |
+
+## Project structure
+
+```
+lib/
+  app/            app shell, theme, dependency wiring
+  core/
+    api/          SSE client, request/response models, errors
+    billing/      tariffs, peak hours, currency formatting
+    db/           SQLite schema, migrations, repository
+    models/       conversations, messages, attachments, usage
+    storage/      Keystore, settings, FX rates
+    update/       GitHub Releases update checks and download
+  features/
+    onboarding/   API key setup
+    chats/        history drawer
+    chat/         chat screen, streaming controller, widgets
+    settings/     preferences, currency, updates
+    update/       update dialog
+```
+
+Architecture notes: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) (Russian).
+Local environment setup: [`docs/SETUP.md`](docs/SETUP.md) (Russian).
+
+## How requests are built
+
+- Streaming SSE with `stream: true` and `stream_options.include_usage`.
+- `thinking: {type: enabled}` + `reasoning_effort` for DeepThink.
+- Server-side tools declared only when Search is on; the raw `server_tool_calls` blocks are stored and replayed verbatim on the next turn, as the API requires.
+- Files are uploaded with `POST /files` and referenced by `file_id`; images are auto-switched to `deepseek-flash`, the only vision model.
+- Cost is estimated from `usage` with the published per-million prices, halved outside peak hours (01:00–04:00 and 06:00–10:00 UTC, Mon–Fri).
+
+## Privacy
+
+- The API key is stored in the Android Keystore through `flutter_secure_storage`.
+- Conversations and attachments metadata live in a local SQLite database.
+- The only network calls are to `api.deepseek.com` (your requests), `open.er-api.com` (daily FX rates) and `api.github.com` (update checks).
+- No analytics, no crash reporting, no third-party SDKs.
+
+## Disclaimer
+
+This is an independent, community-built client. It is **not affiliated with, endorsed by, or supported by DeepSeek**. DeepSeek and the DeepSeek logo are trademarks of their respective owners. You are responsible for your own API usage and for complying with the DeepSeek Open Platform Terms of Service.
+
+## License
+
+[GNU General Public License v3.0](LICENSE).
+
+---
+
+### Кратно по-русски
+
+Неофициальный Android-клиент DeepSeek, работающий напрямую с API на вашем ключе: стриминг, DeepThink, веб-поиск с цитатами, файлы и фото, формулы, стоимость запросов и обновления через GitHub Releases. Ключ хранится в Keystore, своего сервера нет. Лицензия GPL-3.0.

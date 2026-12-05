@@ -1,0 +1,271 @@
+import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../../../app/theme.dart';
+
+/// Панель шагов веб-поиска и чтения ссылок.
+/// Показывает, что модель искала, какие страницы открыла и что нашла.
+class ToolCallsPanel extends StatefulWidget {
+  const ToolCallsPanel({
+    super.key,
+    required this.calls,
+    this.live = false,
+  });
+
+  final List<Map<String, dynamic>> calls;
+  final bool live;
+
+  @override
+  State<ToolCallsPanel> createState() => _ToolCallsPanelState();
+}
+
+class _ToolCallsPanelState extends State<ToolCallsPanel> {
+  bool? _manualExpanded;
+
+  bool get _expanded => _manualExpanded ?? (widget.live || widget.calls.length == 1);
+
+  @override
+  void didUpdateWidget(covariant ToolCallsPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.live && !widget.live) _manualExpanded = null;
+  }
+
+  int get _sourceCount {
+    var count = 0;
+    for (final call in widget.calls) {
+      final sources = call['sources'];
+      if (sources is List) count += sources.length;
+    }
+    return count;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.brightness == Brightness.dark
+        ? AppColors.darkMuted
+        : AppColors.lightMuted;
+
+    final label = switch (_sourceCount) {
+      0 => 'Веб-поиск',
+      1 => 'Веб-поиск · 1 источник',
+      _ => 'Веб-поиск · $_sourceCount источников',
+    };
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: theme.dividerColor),
+        color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.35),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: () => setState(() => _manualExpanded = !_expanded),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              child: Row(
+                children: [
+                  Icon(Icons.travel_explore, size: 17, color: muted),
+                  const SizedBox(width: 8),
+                  Text(
+                    label,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: muted,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  const Spacer(),
+                  if (widget.live)
+                    const SizedBox(
+                      width: 12,
+                      height: 12,
+                      child: CircularProgressIndicator(strokeWidth: 1.5),
+                    )
+                  else
+                    Icon(
+                      _expanded ? Icons.expand_less : Icons.expand_more,
+                      size: 18,
+                      color: muted,
+                    ),
+                ],
+              ),
+            ),
+          ),
+          AnimatedCrossFade(
+            firstChild: const SizedBox(width: double.infinity),
+            secondChild: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (final call in widget.calls) _CallTile(call: call),
+                ],
+              ),
+            ),
+            crossFadeState: _expanded
+                ? CrossFadeState.showSecond
+                : CrossFadeState.showFirst,
+            duration: const Duration(milliseconds: 160),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CallTile extends StatelessWidget {
+  const _CallTile({required this.call});
+
+  final Map<String, dynamic> call;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.brightness == Brightness.dark
+        ? AppColors.darkMuted
+        : AppColors.lightMuted;
+
+    final action = call['action'];
+    final actionMap = action is Map<String, dynamic> ? action : const {};
+    final type = actionMap['type'] as String? ?? '';
+    final status = call['status'] as String? ?? 'completed';
+    final failed = status == 'failed';
+
+    final (icon, title) = switch (type) {
+      'search' => (
+        Icons.search,
+        _queries(actionMap['queries']),
+      ),
+      'open_page' => (Icons.public, _host(actionMap['url'] as String?)),
+      'find_in_page' => (
+        Icons.find_in_page_outlined,
+        '«${actionMap['pattern'] ?? ''}» на странице',
+      ),
+      'read_link' => (Icons.link, _host(actionMap['url'] as String?)),
+      _ => (Icons.travel_explore, 'Шаг поиска'),
+    };
+
+    final sources = call['sources'];
+    final page = call['page'];
+    final pageTitle = page is Map ? page['title'] as String? : null;
+    final pageUrl = page is Map ? page['url'] as String? : null;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(
+                failed ? Icons.error_outline : icon,
+                size: 14,
+                color: failed ? const Color(0xFFFF8A80) : muted,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  failed ? 'Не удалось: $title' : title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: muted,
+                    fontSize: 12.5,
+                    height: 1.35,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (pageTitle != null && pageTitle.isNotEmpty)
+            _SourceRow(
+              title: pageTitle,
+              subtitle: pageUrl == null ? null : _host(pageUrl),
+              url: pageUrl,
+            ),
+          if (sources is List)
+            for (final source in sources.take(3))
+              if (source is Map<String, dynamic>)
+                _SourceRow(
+                  title: (source['title'] as String? ?? '').trim(),
+                  subtitle: (source['site_name'] as String?) ?? _host(source['url'] as String?),
+                  url: source['url'] as String?,
+                ),
+        ],
+      ),
+    );
+  }
+
+  String _queries(Object? raw) {
+    if (raw is List && raw.isNotEmpty) {
+      return raw.take(3).map((q) => '«$q»').join(', ');
+    }
+    return 'Поиск в интернете';
+  }
+
+  String _host(String? url) {
+    if (url == null || url.isEmpty) return '';
+    final uri = Uri.tryParse(url);
+    if (uri == null) return url;
+    return uri.host.replaceFirst('www.', '');
+  }
+}
+
+class _SourceRow extends StatelessWidget {
+  const _SourceRow({required this.title, this.subtitle, this.url});
+
+  final String title;
+  final String? subtitle;
+  final String? url;
+
+  @override
+  Widget build(BuildContext context) {
+    if (title.isEmpty) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    return InkWell(
+      onTap: url == null
+          ? null
+          : () => launchUrl(Uri.parse(url!), mode: LaunchMode.externalApplication),
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 4, 4, 4),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(fontSize: 12.5),
+                  ),
+                  if (subtitle != null && subtitle!.isNotEmpty)
+                    Text(
+                      subtitle!,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        fontSize: 11,
+                        color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 6),
+            Icon(
+              Icons.open_in_new,
+              size: 12,
+              color: theme.colorScheme.onSurface.withValues(alpha: 0.4),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

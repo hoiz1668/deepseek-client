@@ -1,0 +1,311 @@
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+
+import '../../app/theme.dart';
+import '../../core/models/models.dart';
+import '../chat/chat_controller.dart';
+import 'widgets/composer.dart';
+import 'widgets/message_view.dart';
+
+class ChatScreen extends StatelessWidget {
+  const ChatScreen({super.key, required this.controller});
+
+  final ChatController controller;
+
+  Future<void> _showAttachSheet(BuildContext context) async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: Theme.of(context).colorScheme.surfaceContainerHighest,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined),
+              title: const Text('Фото из галереи'),
+              onTap: () => Navigator.pop(context, 'gallery'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_camera_outlined),
+              title: const Text('Сделать фото'),
+              onTap: () => Navigator.pop(context, 'camera'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.attach_file),
+              title: const Text('Файл или документ'),
+              subtitle: const Text('PDF, Word, таблицы, текст'),
+              onTap: () => Navigator.pop(context, 'file'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (choice == null || !context.mounted) return;
+
+    switch (choice) {
+      case 'gallery':
+        await _pickImage(context, fromCamera: false);
+      case 'camera':
+        await _pickImage(context, fromCamera: true);
+      case 'file':
+        await _pickFile(context);
+    }
+  }
+
+  Future<void> _pickImage(BuildContext context, {required bool fromCamera}) async {
+    try {
+      final picker = ImagePicker();
+      final file = await picker.pickImage(
+        source: fromCamera ? ImageSource.camera : ImageSource.gallery,
+        imageQuality: 88,
+        maxWidth: 2048,
+      );
+      if (file == null) return;
+      await controller.addAttachment(
+        path: file.path,
+        filename: file.name,
+        mime: file.mimeType,
+        isImage: true,
+      );
+    } catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Не удалось выбрать фото: $error')),
+      );
+    }
+  }
+
+  Future<void> _pickFile(BuildContext context) async {
+    try {
+      final files = await FilePicker.pickFiles();
+      if (files.isEmpty) return;
+      const imageExtensions = {'jpg', 'jpeg', 'png', 'gif', 'webp'};
+      for (final file in files) {
+        final path = file.path;
+        if (path == null) continue;
+        final extension = (file.extension ?? '').toLowerCase();
+        await controller.addAttachment(
+          path: path,
+          filename: file.name,
+          isImage: imageExtensions.contains(extension),
+        );
+      }
+    } catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Не удалось выбрать файл: $error')),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([controller, controller.settings]),
+      builder: (context, _) {
+        if (controller.loading) {
+          return const Center(
+            child: SizedBox(
+              width: 22,
+              height: 22,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+          );
+        }
+
+        final messages = controller.messages;
+        final streamingIndex = messages.lastIndexWhere(
+          (m) => m.status == MessageStatus.streaming,
+        );
+
+        return Column(
+          children: [
+            Expanded(
+              child: messages.isEmpty
+                  ? _Welcome(
+                      onPick: controller.send,
+                      thinking: controller.conversation.thinking,
+                    )
+                  : ListView.builder(
+                      reverse: true,
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                      itemCount: messages.length,
+                      itemBuilder: (context, index) {
+                        final message = messages[messages.length - 1 - index];
+                        final isLast = index == 0;
+                        return MessageView(
+                          message: message,
+                          streaming: controller.streaming,
+                          settings: controller.settings,
+                          liveToolCalls: controller.liveToolCalls,
+                          onRegenerate: isLast &&
+                                  message.role == MessageRole.assistant &&
+                                  !controller.streaming
+                              ? controller.regenerate
+                              : null,
+                        );
+                      },
+                    ),
+            ),
+            if (streamingIndex == -1 && controller.conversationError != null)
+              _ErrorBanner(message: controller.conversationError!),
+            Composer(
+              thinking: controller.conversation.thinking,
+              model: controller.conversation.model,
+              effort: controller.conversation.effort,
+              webSearch: controller.conversation.webSearch,
+              streaming: controller.streaming,
+              uploading: controller.uploading,
+              attachments: controller.pendingAttachments,
+              onSend: controller.send,
+              onStop: controller.stop,
+              onThinkingChanged: controller.setThinking,
+              onModelChanged: controller.setModel,
+              onEffortChanged: controller.setEffort,
+              onWebSearchChanged: controller.setWebSearch,
+              onPickAttachment: () => _showAttachSheet(context),
+              onRemoveAttachment: controller.removeAttachment,
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _Welcome extends StatelessWidget {
+  const _Welcome({required this.onPick, required this.thinking});
+
+  final void Function(String text) onPick;
+  final bool thinking;
+
+  static const _suggestions = [
+    'Объясни квантовую запутанность простыми словами',
+    'Составь план тренировок на неделю для новичка',
+    'Помоги разобраться с ошибкой в коде на Dart',
+    'Что важно учесть при выборе смартфона?',
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.brightness == Brightness.dark
+        ? AppColors.darkMuted
+        : AppColors.lightMuted;
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.symmetric(horizontal: 24),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 560),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            const SizedBox(height: 8),
+            Container(
+              width: 56,
+              height: 56,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(18),
+                gradient: const LinearGradient(
+                  colors: [Color(0xFF4D6BFE), Color(0xFF7A5CFF)],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+              ),
+              child: const Icon(Icons.auto_awesome, color: Colors.white, size: 28),
+            ),
+            const SizedBox(height: 18),
+            Text(
+              'Чем помочь?',
+              style: theme.textTheme.headlineSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              thinking
+                  ? 'DeepThink включён — модель сначала подумает, потом ответит'
+                  : 'DeepThink выключен — быстрый ответ без размышлений',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodySmall?.copyWith(color: muted),
+            ),
+            const SizedBox(height: 24),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              alignment: WrapAlignment.center,
+              children: [
+                for (final text in _suggestions)
+                  _Suggestion(text: text, onTap: () => onPick(text)),
+              ],
+            ),
+            const SizedBox(height: 16),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Suggestion extends StatelessWidget {
+  const _Suggestion({required this.text, required this.onTap});
+
+  final String text;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: theme.dividerColor),
+          color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.35),
+        ),
+        child: Text(text, style: theme.textTheme.bodySmall),
+      ),
+    );
+  }
+}
+
+class _ErrorBanner extends StatelessWidget {
+  const _ErrorBanner({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: const Color(0xFF3A2226),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFF5C2E34)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.error_outline, size: 16, color: Color(0xFFFF8A80)),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              message,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: const Color(0xFFFFC9C4),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

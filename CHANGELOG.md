@@ -1,0 +1,28 @@
+# Changelog
+
+All notable changes to this project are documented here.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [1.0.0] — 2026-12-05
+
+First public release.
+
+### Added
+
+- Streaming chat against the DeepSeek Chat Completions API with `deepseek-flash` and `deepseek-v4-pro`.
+- DeepThink mode: `reasoning_content` panel, `low` / `high` / `max` effort, collapsible reasoning.
+- Web search and URL reading through the server-side `deepseek_web_search` / `deepseek_read_url` tools:
+  query cards, source list, inline citation links.
+- Attachments: images (vision), PDF / Word / PowerPoint (layout recognition), plain text, spreadsheets and ebooks.
+- Markdown with tables, code blocks and native LaTeX rendering.
+- Token usage and cost per reply, peak/off-peak pricing, RUB / USD / CNY / EUR with daily FX refresh.
+- Local SQLite history with rename, pin and delete.
+- API key onboarding with validation, stored in the Android Keystore.
+- Over-the-air updates through GitHub Releases with in-app download and install.
+- Automatic retry on transient transport failures before the first token.
+
+### Security
+
+- No backend and no telemetry; requests go directly to `api.deepseek.com`.
+- Release builds signed with a dedicated keystore; the key is never committed.

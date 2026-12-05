@@ -1,0 +1,450 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+
+import '../../../app/theme.dart';
+import '../../../core/models/models.dart';
+
+class Composer extends StatefulWidget {
+  const Composer({
+    super.key,
+    required this.thinking,
+    required this.model,
+    required this.effort,
+    required this.webSearch,
+    required this.streaming,
+    required this.uploading,
+    required this.attachments,
+    required this.onSend,
+    required this.onStop,
+    required this.onThinkingChanged,
+    required this.onModelChanged,
+    required this.onEffortChanged,
+    required this.onWebSearchChanged,
+    required this.onPickAttachment,
+    required this.onRemoveAttachment,
+  });
+
+  final bool thinking;
+  final String model;
+  final String effort;
+  final bool webSearch;
+  final bool streaming;
+  final bool uploading;
+  final List<Attachment> attachments;
+  final void Function(String text) onSend;
+  final VoidCallback onStop;
+  final ValueChanged<bool> onThinkingChanged;
+  final ValueChanged<String> onModelChanged;
+  final ValueChanged<String> onEffortChanged;
+  final ValueChanged<bool> onWebSearchChanged;
+  final VoidCallback onPickAttachment;
+  final ValueChanged<Attachment> onRemoveAttachment;
+
+  @override
+  State<Composer> createState() => _ComposerState();
+}
+
+class _ComposerState extends State<Composer> {
+  final _controller = TextEditingController();
+  final _focus = FocusNode();
+  final _thinkingKey = GlobalKey();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _send() {
+    final text = _controller.text.trim();
+    if ((text.isEmpty && widget.attachments.isEmpty) || widget.streaming) return;
+    _controller.clear();
+    setState(() {});
+    widget.onSend(text);
+  }
+
+  String get _modelLabel => switch (widget.model) {
+    'deepseek-v4-pro' => 'V4 Pro',
+    _ => 'V4.1 Flash',
+  };
+
+  Future<void> _showEffortMenu() async {
+    final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
+    final anchorContext = _thinkingKey.currentContext;
+    var rect = Rect.fromCenter(
+      center: overlay.size.center(Offset.zero),
+      width: 1,
+      height: 1,
+    );
+    if (anchorContext != null) {
+      final box = anchorContext.findRenderObject() as RenderBox?;
+      if (box != null) {
+        final topLeft = box.localToGlobal(Offset.zero, ancestor: overlay);
+        rect = topLeft & box.size;
+      }
+    }
+    final selected = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromRect(rect, Offset.zero & overlay.size),
+      items: const [
+        PopupMenuItem(value: 'low', child: Text('Быстро — low')),
+        PopupMenuItem(value: 'high', child: Text('Сбалансированно — high')),
+        PopupMenuItem(value: 'max', child: Text('Максимально — max')),
+      ],
+    );
+    if (selected != null) widget.onEffortChanged(selected);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.brightness == Brightness.dark
+        ? AppColors.darkMuted
+        : AppColors.lightMuted;
+
+    final hasAttachments = widget.attachments.isNotEmpty || widget.uploading;
+
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 4, 12, 10),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.7),
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: theme.dividerColor),
+      ),
+      child: Column(
+        children: [
+          if (hasAttachments)
+            SizedBox(
+              height: 76,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.fromLTRB(12, 10, 12, 2),
+                children: [
+                  for (final attachment in widget.attachments)
+                    _AttachmentChip(
+                      attachment: attachment,
+                      onRemove: () => widget.onRemoveAttachment(attachment),
+                    ),
+                  if (widget.uploading)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 10),
+                      child: SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
+            child: TextField(
+              controller: _controller,
+              focusNode: _focus,
+              minLines: 1,
+              maxLines: 6,
+              textCapitalization: TextCapitalization.sentences,
+              keyboardType: TextInputType.multiline,
+              style: theme.textTheme.bodyMedium?.copyWith(fontSize: 15.5),
+              decoration: InputDecoration(
+                isDense: true,
+                filled: false,
+                hintText: 'Спросите что-нибудь…',
+                hintStyle: TextStyle(color: muted, fontSize: 15),
+                contentPadding: EdgeInsets.zero,
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+              ),
+              onChanged: (_) => setState(() {}),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 6, 8, 8),
+            child: Row(
+              children: [
+                IconButton(
+                  tooltip: 'Прикрепить',
+                  onPressed: widget.streaming ? null : widget.onPickAttachment,
+                  icon: const Icon(Icons.attach_file_rounded, size: 20),
+                  color: muted,
+                  visualDensity: VisualDensity.compact,
+                ),
+                Expanded(
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        _Pill(
+                          key: _thinkingKey,
+                          icon: Icons.psychology_outlined,
+                          label: 'DeepThink',
+                          selected: widget.thinking,
+                          onTap: () => widget.onThinkingChanged(!widget.thinking),
+                          onLongPress: widget.thinking ? _showEffortMenu : null,
+                        ),
+                        const SizedBox(width: 6),
+                        _Pill(
+                          icon: Icons.travel_explore,
+                          label: 'Search',
+                          selected: widget.webSearch,
+                          onTap: () => widget.onWebSearchChanged(!widget.webSearch),
+                        ),
+                        const SizedBox(width: 6),
+                        _ModelPill(
+                          label: _modelLabel,
+                          onSelected: widget.onModelChanged,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                _SendButton(
+                  streaming: widget.streaming,
+                  enabled:
+                      _controller.text.trim().isNotEmpty ||
+                      widget.attachments.isNotEmpty,
+                  onSend: _send,
+                  onStop: widget.onStop,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AttachmentChip extends StatelessWidget {
+  const _AttachmentChip({required this.attachment, required this.onRemove});
+
+  final Attachment attachment;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final path = attachment.localPath;
+    final isImage = attachment.isImage && path != null && File(path).existsSync();
+
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Container(
+            width: 62,
+            height: 62,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: theme.dividerColor),
+              color: theme.colorScheme.surface,
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: isImage
+                ? Image.file(File(path), fit: BoxFit.cover)
+                : Padding(
+                    padding: const EdgeInsets.all(6),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const Icon(Icons.description_outlined, size: 18),
+                        const SizedBox(height: 4),
+                        Text(
+                          attachment.filename,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.bodySmall?.copyWith(fontSize: 8.5),
+                        ),
+                      ],
+                    ),
+                  ),
+          ),
+          Positioned(
+            top: -6,
+            right: -6,
+            child: InkWell(
+              onTap: onRemove,
+              customBorder: const CircleBorder(),
+              child: Container(
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.surfaceContainerHighest,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: theme.dividerColor),
+                ),
+                child: const Icon(Icons.close, size: 12),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Pill extends StatelessWidget {
+  const _Pill({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    this.onLongPress,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  final VoidCallback? onLongPress;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final accent = AppColors.accent;
+    final muted = isDark ? AppColors.darkMuted : AppColors.lightMuted;
+
+    return InkWell(
+      onTap: onTap,
+      onLongPress: onLongPress,
+      borderRadius: BorderRadius.circular(20),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+        decoration: BoxDecoration(
+          color: selected
+              ? accent.withValues(alpha: isDark ? 0.18 : 0.12)
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: selected ? accent.withValues(alpha: 0.5) : theme.dividerColor,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 15, color: selected ? accent : muted),
+            const SizedBox(width: 5),
+            Text(
+              label,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: selected ? accent : muted,
+                fontWeight: FontWeight.w500,
+                fontSize: 12,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ModelPill extends StatelessWidget {
+  const _ModelPill({required this.label, required this.onSelected});
+
+  final String label;
+  final ValueChanged<String> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.brightness == Brightness.dark
+        ? AppColors.darkMuted
+        : AppColors.lightMuted;
+
+    return PopupMenuButton<String>(
+      onSelected: onSelected,
+      tooltip: 'Модель',
+      position: PopupMenuPosition.over,
+      color: theme.colorScheme.surfaceContainerHighest,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      itemBuilder: (context) => const [
+        PopupMenuItem(value: 'deepseek-flash', child: Text('DeepSeek V4.1 Flash')),
+        PopupMenuItem(value: 'deepseek-v4-pro', child: Text('DeepSeek V4 Pro')),
+      ],
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: theme.dividerColor),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.memory, size: 15, color: muted),
+            const SizedBox(width: 5),
+            Text(
+              label,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: muted,
+                fontWeight: FontWeight.w500,
+                fontSize: 12,
+              ),
+            ),
+            Icon(Icons.expand_more, size: 14, color: muted),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SendButton extends StatelessWidget {
+  const _SendButton({
+    required this.streaming,
+    required this.enabled,
+    required this.onSend,
+    required this.onStop,
+  });
+
+  final bool streaming;
+  final bool enabled;
+  final VoidCallback onSend;
+  final VoidCallback onStop;
+
+  @override
+  Widget build(BuildContext context) {
+    if (streaming) {
+      return SizedBox(
+        width: 40,
+        height: 40,
+        child: Material(
+          color: AppColors.accent.withValues(alpha: 0.15),
+          shape: const CircleBorder(),
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: onStop,
+            child: const Icon(Icons.stop_rounded, color: AppColors.accent, size: 22),
+          ),
+        ),
+      );
+    }
+
+    final active = enabled;
+    return SizedBox(
+      width: 40,
+      height: 40,
+      child: Material(
+        color: active ? AppColors.accent : AppColors.accent.withValues(alpha: 0.18),
+        shape: const CircleBorder(),
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: active ? onSend : null,
+          child: Icon(
+            Icons.arrow_upward_rounded,
+            color: active ? Colors.white : Colors.white.withValues(alpha: 0.45),
+            size: 21,
+          ),
+        ),
+      ),
+    );
+  }
+}

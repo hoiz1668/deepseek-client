@@ -1,0 +1,104 @@
+import 'package:flutter/foundation.dart';
+import 'package:uuid/uuid.dart';
+
+import '../../core/db/chat_repository.dart';
+import '../../core/models/models.dart';
+import '../../core/storage/settings_controller.dart';
+
+class ChatsController extends ChangeNotifier {
+  ChatsController({required this.repository, required this.settings});
+
+  final ChatRepository repository;
+  final SettingsController settings;
+
+  static const _uuid = Uuid();
+
+  List<Conversation> conversations = [];
+  bool loading = true;
+
+  Future<void> load() async {
+    conversations = await repository.conversations();
+    loading = false;
+    notifyListeners();
+  }
+
+  Future<Conversation> create() async {
+    final now = DateTime.now();
+    final conversation = Conversation(
+      id: _uuid.v4(),
+      title: 'Новый чат',
+      titleAuto: true,
+      model: settings.model,
+      thinking: settings.thinking,
+      effort: settings.effort,
+      createdAt: now,
+      updatedAt: now,
+    );
+    await repository.saveConversation(conversation);
+    conversations = [conversation, ...conversations];
+    notifyListeners();
+    return conversation;
+  }
+
+  Future<void> rename(String id, String title) async {
+    final trimmed = title.trim();
+    if (trimmed.isEmpty) return;
+    await repository.touchConversation(id, title: trimmed);
+    conversations = conversations
+        .map(
+          (c) => c.id == id
+              ? c.copyWith(
+                  title: trimmed,
+                  titleAuto: false,
+                  updatedAt: DateTime.now(),
+                )
+              : c,
+        )
+        .toList();
+    notifyListeners();
+  }
+
+  Future<void> delete(String id) async {
+    await repository.deleteConversation(id);
+    conversations = conversations.where((c) => c.id != id).toList();
+    notifyListeners();
+  }
+
+  Future<void> togglePin(String id) async {
+    final index = conversations.indexWhere((c) => c.id == id);
+    if (index == -1) return;
+    final updated = conversations[index].copyWith(
+      pinned: !conversations[index].pinned,
+    );
+    await repository.saveConversation(updated);
+    conversations = [...conversations]..[index] = updated;
+    conversations.sort((a, b) {
+      if (a.pinned != b.pinned) return a.pinned ? -1 : 1;
+      return b.updatedAt.compareTo(a.updatedAt);
+    });
+    notifyListeners();
+  }
+
+  /// Обновляет карточку диалога в списке (после переименования из чата,
+  /// нового превью или смены модели).
+  void upsertLocal(Conversation conversation) {
+    final index = conversations.indexWhere((c) => c.id == conversation.id);
+    if (index == -1) {
+      conversations = [conversation, ...conversations];
+    } else {
+      conversations = [...conversations]..[index] = conversation;
+    }
+    conversations.sort((a, b) {
+      if (a.pinned != b.pinned) return a.pinned ? -1 : 1;
+      return b.updatedAt.compareTo(a.updatedAt);
+    });
+    notifyListeners();
+  }
+
+  Conversation? byId(String id) {
+    for (final conversation in conversations) {
+      if (conversation.id == id) return conversation;
+    }
+    return null;
+  }
+}

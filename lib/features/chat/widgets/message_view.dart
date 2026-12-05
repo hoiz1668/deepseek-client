@@ -1,0 +1,554 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../../../app/theme.dart';
+import '../../../core/billing/billing.dart';
+import '../../../core/storage/settings_controller.dart';
+import '../../../core/models/models.dart';
+import 'math_markdown.dart';
+import 'thinking_panel.dart';
+import 'tool_calls_panel.dart';
+
+class MessageView extends StatelessWidget {
+  const MessageView({
+    super.key,
+    required this.message,
+    required this.streaming,
+    required this.settings,
+    this.liveToolCalls = const [],
+    this.onRegenerate,
+  });
+
+  final ChatMessage message;
+  final bool streaming;
+  final SettingsController settings;
+  final List<Map<String, dynamic>> liveToolCalls;
+  final VoidCallback? onRegenerate;
+
+  @override
+  Widget build(BuildContext context) {
+    if (message.role == MessageRole.user) {
+      return _UserBubble(message: message);
+    }
+    return _AssistantMessage(
+      message: message,
+      streaming: streaming,
+      settings: settings,
+      liveToolCalls: liveToolCalls,
+      onRegenerate: onRegenerate,
+    );
+  }
+}
+
+class _UserBubble extends StatelessWidget {
+  const _UserBubble({required this.message});
+
+  final ChatMessage message;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final images = message.attachments.where((a) => a.isImage).toList();
+    final files = message.attachments.where((a) => !a.isImage).toList();
+    final hasText = message.content.trim().isNotEmpty;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Align(
+        alignment: Alignment.centerRight,
+        child: Container(
+          constraints: BoxConstraints(
+            maxWidth: MediaQuery.sizeOf(context).width * 0.84,
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+          decoration: BoxDecoration(
+            color: theme.colorScheme.surfaceContainerHighest,
+            borderRadius: const BorderRadius.only(
+              topLeft: Radius.circular(18),
+              topRight: Radius.circular(18),
+              bottomLeft: Radius.circular(18),
+              bottomRight: Radius.circular(6),
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (images.isNotEmpty)
+                Padding(
+                  padding: EdgeInsets.only(bottom: hasText || files.isNotEmpty ? 8 : 0),
+                  child: Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final image in images.take(4)) _ImageThumb(image: image),
+                    ],
+                  ),
+                ),
+              for (final file in files)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: _FileChip(attachment: file),
+                ),
+              if (hasText)
+                SelectableText(
+                  message.content,
+                  style: theme.textTheme.bodyMedium?.copyWith(fontSize: 15),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ImageThumb extends StatelessWidget {
+  const _ImageThumb({required this.image});
+
+  final Attachment image;
+
+  @override
+  Widget build(BuildContext context) {
+    final path = image.localPath;
+    final exists = path != null && File(path).existsSync();
+    if (!exists) {
+      return _FileChip(attachment: image);
+    }
+    return SizedBox(
+      width: 140,
+      height: 140,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(10),
+        child: Image.file(
+          File(path),
+          fit: BoxFit.cover,
+          errorBuilder: (_, __, ___) => _FileChip(attachment: image),
+        ),
+      ),
+    );
+  }
+}
+
+class _FileChip extends StatelessWidget {
+  const _FileChip({required this.attachment});
+
+  final Attachment attachment;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.brightness == Brightness.dark
+        ? AppColors.darkMuted
+        : AppColors.lightMuted;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: theme.dividerColor),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.description_outlined, size: 14, color: muted),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              attachment.filename,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall?.copyWith(fontSize: 12),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AssistantMessage extends StatelessWidget {
+  const _AssistantMessage({
+    required this.message,
+    required this.streaming,
+    required this.settings,
+    required this.liveToolCalls,
+    this.onRegenerate,
+  });
+
+  final ChatMessage message;
+  final bool streaming;
+  final SettingsController settings;
+  final List<Map<String, dynamic>> liveToolCalls;
+  final VoidCallback? onRegenerate;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.brightness == Brightness.dark
+        ? AppColors.darkMuted
+        : AppColors.lightMuted;
+
+    final hasContent = message.content.trim().isNotEmpty;
+    final isStreamingThis = streaming && message.status == MessageStatus.streaming;
+
+    final storedCalls = message.toolCalls;
+    final calls = isStreamingThis && liveToolCalls.isNotEmpty
+        ? liveToolCalls
+        : storedCalls;
+    final showLive = isStreamingThis && storedCalls.isEmpty;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (message.hasReasoning)
+            ThinkingPanel(
+              text: message.reasoning,
+              streaming: isStreamingThis && !hasContent,
+            ),
+          if (calls.isNotEmpty)
+            ToolCallsPanel(calls: calls, live: showLive),
+          if (message.status == MessageStatus.error)
+            _ErrorBlock(message: message, onRegenerate: onRegenerate)
+          else if (hasContent)
+            _Markdown(
+              text: message.content,
+              citations: message.citations,
+              streaming: isStreamingThis,
+            )
+          else if (isStreamingThis)
+            Row(
+              children: [
+                const SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(strokeWidth: 1.6),
+                ),
+                const SizedBox(width: 10),
+                Text(
+                  showLive ? 'Ищу в интернете…' : 'Думаю…',
+                  style: theme.textTheme.bodySmall?.copyWith(color: muted),
+                ),
+              ],
+            )
+          else if (message.status == MessageStatus.cancelled)
+            Text(
+              'Генерация остановлена',
+              style: theme.textTheme.bodySmall?.copyWith(color: muted),
+            ),
+          if (message.citations.isNotEmpty) _Sources(citations: message.citations),
+          if (!isStreamingThis && message.status != MessageStatus.error)
+            _Actions(
+              content: message.content,
+              usage: message.usage,
+              settings: settings,
+              onRegenerate: onRegenerate,
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Markdown extends StatelessWidget {
+  const _Markdown({
+    required this.text,
+    required this.citations,
+    required this.streaming,
+  });
+
+  final String text;
+  final List<Citation> citations;
+  final bool streaming;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    if (streaming && text.length > 8000) {
+      return SelectableText(text, style: theme.textTheme.bodyMedium);
+    }
+
+    return MarkdownWithMath(
+      data: _withCitationMarkers(text, citations),
+      styleSheet: _styleSheet(context),
+    );
+  }
+
+  /// Вставляет номера источников в текст по индексам из `annotations`.
+  String _withCitationMarkers(String text, List<Citation> citations) {
+    if (citations.isEmpty) return text;
+
+    final numbers = <String, int>{};
+    for (final citation in citations) {
+      numbers.putIfAbsent(citation.url, () => numbers.length + 1);
+    }
+
+    final ordered = [...citations]
+      ..sort((a, b) => b.endIndex.compareTo(a.endIndex));
+
+    var result = text;
+    for (final citation in ordered) {
+      if (citation.url.isEmpty) continue;
+      final index = citation.endIndex.clamp(0, result.length);
+      final number = numbers[citation.url]!;
+      final marker = _superscript(number);
+      final link = '[$marker](${citation.url})';
+      result = result.substring(0, index) + link + result.substring(index);
+    }
+    return result;
+  }
+
+  String _superscript(int number) {
+    const digits = '⁰¹²³⁴⁵⁶⁷⁸⁹';
+    if (number >= 0 && number <= 9) return digits[number];
+    return number.toString();
+  }
+
+  MarkdownStyleSheet _styleSheet(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final muted = isDark ? AppColors.darkMuted : AppColors.lightMuted;
+
+    return MarkdownStyleSheet(
+      p: theme.textTheme.bodyMedium?.copyWith(fontSize: 15, height: 1.5),
+      h1: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
+      h2: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+      h3: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+      a: const TextStyle(color: AppColors.accent),
+      em: const TextStyle(fontStyle: FontStyle.italic),
+      strong: const TextStyle(fontWeight: FontWeight.w700),
+      blockSpacing: 10,
+      listIndent: 22,
+      listBullet: theme.textTheme.bodyMedium,
+      blockquote: theme.textTheme.bodyMedium?.copyWith(color: muted),
+      blockquoteDecoration: BoxDecoration(
+        border: Border(
+          left: BorderSide(color: AppColors.accent.withValues(alpha: 0.6), width: 3),
+        ),
+      ),
+      blockquotePadding: const EdgeInsets.only(left: 12, top: 2, bottom: 2),
+      code: TextStyle(
+        fontFamily: 'monospace',
+        fontSize: 13.5,
+        backgroundColor: theme.colorScheme.surfaceContainerHighest,
+        color: isDark ? const Color(0xFFE6D9A2) : const Color(0xFF8A3B00),
+      ),
+      codeblockDecoration: BoxDecoration(
+        color: isDark ? const Color(0xFF111317) : const Color(0xFFF4F6F9),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: theme.dividerColor),
+      ),
+      codeblockPadding: const EdgeInsets.all(12),
+      horizontalRuleDecoration: BoxDecoration(
+        border: Border(top: BorderSide(color: theme.dividerColor)),
+      ),
+    );
+  }
+}
+
+class _Sources extends StatelessWidget {
+  const _Sources({required this.citations});
+
+  final List<Citation> citations;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.brightness == Brightness.dark
+        ? AppColors.darkMuted
+        : AppColors.lightMuted;
+
+    final seen = <String>{};
+    final unique = <Citation>[];
+    for (final citation in citations) {
+      if (seen.add(citation.url)) unique.add(citation);
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Источники',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: muted,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 4),
+          for (var i = 0; i < unique.length; i++)
+            InkWell(
+              onTap: () => launchUrl(
+                Uri.parse(unique[i].url),
+                mode: LaunchMode.externalApplication,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 3),
+                child: Text(
+                  '${i + 1}. ${unique[i].title}',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: AppColors.accent,
+                    fontSize: 12.5,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ErrorBlock extends StatelessWidget {
+  const _ErrorBlock({required this.message, this.onRegenerate});
+
+  final ChatMessage message;
+  final VoidCallback? onRegenerate;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFF3A2226),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFF5C2E34)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.error_outline,
+                size: 18,
+                color: Color(0xFFFF8A80),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  message.error ?? 'Не удалось получить ответ',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: const Color(0xFFFFC9C4),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (onRegenerate != null) ...[
+            const SizedBox(height: 8),
+            TextButton.icon(
+              onPressed: onRegenerate,
+              icon: const Icon(Icons.refresh, size: 16),
+              label: const Text('Повторить'),
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                minimumSize: const Size(0, 32),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _Actions extends StatelessWidget {
+  const _Actions({
+    required this.content,
+    required this.settings,
+    this.usage,
+    this.onRegenerate,
+  });
+
+  final String content;
+  final SettingsController settings;
+  final TokenUsage? usage;
+  final VoidCallback? onRegenerate;
+
+  @override
+  Widget build(BuildContext context) {
+    final muted = Theme.of(context).brightness == Brightness.dark
+        ? AppColors.darkMuted
+        : AppColors.lightMuted;
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 2),
+      child: Row(
+        children: [
+          if (content.trim().isNotEmpty)
+            _IconAction(
+              icon: Icons.copy_rounded,
+              tooltip: 'Копировать',
+              color: muted,
+              onTap: () async {
+                await Clipboard.setData(ClipboardData(text: content));
+                if (!context.mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Скопировано')),
+                );
+              },
+            ),
+          if (onRegenerate != null)
+            _IconAction(
+              icon: Icons.refresh_rounded,
+              tooltip: 'Перегенерировать',
+              color: muted,
+              onTap: onRegenerate!,
+            ),
+          const Spacer(),
+          if (usage != null && !usage!.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: Text(
+                '${formatTokens(usage!.totalTokens)} ток · '
+                '${formatCost(usd: usage!.costUsd, code: settings.currency, rates: settings.rates)}',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  fontSize: 11,
+                  color: muted.withValues(alpha: 0.85),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _IconAction extends StatelessWidget {
+  const _IconAction({
+    required this.icon,
+    required this.tooltip,
+    required this.color,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final Color color;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      onPressed: onTap,
+      tooltip: tooltip,
+      icon: Icon(icon, size: 17),
+      color: color,
+      visualDensity: VisualDensity.compact,
+      padding: const EdgeInsets.all(6),
+      constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+    );
+  }
+}

@@ -1,0 +1,180 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:http/http.dart' as http;
+import 'package:package_info_plus/package_info_plus.dart';
+import 'package:path_provider/path_provider.dart';
+
+class AppUpdate {
+  const AppUpdate({
+    required this.version,
+    required this.tag,
+    required this.notes,
+    required this.apkUrl,
+    this.sizeBytes = 0,
+    this.publishedAt,
+  });
+
+  final String version;
+  final String tag;
+  final String notes;
+  final String apkUrl;
+  final int sizeBytes;
+  final DateTime? publishedAt;
+}
+
+/// Обновления «по воздуху» через GitHub Releases.
+class UpdateService {
+  UpdateService({http.Client Function()? clientFactory})
+    : _clientFactory = clientFactory ?? http.Client.new;
+
+  static const String owner = 'hoiz1668';
+  static const String repo = 'deepseek-client';
+
+  static const String _lastCheckKey = 'update_last_check_v1';
+  static const Duration _checkInterval = Duration(hours: 24);
+
+  final http.Client Function() _clientFactory;
+  final FlutterSecureStorage _storage = const FlutterSecureStorage();
+
+  /// Возвращает обновление, если на GitHub есть релиз новее установленного.
+  Future<AppUpdate?> checkForUpdate({bool force = false}) async {
+    if (!force && !await _shouldCheck()) return null;
+    await _markChecked();
+
+    final client = _clientFactory();
+    try {
+      final response = await client
+          .get(
+            Uri.parse('https://api.github.com/repos/$owner/$repo/releases/latest'),
+            headers: {
+              'Accept': 'application/vnd.github+json',
+              'User-Agent': 'DeepChat-Android',
+            },
+          )
+          .timeout(const Duration(seconds: 20));
+
+      if (response.statusCode != 200) return null;
+
+      final json = jsonDecode(response.body);
+      if (json is! Map<String, dynamic>) return null;
+      if (json['draft'] == true) return null;
+
+      final tag = (json['tag_name'] as String? ?? '').trim();
+      final latest = _normalizeVersion(tag);
+      if (latest.isEmpty) return null;
+
+      final info = await PackageInfo.fromPlatform();
+      if (_compareVersions(latest, info.version) <= 0) return null;
+
+      final assets = json['assets'];
+      String? apkUrl;
+      var size = 0;
+      if (assets is List) {
+        for (final asset in assets) {
+          if (asset is! Map<String, dynamic>) continue;
+          final name = (asset['name'] as String? ?? '').toLowerCase();
+          if (name.endsWith('.apk')) {
+            apkUrl = asset['browser_download_url'] as String?;
+            size = asset['size'] as int? ?? 0;
+            break;
+          }
+        }
+      }
+      if (apkUrl == null) return null;
+
+      return AppUpdate(
+        version: latest,
+        tag: tag,
+        notes: (json['body'] as String? ?? '').trim(),
+        apkUrl: apkUrl,
+        sizeBytes: size,
+        publishedAt: DateTime.tryParse(json['published_at'] as String? ?? ''),
+      );
+    } catch (_) {
+      return null;
+    } finally {
+      client.close();
+    }
+  }
+
+  /// Скачивает APK релиза во временную папку.
+  Future<File> download(
+    AppUpdate update, {
+    void Function(double progress)? onProgress,
+  }) async {
+    final client = _clientFactory();
+    try {
+      final request = http.Request('GET', Uri.parse(update.apkUrl));
+      request.headers['User-Agent'] = 'DeepChat-Android';
+      final response = await client.send(request);
+      if (response.statusCode != 200) {
+        throw HttpException('Не удалось скачать обновление', uri: response.request?.url);
+      }
+
+      final dir = await getTemporaryDirectory();
+      final file = File('${dir.path}/deepchat-${update.version}.apk');
+      if (await file.exists()) await file.delete();
+
+      final total = response.contentLength ?? update.sizeBytes;
+      var received = 0;
+      final sink = file.openWrite();
+      try {
+        await for (final chunk in response.stream) {
+          sink.add(chunk);
+          received += chunk.length;
+          if (total > 0) onProgress?.call(received / total);
+        }
+      } finally {
+        await sink.close();
+      }
+      return file;
+    } finally {
+      client.close();
+    }
+  }
+
+  Future<bool> _shouldCheck() async {
+    try {
+      final raw = await _storage.read(key: _lastCheckKey);
+      if (raw == null) return true;
+      final at = DateTime.tryParse(raw);
+      if (at == null) return true;
+      return DateTime.now().difference(at) > _checkInterval;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  Future<void> _markChecked() async {
+    try {
+      await _storage.write(
+        key: _lastCheckKey,
+        value: DateTime.now().toIso8601String(),
+      );
+    } catch (_) {}
+  }
+
+  static String _normalizeVersion(String tag) {
+    var value = tag.trim();
+    if (value.startsWith('v') || value.startsWith('V')) {
+      value = value.substring(1);
+    }
+    final match = RegExp(r'^\d+(\.\d+)*').firstMatch(value);
+    return match?.group(0) ?? '';
+  }
+
+  static int _compareVersions(String a, String b) {
+    final left = a.split('.').map((e) => int.tryParse(e) ?? 0).toList();
+    final right = b.split('.').map((e) => int.tryParse(e) ?? 0).toList();
+    final length = left.length > right.length ? left.length : right.length;
+    for (var i = 0; i < length; i++) {
+      final l = i < left.length ? left[i] : 0;
+      final r = i < right.length ? right[i] : 0;
+      if (l != r) return l > r ? 1 : -1;
+    }
+    return 0;
+  }
+}

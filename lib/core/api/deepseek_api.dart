@@ -1,0 +1,336 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+
+import '../models/models.dart';
+import 'api_exception.dart';
+
+sealed class ChatEvent {
+  const ChatEvent();
+}
+
+class ReasoningDelta extends ChatEvent {
+  const ReasoningDelta(this.text);
+  final String text;
+}
+
+class ContentDelta extends ChatEvent {
+  const ContentDelta(this.text);
+  final String text;
+}
+
+/// Серверный tool начал шаг: поиск, открытие страницы или чтение ссылки.
+class ToolStepStarted extends ChatEvent {
+  const ToolStepStarted(this.call);
+  final Map<String, dynamic> call;
+}
+
+/// Шаг завершён — пришли источники, страница или ошибка.
+class ToolStepCompleted extends ChatEvent {
+  const ToolStepCompleted(this.call);
+  final Map<String, dynamic> call;
+}
+
+class ChatFinished extends ChatEvent {
+  const ChatFinished({
+    this.finishReason,
+    this.usage,
+    this.blocksJson,
+    this.citationsJson,
+  });
+
+  final String? finishReason;
+  final TokenUsage? usage;
+
+  /// Сырые `server_tool_calls` из финального чанка.
+  final String? blocksJson;
+
+  /// Сырые `annotations` с цитатами.
+  final String? citationsJson;
+}
+
+class ChatFailed extends ChatEvent {
+  const ChatFailed(this.message, {this.retryable = false});
+  final String message;
+
+  /// true, если сбой транспортный и запрос имеет смысл повторить:
+  /// сервер не успел ничего сгенерировать.
+  final bool retryable;
+}
+
+class ChatTurnRequest {
+  const ChatTurnRequest({
+    required this.apiKey,
+    required this.model,
+    required this.messages,
+    this.thinking = true,
+    this.effort = 'high',
+    this.webSearch = false,
+    this.maxTokens = 8192,
+  });
+
+  final String apiKey;
+  final String model;
+  final List<Map<String, dynamic>> messages;
+  final bool thinking;
+  final String effort;
+  final bool webSearch;
+  final int maxTokens;
+}
+
+class ChatSession {
+  ChatSession({required this.events, required Future<void> Function() stop})
+    : _stop = stop;
+
+  final Stream<ChatEvent> events;
+  final Future<void> Function() _stop;
+
+  Future<void> stop() => _stop();
+}
+
+class DeepSeekApi {
+  DeepSeekApi({http.Client Function()? clientFactory})
+    : _clientFactory = clientFactory ?? http.Client.new;
+
+  static const String baseUrl = 'https://api.deepseek.com';
+
+  final http.Client Function() _clientFactory;
+
+  Future<void> validateKey(String apiKey) => validateApiKey(apiKey);
+
+  ChatSession startChat(ChatTurnRequest request) {
+    final client = _clientFactory();
+    final controller = StreamController<ChatEvent>();
+    var disposed = false;
+
+    void emit(ChatEvent event) {
+      if (!disposed && !controller.isClosed) controller.add(event);
+    }
+
+    Future<void> dispose() async {
+      if (disposed) return;
+      disposed = true;
+      try {
+        client.close();
+      } catch (_) {}
+      if (!controller.isClosed) await controller.close();
+    }
+
+    Future<void> run() async {
+      try {
+        final httpRequest = http.Request(
+          'POST',
+          Uri.parse('$baseUrl/chat/completions'),
+        );
+        httpRequest.headers.addAll({
+          'Content-Type': 'application/json',
+          'Accept': 'text/event-stream',
+          'Authorization': 'Bearer ${request.apiKey}',
+        });
+        httpRequest.body = jsonEncode(_payload(request));
+
+        final response = await client.send(httpRequest);
+        if (response.statusCode != 200) {
+          final body = await response.stream.bytesToString();
+          throw ApiException.fromStatus(response.statusCode, body);
+        }
+
+        String? finishReason;
+        TokenUsage? usage;
+        String? blocksJson;
+        String? citationsJson;
+        final lines = response.stream
+            .transform(utf8.decoder)
+            .transform(const LineSplitter());
+
+        await for (final line in lines) {
+          if (disposed) break;
+          if (!line.startsWith('data:')) continue;
+          final data = line.substring(5).trim();
+          if (data.isEmpty) continue;
+          if (data == '[DONE]') break;
+
+          final Map<String, dynamic> chunk;
+          try {
+            chunk = jsonDecode(data) as Map<String, dynamic>;
+          } catch (_) {
+            continue;
+          }
+
+          final choices = chunk['choices'];
+          if (choices is List && choices.isNotEmpty) {
+            final choice = choices.first as Map<String, dynamic>;
+
+            // Прогресс серверных tools приходит отдельным полем рядом с delta.
+            final toolEvent = choice['server_tool_event'];
+            if (toolEvent is Map<String, dynamic>) {
+              final call = toolEvent['call'];
+              if (call is Map<String, dynamic>) {
+                switch (toolEvent['type']) {
+                  case 'call_started':
+                    emit(ToolStepStarted(call));
+                  case 'call_completed':
+                    emit(ToolStepCompleted(call));
+                }
+              }
+            }
+
+            final delta = choice['delta'];
+            if (delta is Map<String, dynamic>) {
+              final reasoning = delta['reasoning_content'];
+              if (reasoning is String && reasoning.isNotEmpty) {
+                emit(ReasoningDelta(reasoning));
+              }
+              final content = delta['content'];
+              if (content is String && content.isNotEmpty) {
+                emit(ContentDelta(content));
+              }
+              // Финальный чанк приносит полные блоки и цитаты.
+              final blocks = delta['server_tool_calls'];
+              if (blocks is List && blocks.isNotEmpty) {
+                blocksJson = jsonEncode(blocks);
+              }
+              final annotations = delta['annotations'];
+              if (annotations is List && annotations.isNotEmpty) {
+                citationsJson = jsonEncode(annotations);
+              }
+            }
+
+            final finish = choice['finish_reason'];
+            if (finish is String) finishReason = finish;
+          }
+
+          final rawUsage = chunk['usage'];
+          if (rawUsage is Map<String, dynamic>) {
+            final details = rawUsage['prompt_tokens_details'];
+            final detailMap = details is Map ? details : const {};
+            final cached =
+                (detailMap['cached_tokens'] as int?) ??
+                (detailMap['prompt_cache_hit_tokens'] as int?) ??
+                0;
+            usage = TokenUsage(
+              promptTokens: rawUsage['prompt_tokens'] as int? ?? 0,
+              completionTokens: rawUsage['completion_tokens'] as int? ?? 0,
+              totalTokens: rawUsage['total_tokens'] as int? ?? 0,
+              cacheHitTokens: cached,
+              cacheMissTokens:
+                  (detailMap['prompt_cache_miss_tokens'] as int?) ?? 0,
+              model: request.model,
+            );
+          }
+        }
+
+        emit(
+          ChatFinished(
+            finishReason: finishReason,
+            usage: usage,
+            blocksJson: blocksJson,
+            citationsJson: citationsJson,
+          ),
+        );
+      } on ApiException catch (error) {
+        emit(ChatFailed(error.message));
+      } catch (error) {
+        emit(ChatFailed(_friendlyError(error), retryable: true));
+      } finally {
+        await dispose();
+      }
+    }
+
+    unawaited(run());
+
+    return ChatSession(events: controller.stream, stop: dispose);
+  }
+
+  /// Загружает файл в Files API и возвращает вложение с его `file_id`.
+  Future<Attachment> uploadFile({
+    required String apiKey,
+    required String path,
+    required String filename,
+    String? mime,
+    bool isImage = false,
+  }) async {
+    final client = _clientFactory();
+    try {
+      final request = http.MultipartRequest('POST', Uri.parse('$baseUrl/files'));
+      request.headers['Authorization'] = 'Bearer $apiKey';
+      // purpose должен идти до file — multipart-поля отправляются первыми.
+      request.fields['purpose'] = _purposeFor(filename, isImage: isImage);
+      request.files.add(
+        await http.MultipartFile.fromPath('file', path, filename: filename),
+      );
+
+      final response = await client
+          .send(request)
+          .timeout(const Duration(minutes: 5));
+      final body = await response.stream.bytesToString();
+      if (response.statusCode != 200) {
+        throw ApiException.fromStatus(response.statusCode, body);
+      }
+      final json = jsonDecode(body) as Map<String, dynamic>;
+      return Attachment(
+        fileId: json['id'] as String? ?? '',
+        filename: json['filename'] as String? ?? filename,
+        mime: mime,
+        bytes: json['bytes'] as int? ?? 0,
+        isImage: isImage,
+        localPath: path,
+      );
+    } finally {
+      client.close();
+    }
+  }
+
+  static String _purposeFor(String filename, {required bool isImage}) {
+    if (isImage) return 'user_data';
+    final ext = filename.contains('.')
+        ? filename.split('.').last.toLowerCase()
+        : '';
+    const rich = {'pdf', 'doc', 'docx', 'ppt', 'pptx'};
+    if (rich.contains(ext)) return 'rich_layout_recognition';
+    return 'user_data';
+  }
+
+  Map<String, dynamic> _payload(ChatTurnRequest request) {
+    return {
+      'model': request.model,
+      'messages': request.messages,
+      'stream': true,
+      'stream_options': {'include_usage': true},
+      'max_tokens': request.maxTokens,
+      'thinking': {'type': request.thinking ? 'enabled' : 'disabled'},
+      if (request.thinking) 'reasoning_effort': request.effort,
+      if (request.webSearch)
+        'tools': [
+          {'type': 'deepseek_web_search', 'name': 'deepseek_web_search'},
+          {'type': 'deepseek_read_url', 'name': 'deepseek_read_url'},
+        ],
+    };
+  }
+
+  String _friendlyError(Object error) {
+    if (kDebugMode) {
+      debugPrint('DeepSeek transport error: $error');
+    }
+    if (error is SocketException) {
+      return 'Нет соединения с интернетом. Проверьте сеть и повторите.';
+    }
+    if (error is TimeoutException) {
+      return 'Сервер не ответил вовремя. Попробуйте ещё раз.';
+    }
+    if (error is HandshakeException || error is TlsException) {
+      return 'Соединение прервалось. Попробуйте ещё раз.';
+    }
+    final text = error.toString();
+    if (text.contains('DECRYPT') ||
+        text.contains('ClientException') ||
+        text.contains('Connection closed') ||
+        text.contains('Connection reset')) {
+      return 'Соединение прервалось. Попробуйте ещё раз.';
+    }
+    return 'Не удалось получить ответ: $error';
+  }
+}
