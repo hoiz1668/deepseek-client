@@ -526,6 +526,26 @@ class AssistantMarkdown extends StatefulWidget {
   State<AssistantMarkdown> createState() => _AssistantMarkdownState();
 }
 
+/// Небольшой LRU-кэш отрисованного markdown.
+///
+/// ListView уничтожает ушедшие из вида элементы, и при возврате markdown
+/// парсился бы заново. Кэш живёт между элементами, поэтому повторный показ
+/// сообщения не запускает парсер: это главная причина рывков при прокрутке
+/// длинных чатов.
+final Map<int, Widget> _renderedMarkdown = <int, Widget>{};
+const int _markdownCacheLimit = 12;
+const int _markdownCacheMaxLength = 8000;
+
+Widget _rememberMarkdown(int key, Widget widget) {
+  // Перезапись сдвигает запись в конец: так вытесняется самый старый.
+  _renderedMarkdown.remove(key);
+  _renderedMarkdown[key] = widget;
+  if (_renderedMarkdown.length > _markdownCacheLimit) {
+    _renderedMarkdown.remove(_renderedMarkdown.keys.first);
+  }
+  return widget;
+}
+
 class _AssistantMarkdownState extends State<AssistantMarkdown> {
   String? _cachedText;
   List<Citation>? _cachedCitations;
@@ -544,6 +564,26 @@ class _AssistantMarkdownState extends State<AssistantMarkdown> {
         _cachedStreaming == widget.streaming &&
         identical(_cachedTheme, theme)) {
       return _cachedWidget!;
+    }
+
+    // Элемент списка мог быть уничтожен при прокрутке — забираем готовую
+    // отрисовку из общего кэша, не парся текст повторно.
+    final cacheKey = Object.hash(
+      identityHashCode(widget.text),
+      identityHashCode(widget.citations),
+      widget.streaming,
+      identityHashCode(theme),
+    );
+    if (!widget.streaming) {
+      final shared = _renderedMarkdown[cacheKey];
+      if (shared != null) {
+        _cachedText = widget.text;
+        _cachedCitations = widget.citations;
+        _cachedStreaming = widget.streaming;
+        _cachedTheme = theme;
+        _cachedWidget = shared;
+        return shared;
+      }
     }
 
     // Markdown рендерится и во время стрима: иначе пользователь видит
@@ -567,8 +607,13 @@ class _AssistantMarkdownState extends State<AssistantMarkdown> {
     _cachedCitations = widget.citations;
     _cachedStreaming = widget.streaming;
     _cachedTheme = theme;
-    _cachedWidget = result;
-    return result;
+    // Запоминаем только готовые короткие ответы: живой текст меняется каждый
+    // тик, а очень длинные виджеты занимали бы слишком много памяти.
+    _cachedWidget = !widget.streaming &&
+            widget.text.length <= _markdownCacheMaxLength
+        ? _rememberMarkdown(cacheKey, result)
+        : result;
+    return _cachedWidget!;
   }
 
   /// Вставляет номера источников в текст по индексам из `annotations`.

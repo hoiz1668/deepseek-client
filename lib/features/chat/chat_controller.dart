@@ -132,7 +132,7 @@ class ChatController extends ChangeNotifier {
   int _streamGeneration = 0;
   int _transportRetries = 0;
 
-  bool get _toolsActive => settings.tools && !conversation.webSearch;
+  bool get _toolsActive => settings.tools;
 
   /// true только для пустого черновика, созданного этой сессией. Именно
   /// это, а не `messages.isEmpty`, даёт право удалить разговор при переходе
@@ -1502,8 +1502,13 @@ class ChatController extends ChangeNotifier {
     _trackMessage(message);
     await repository.saveMessage(message);
     if (_disposed) return;
-    await _refreshUsageTotals();
-    if (_disposed) return;
+    // Не пересчитываем расход всего чата после каждого ответа: на тысячах
+    // сообщений это O(n) чтение и разбор JSON в конце каждой генерации.
+    // Достаточно добавить стоимость нового ответа к уже известному итогу.
+    if (usage != null && _usageTotalsLoaded) {
+      _totalTokensCache += usage.totalTokens;
+      _totalCostCache += usage.costUsd;
+    }
     await repository.touchConversation(
       conversation.id,
       preview: content.isEmpty ? null : _previewFor(content),

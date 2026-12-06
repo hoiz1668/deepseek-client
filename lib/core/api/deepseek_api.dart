@@ -177,7 +177,7 @@ class DeepSeekApi {
         });
         // Сериализация полной истории может занимать десятки миллисекунд
         // на 1M контекста — уводим её с UI-изолята.
-        httpRequest.body = await compute(_encodeJsonBody, _payload(request));
+        httpRequest.body = await compute(_encodeChatBody, request);
 
         final response = await client
             .send(httpRequest)
@@ -410,7 +410,7 @@ class DeepSeekApi {
     return 'user_data';
   }
 
-  Map<String, dynamic> _payload(ChatTurnRequest request) {
+  static Map<String, dynamic> _payload(ChatTurnRequest request) {
     return {
       'model': request.model,
       'messages': request.messages,
@@ -419,17 +419,21 @@ class DeepSeekApi {
       'max_tokens': request.maxTokens,
       'thinking': {'type': request.thinking ? 'enabled' : 'disabled'},
       if (request.thinking) 'reasoning_effort': request.effort,
-      if (request.webSearch)
+      if (request.webSearch || request.tools.isNotEmpty)
         'tools': [
-          {'type': 'deepseek_web_search', 'name': 'deepseek_web_search'},
-          {'type': 'deepseek_read_url', 'name': 'deepseek_read_url'},
-        ]
-      else if (request.tools.isNotEmpty)
-        'tools': request.tools,
+          if (request.webSearch) ...[
+            {'type': 'deepseek_web_search', 'name': 'deepseek_web_search'},
+            {'type': 'deepseek_read_url', 'name': 'deepseek_read_url'},
+          ],
+          ...request.tools,
+        ],
     };
   }
 
-  static String _encodeJsonBody(Object? value) => jsonEncode(value);
+  /// Сборка тела запроса вместе с сериализацией выполняется в фоне: на
+  /// длинном чате это O(n) по числу сообщений и иначе подвешивает UI.
+  static String _encodeChatBody(ChatTurnRequest request) =>
+      jsonEncode(_payload(request));
 
   String _friendlyError(Object error) {
     if (kDebugMode) {

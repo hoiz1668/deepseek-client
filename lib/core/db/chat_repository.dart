@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
+
 import '../models/models.dart';
 import 'app_database.dart';
 
@@ -271,19 +273,29 @@ class ChatRepository {
 
   /// Суммарный расход без создания объектов на каждое сообщение.
   Future<({int tokens, double cost})> usageTotals(String conversationId) async {
+    // Читаем только колонку usage_json: разбор JSON уводим в изолят, иначе
+    // на длинном чате (тысячи сообщений) UI-поток замирает при открытии.
     final rows = await _db.db.query(
       'messages',
       columns: ['usage_json'],
       where: 'conversation_id = ?',
       whereArgs: [conversationId],
     );
+    final raw = <String>[
+      for (final row in rows)
+        if (row['usage_json'] case final String value when value.isNotEmpty)
+          value,
+    ];
+    if (raw.isEmpty) return (tokens: 0, cost: 0.0);
+    return compute(_sumUsageTotals, raw);
+  }
+
+  static ({int tokens, double cost}) _sumUsageTotals(List<String> raw) {
     var tokens = 0;
     var cost = 0.0;
-    for (final row in rows) {
-      final raw = row['usage_json'] as String?;
-      if (raw == null || raw.isEmpty) continue;
+    for (final value in raw) {
       try {
-        final usage = TokenUsage.tryParse(jsonDecode(raw));
+        final usage = TokenUsage.tryParse(jsonDecode(value));
         if (usage == null) continue;
         tokens += usage.totalTokens;
         cost += usage.costUsd;

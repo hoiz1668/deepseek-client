@@ -643,17 +643,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                       )
                     : const SizedBox(width: double.infinity),
               ),
-              if (controller.conversation.webSearch &&
-                  controller.settings.tools)
-                Padding(
-                  padding: EdgeInsets.fromLTRB(horizontalPadding, 0, 16, 4),
-                  child: Text(
-                    context.l10n.t('chat.webSearchToolsUnavailable'),
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ),
               Composer(
                 thinking: controller.conversation.thinking,
                 model: controller.conversation.model,

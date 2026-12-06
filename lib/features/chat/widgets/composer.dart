@@ -198,6 +198,8 @@ class _ComposerState extends State<Composer> {
         AppFeedback.light();
         widget.onMicTap();
       },
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints.tightFor(width: 36, height: 40),
       icon: Icon(
         widget.listening ? Icons.mic : Icons.mic_none_rounded,
         size: 20,
@@ -213,6 +215,8 @@ class _ComposerState extends State<Composer> {
               AppFeedback.light();
               widget.onPickAttachment();
             },
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints.tightFor(width: 36, height: 40),
       icon: const Icon(Icons.attach_file_rounded, size: 20),
       color: muted,
       visualDensity: VisualDensity.compact,
@@ -284,8 +288,9 @@ class _ComposerState extends State<Composer> {
                   )
                 : const SizedBox(width: double.infinity),
           ),
-          if (widget.attachments.any((a) => a.isImage) &&
-              widget.model != 'deepseek-flash')
+          // Подсказка не зависит от выбранной модели: иначе переключение
+          // Flash/Pro добавляло строку и сдвигало всю нижнюю панель.
+          if (widget.attachments.any((a) => a.isImage))
             Padding(
               padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
               child: Text(
@@ -398,13 +403,17 @@ class _AttachmentChip extends StatelessWidget {
                       children: [
                         const Icon(Icons.description_outlined, size: 18),
                         const SizedBox(height: 4),
-                        Text(
-                          attachment.filename,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.center,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            fontSize: 8.5,
+                        // Flexible, иначе при шрифте 200% подпись распирает
+                        // фиксированный чип и RenderFlex переполняется.
+                        Flexible(
+                          child: Text(
+                            attachment.filename,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              fontSize: 8.5,
+                            ),
                           ),
                         ),
                       ],

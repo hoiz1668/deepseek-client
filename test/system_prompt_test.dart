@@ -39,6 +39,20 @@ void main() {
       expect(tools, isNot(contains('get_current_time')));
     });
 
+    test('веб-поиск и локальные инструменты перечислены вместе', () {
+      final tools = describeAvailableTools(localTools: true, webSearch: true);
+
+      expect(tools, contains('deepseek_web_search'));
+      expect(tools, contains('deepseek_read_url'));
+      expect(tools, contains('get_current_time'));
+      expect(tools, contains('calculate'));
+      expect(tools, contains('read_local_file'));
+      expect(tools, contains('save_file'));
+      // Раньше здесь была строка о недоступности локальных инструментов.
+      expect(tools, isNot(contains('недоступны')));
+      expect(tools, isNot(contains('unavailable')));
+    });
+
     test('честно сообщает об отключённых инструментах', () {
       final prompt = renderSystemPrompt(
         template: kDefaultSystemPrompt,

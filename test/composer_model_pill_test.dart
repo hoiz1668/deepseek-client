@@ -1,3 +1,4 @@
+import 'package:ownkey/core/models/models.dart';
 import 'package:ownkey/features/chat/widgets/composer.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,8 +8,9 @@ Future<void> _pumpComposer(
   required String model,
   double width = 360,
   double textScale = 1,
+  List<Attachment> attachments = const [],
 }) async {
-  tester.view.physicalSize = Size(width, 640);
+  tester.view.physicalSize = Size(width, 900);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
 
@@ -31,7 +33,7 @@ Future<void> _pumpComposer(
           webSearch: false,
           streaming: false,
           uploading: false,
-          attachments: const [],
+          attachments: attachments,
           uploads: const [],
           onSend: (_) async => true,
           onStop: () {},
@@ -52,26 +54,46 @@ Future<void> _pumpComposer(
 }
 
 void main() {
-  // Переключение Flash → Pro раньше меняло ширину пилюли модели, из-за чего
-  // соседние элементы и весь нижний ряд «прыгали». Ширина подписи теперь
-  // фиксирована по самому длинному названию.
+  const image = Attachment(
+    fileId: 'f1',
+    filename: 'photo.png',
+    isImage: true,
+  );
+
+  // Переключение Flash → Pro раньше меняло ширину пилюли модели и добавляло
+  // строку про изображения, из-за чего нижняя панель «прыгала».
   for (final scale in [1.0, 2.0]) {
     testWidgets('смена модели не двигает нижнюю панель (шрифт ×$scale)', (
       tester,
     ) async {
-      await _pumpComposer(tester, model: 'deepseek-flash', textScale: scale);
-      final flashChevron = tester.getTopLeft(find.byIcon(Icons.expand_more));
-      final flashThinking = tester.getTopLeft(find.text('DeepThink'));
-      final flashHeight = tester.getSize(find.byType(Composer)).height;
+      for (final attachments in [
+        const <Attachment>[],
+        const [image],
+      ]) {
+        await _pumpComposer(
+          tester,
+          model: 'deepseek-flash',
+          textScale: scale,
+          attachments: attachments,
+        );
+        final flashChevron = tester.getTopLeft(find.byIcon(Icons.expand_more));
+        final flashThinking = tester.getTopLeft(find.text('DeepThink'));
+        final flashHeight = tester.getSize(find.byType(Composer)).height;
 
-      await _pumpComposer(tester, model: 'deepseek-v4-pro', textScale: scale);
-      final proChevron = tester.getTopLeft(find.byIcon(Icons.expand_more));
-      final proThinking = tester.getTopLeft(find.text('DeepThink'));
-      final proHeight = tester.getSize(find.byType(Composer)).height;
+        await _pumpComposer(
+          tester,
+          model: 'deepseek-v4-pro',
+          textScale: scale,
+          attachments: attachments,
+        );
+        final proChevron = tester.getTopLeft(find.byIcon(Icons.expand_more));
+        final proThinking = tester.getTopLeft(find.text('DeepThink'));
+        final proHeight = tester.getSize(find.byType(Composer)).height;
 
-      expect(proChevron, flashChevron, reason: 'пилюля модели той же ширины');
-      expect(proThinking, flashThinking, reason: 'соседние пилюли не съехали');
-      expect(proHeight, flashHeight, reason: 'панель не меняет высоту');
+        expect(proChevron, flashChevron, reason: 'пилюля модели той же ширины');
+        expect(proThinking, flashThinking, reason: 'соседние пилюли не съехали');
+        expect(proHeight, flashHeight, reason: 'панель не меняет высоту');
+      }
     });
   }
 }

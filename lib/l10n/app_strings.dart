@@ -169,9 +169,6 @@ const Map<String, Map<String, String>> _strings = {
     'chat.suggestion2': 'Составь план тренировок на неделю для новичка',
     'chat.suggestion3': 'Помоги разобраться с ошибкой в коде на Dart',
     'chat.suggestion4': 'Что важно учесть при выборе смартфона?',
-    'chat.webSearchToolsUnavailable':
-        'Веб-поиск включён: локальные инструменты (время, калькулятор, файлы) '
-        'недоступны.',
     'chat.preparing': 'Готовлю ответ…',
     'chat.thinking': 'Думаю…',
     'chat.searching': 'Ищу в интернете…',
@@ -751,9 +748,6 @@ const Map<String, Map<String, String>> _strings = {
     'chat.suggestion2': 'Make a one-week workout plan for a beginner',
     'chat.suggestion3': 'Help me fix a bug in Dart code',
     'chat.suggestion4': 'What should I consider when choosing a phone?',
-    'chat.webSearchToolsUnavailable':
-        'Web search is on: local tools (time, calculator, files) are '
-        'unavailable.',
     'chat.preparing': 'Preparing an answer…',
     'chat.thinking': 'Thinking…',
     'chat.searching': 'Searching the web…',

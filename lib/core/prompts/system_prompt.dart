@@ -121,16 +121,6 @@ String describeAvailableTools({
               'настройках.';
   }
 
-  if (webSearch) {
-    lines.add(
-      english
-          ? 'Local time, calculator and file tools are unavailable while web '
-                'search is on.'
-          : 'Клиентские инструменты времени, калькулятора и файлов при '
-                'включённом веб-поиске недоступны.',
-    );
-  }
-
   return lines.join('\n');
 }
 
