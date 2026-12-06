@@ -11,22 +11,19 @@ A Flutter client that talks to `api.deepseek.com` directly. No account with us, 
 [![Flutter](https://img.shields.io/badge/Flutter-3.50-02569B.svg)](https://flutter.dev)
 
 <p align="center">
-  <img src="docs/screenshots/01-onboarding.png" width="220" alt="Onboarding">
-  <img src="docs/screenshots/02-math.png" width="220" alt="LaTeX rendering">
-  <img src="docs/screenshots/03-web-search.png" width="220" alt="Web search with citations">
+  <img src="docs/screenshots/01-new-chat.png" width="220" alt="New chat with prompt suggestions">
+  <img src="docs/screenshots/02-settings-dark.png" width="220" alt="Settings in the OLED theme">
+  <img src="docs/screenshots/03-settings-light.png" width="220" alt="Settings in the light theme">
 </p>
 <p align="center">
-  <img src="docs/screenshots/04-files.png" width="220" alt="PDF analysis">
-  <img src="docs/screenshots/05-usage.png" width="220" alt="Token usage and cost">
-  <img src="docs/screenshots/06-settings.png" width="220" alt="Settings">
+  <img src="docs/screenshots/04-usage.png" width="220" alt="Token usage and cost per chat">
+  <img src="docs/screenshots/05-attachments.png" width="340" alt="Files and photos attachment menu">
 </p>
 <p align="center">
-  <img src="docs/screenshots/07-status.png" width="220" alt="Live API health status">
-  <img src="docs/screenshots/08-drawer.png" width="220" alt="Chat history with animated delete">
-  <img src="docs/screenshots/09-import.png" width="220" alt="DeepSeek ZIP import progress">
+  <img src="docs/screenshots/06-tablet-adaptive.png" width="520" alt="Adaptive two-pane tablet layout">
 </p>
 <p align="center">
-  <img src="docs/screenshots/10-tablet-adaptive.png" width="520" alt="Adaptive two-pane tablet layout">
+  <img src="docs/screenshots/07-export.png" width="520" alt="Export and import chat history">
 </p>
 
 ## Features
