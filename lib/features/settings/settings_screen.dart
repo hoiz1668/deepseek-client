@@ -18,6 +18,7 @@ import '../../core/network/safe_link_launcher.dart';
 import '../../core/prompts/system_prompt.dart';
 import '../../core/storage/attachment_file_cleaner.dart';
 import '../../core/storage/settings_controller.dart';
+import '../../core/text/input_text.dart';
 import '../../l10n/app_strings.dart';
 import '../update/update_dialog.dart';
 
@@ -106,21 +107,33 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           autocorrect: false,
           enableSuggestions: false,
           decoration: InputDecoration(hintText: l10n.t('onboarding.keyHint')),
+          onSubmitted: (value) {
+            if (!isBlankText(value)) Navigator.pop(context, value.trim());
+          },
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
             child: Text(l10n.t('common.cancel')),
           ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, controller.text.trim()),
-            child: Text(l10n.t('settings.saveKeyAction')),
+          ValueListenableBuilder<TextEditingValue>(
+            valueListenable: controller,
+            builder: (context, value, _) {
+              return FilledButton(
+                // Пустой ключ нельзя «сохранить»: раньше диалог молча
+                // закрывался без объяснения.
+                onPressed: isBlankText(value.text)
+                    ? null
+                    : () => Navigator.pop(context, value.text.trim()),
+                child: Text(l10n.t('settings.saveKeyAction')),
+              );
+            },
           ),
         ],
       ),
     );
     controller.dispose();
-    if (result == null || result.isEmpty || !mounted) return;
+    if (result == null || isBlankText(result) || !mounted) return;
 
     final messenger = ScaffoldMessenger.of(context);
     showDialog(
@@ -338,8 +351,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       context: context,
       builder: (context) {
         final theme = Theme.of(context);
-        final height = (MediaQuery.sizeOf(context).height * 0.42)
-            .clamp(180.0, 360.0)
+        final screenHeight = MediaQuery.sizeOf(context).height;
+        // В ландшафте с клавиатурой диалог должен ужиматься, а не
+        // рисовать кнопки поверх поля ввода.
+        final height = (screenHeight * (screenHeight < 600 ? 0.28 : 0.42))
+            .clamp(120.0, 360.0)
             .toDouble();
         // Диалог не должен требовать больше ширины, чем есть на телефоне
         // с крупным системным шрифтом.
@@ -347,6 +363,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             .clamp(240.0, 420.0)
             .toDouble();
         return AlertDialog(
+          // Контент прокручивается, а ряд действий остаётся закреплённым
+          // над клавиатурой.
+          scrollable: true,
           title: Text(l10n.t('settings.sectionPrompt')),
           content: SizedBox(
             width: width,
@@ -859,7 +878,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     ),
                     Padding(
                       padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-                      child: Row(
+                      // Wrap, а не Row: при системном шрифте 200% кнопка
+                      // «Вернуть по умолчанию» раньше обрезалась справа.
+                      child: Wrap(
+                        spacing: 4,
+                        runSpacing: 4,
                         children: [
                           TextButton(
                             onPressed: () {

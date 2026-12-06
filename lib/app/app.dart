@@ -9,6 +9,7 @@ import '../features/home/home_screen.dart';
 import '../features/onboarding/onboarding_screen.dart';
 import 'app_services.dart';
 import 'theme.dart';
+import 'widgets/adaptive_layout.dart';
 
 class OwnkeyApp extends ConsumerWidget {
   const OwnkeyApp({super.key});
@@ -55,9 +56,21 @@ class OwnkeyApp extends ConsumerWidget {
                           ? Brightness.light
                           : Brightness.dark,
                     );
-            return AnnotatedRegion<SystemUiOverlayStyle>(
-              value: overlay,
-              child: child ?? const SizedBox.shrink(),
+            // Snackbar'ы на планшете не должны растягиваться на всю
+            // ширину и перекрывать список чатов. На телефоне оставляем
+            // стандартные отступы (width: null).
+            final wide = AppBreakpoints.isTablet(MediaQuery.sizeOf(context));
+            final theme = Theme.of(context);
+            return Theme(
+              data: theme.copyWith(
+                snackBarTheme: theme.snackBarTheme.copyWith(
+                  width: wide ? 560 : null,
+                ),
+              ),
+              child: AnnotatedRegion<SystemUiOverlayStyle>(
+                value: overlay,
+                child: child ?? const SizedBox.shrink(),
+              ),
             );
           },
           home: ValueListenableBuilder<bool>(

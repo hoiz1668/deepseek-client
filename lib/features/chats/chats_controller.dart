@@ -83,7 +83,9 @@ class ChatsController extends ChangeNotifier {
       updatedAt: now,
     );
     await repository.saveConversation(conversation);
-    conversations = [conversation, ...conversations];
+    // Пустой черновик не показываем в истории до первого сообщения.
+    // Строка в БД нужна для сохранения сообщений и переживания перехода
+    // между чатами, но в списке она появится только вместе с превью.
     notifyListeners();
     return conversation;
   }
@@ -138,6 +140,9 @@ class ChatsController extends ChangeNotifier {
     _invalidateSearch();
     final index = conversations.indexWhere((c) => c.id == conversation.id);
     if (index == -1) {
+      // Смена модели/DeepThink у пустого черновика не должна добавлять его
+      // в историю: чат появляется там только после первого сообщения.
+      if (conversation.preview.trim().isEmpty) return;
       conversations = [conversation, ...conversations];
     } else {
       conversations = [...conversations]..[index] = conversation;

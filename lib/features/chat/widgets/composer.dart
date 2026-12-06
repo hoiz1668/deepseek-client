@@ -6,6 +6,7 @@ import '../../../app/widgets/adaptive_layout.dart';
 import '../../../app/widgets/press_scale.dart';
 import '../../../core/feedback/app_feedback.dart';
 import '../../../core/models/models.dart';
+import '../../../core/text/input_text.dart';
 import '../../../l10n/app_strings.dart';
 import '../chat_controller.dart';
 
@@ -31,6 +32,7 @@ class Composer extends StatefulWidget {
     required this.controller,
     required this.listening,
     required this.onMicTap,
+    this.compact = false,
   });
 
   final bool thinking;
@@ -53,6 +55,10 @@ class Composer extends StatefulWidget {
   final bool listening;
   final VoidCallback onMicTap;
 
+  /// Ландшафт телефона с открытой клавиатурой: места мало, поэтому
+  /// уменьшаем отступы и ограничиваем высоту поля.
+  final bool compact;
+
   @override
   State<Composer> createState() => _ComposerState();
 }
@@ -69,7 +75,7 @@ class _ComposerState extends State<Composer> {
 
   Future<void> _send() async {
     final original = widget.controller.text;
-    final text = original.trim();
+    final text = stripInvisibleFormatting(original).trim();
     if ((text.isEmpty && widget.attachments.isEmpty) ||
         widget.streaming ||
         widget.uploading) {
@@ -131,7 +137,11 @@ class _ComposerState extends State<Composer> {
     final expanded = AppBreakpoints.isExpanded(size);
     // В горизонтальной ориентации телефона шестистрочное поле съедает
     // почти весь экран при открытой клавиатуре.
-    final maxLines = size.height < 520 ? 3 : 6;
+    final maxLines = widget.compact
+        ? 2
+        : size.height < 520
+        ? 3
+        : 6;
 
     final hasAttachments =
         widget.attachments.isNotEmpty ||
@@ -228,7 +238,7 @@ class _ComposerState extends State<Composer> {
           streaming: widget.streaming,
           enabled:
               !widget.uploading &&
-              (value.text.trim().isNotEmpty || widget.attachments.isNotEmpty),
+              (!isBlankText(value.text) || widget.attachments.isNotEmpty),
           onSend: _send,
           onStop: widget.onStop,
         );
@@ -240,9 +250,9 @@ class _ComposerState extends State<Composer> {
       curve: Curves.easeOutCubic,
       margin: EdgeInsets.fromLTRB(
         expanded ? 20 : 12,
-        4,
+        widget.compact ? 2 : 4,
         expanded ? 20 : 12,
-        10,
+        widget.compact ? 4 : 10,
       ),
       decoration: BoxDecoration(
         gradient: LinearGradient(
@@ -290,7 +300,7 @@ class _ComposerState extends State<Composer> {
           ),
           // Подсказка не зависит от выбранной модели: иначе переключение
           // Flash/Pro добавляло строку и сдвигало всю нижнюю панель.
-          if (widget.attachments.any((a) => a.isImage))
+          if (!widget.compact && widget.attachments.any((a) => a.isImage))
             Padding(
               padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
               child: Text(
@@ -299,7 +309,7 @@ class _ComposerState extends State<Composer> {
               ),
             ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
+            padding: EdgeInsets.fromLTRB(14, widget.compact ? 4 : 10, 14, 0),
             child: TextField(
               controller: widget.controller,
               focusNode: _focus,
@@ -321,7 +331,12 @@ class _ComposerState extends State<Composer> {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(4, 6, 8, 8),
+            padding: EdgeInsets.fromLTRB(
+              4,
+              widget.compact ? 2 : 6,
+              8,
+              widget.compact ? 4 : 8,
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -562,6 +577,9 @@ class _Pill extends StatelessWidget {
         child: InkWell(
           onTap: onTap,
           onLongPress: onLongPress,
+          // Не перехватываем фокус у поля ввода: иначе на части устройств
+          // нажатие на DeepThink/веб-поиск закрывало клавиатуру.
+          canRequestFocus: false,
           borderRadius: BorderRadius.circular(20),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 240),
@@ -660,12 +678,7 @@ class _ModelPill extends StatelessWidget {
                     maintainState: true,
                     child: Text('Flash', style: labelStyle),
                   ),
-                  Text(
-                    label,
-                    style: labelStyle,
-                    maxLines: 1,
-                    softWrap: false,
-                  ),
+                  Text(label, style: labelStyle, maxLines: 1, softWrap: false),
                 ],
               ),
               Icon(Icons.expand_more, size: 14, color: muted),
@@ -714,11 +727,7 @@ class _SendButton extends StatelessWidget {
                   AppFeedback.medium();
                   onStop();
                 },
-                child: Icon(
-                  Icons.stop_rounded,
-                  color: accent,
-                  size: 22,
-                ),
+                child: Icon(Icons.stop_rounded, color: accent, size: 22),
               ),
             ),
           ),
@@ -741,9 +750,7 @@ class _SendButton extends StatelessWidget {
             duration: const Duration(milliseconds: 260),
             curve: Curves.easeOutCubic,
             decoration: BoxDecoration(
-              color: active
-                  ? accent
-                  : accent.withValues(alpha: 0.18),
+              color: active ? accent : accent.withValues(alpha: 0.18),
               shape: BoxShape.circle,
               boxShadow: [
                 if (active)
@@ -762,9 +769,7 @@ class _SendButton extends StatelessWidget {
                 onTap: active ? onSend : null,
                 child: Icon(
                   Icons.arrow_upward_rounded,
-                  color: active
-                      ? onAccent
-                      : muted.withValues(alpha: 0.45),
+                  color: active ? onAccent : muted.withValues(alpha: 0.45),
                   size: 21,
                 ),
               ),

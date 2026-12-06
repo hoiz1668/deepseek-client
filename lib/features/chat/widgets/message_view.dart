@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 
+import '../../../app/widgets/app_bottom_sheet.dart';
 import '../../../core/billing/billing.dart';
 import '../../../core/feedback/app_feedback.dart';
 import '../../../core/network/safe_link_launcher.dart';
@@ -93,9 +94,8 @@ class _UserBubble extends StatelessWidget {
 
   Future<void> _showActions(BuildContext context) async {
     final l10n = context.l10n;
-    final action = await showModalBottomSheet<String>(
+    final action = await showAppBottomSheet<String>(
       context: context,
-      constraints: const BoxConstraints(maxWidth: 560),
       builder: (context) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -133,11 +133,11 @@ class _UserBubble extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final images = message.attachments.where((a) => a.isImage).toList();
-  // Пути всех картинок сообщения — для листания в полноэкранном просмотре.
-  final galleryPaths = [
-    for (final image in images)
-      if ((image.localPath ?? '').isNotEmpty) image.localPath!,
-  ];
+    // Пути всех картинок сообщения — для листания в полноэкранном просмотре.
+    final galleryPaths = [
+      for (final image in images)
+        if ((image.localPath ?? '').isNotEmpty) image.localPath!,
+    ];
     final files = message.attachments.where((a) => !a.isImage).toList();
     final hasText = _hasText;
 
@@ -274,11 +274,8 @@ class _ImageThumb extends StatelessWidget {
       child: GestureDetector(
         onTap: index < 0
             ? null
-            : () => showImageGallery(
-                context,
-                paths: paths,
-                initialIndex: index,
-              ),
+            : () =>
+                  showImageGallery(context, paths: paths, initialIndex: index),
         child: SizedBox(
           width: 140,
           height: 140,
@@ -532,6 +529,17 @@ class _ArrowButton extends StatelessWidget {
   }
 }
 
+/// Текст, который останется видимым после markdown-рендера. Нужен только
+/// как дешёвая проверка «рендерер не съел всё целиком».
+String _visibleMarkdownText(String markdown) {
+  // Не вырезаем блоки кода: они отлично рендерятся и должны считаться
+  // видимым содержимым. Нас интересует только случай, когда после
+  // удаления HTML-тегов и markdown-пунктуации не остаётся ничего.
+  var text = markdown.replaceAll(RegExp(r'</?[a-zA-Z][^>]*>'), ' ');
+  text = text.replaceAll(RegExp(r'[#>*_~`\-+|]'), ' ');
+  return text.trim();
+}
+
 class AssistantMarkdown extends StatefulWidget {
   const AssistantMarkdown({
     super.key,
@@ -613,7 +621,12 @@ class _AssistantMarkdownState extends State<AssistantMarkdown> {
     // живой текст не чаще 10 раз в секунду, поэтому парсинг не лагает.
     final styleSheet = buildChatMarkdownStyleSheet(context);
     Widget result;
-    if (widget.streaming && widget.text.length > 16000) {
+    if (widget.text.trim().isNotEmpty &&
+        _visibleMarkdownText(widget.text).isEmpty) {
+      // Страховка на случай нового вида разметки, которую рендерер
+      // вырезает целиком: показываем исходник как обычный текст.
+      result = SelectableText(widget.text, style: styleSheet.p);
+    } else if (widget.streaming && widget.text.length > 16000) {
       result = Text(widget.text, style: styleSheet.p);
     } else {
       result = MarkdownWithMath(
@@ -631,8 +644,8 @@ class _AssistantMarkdownState extends State<AssistantMarkdown> {
     _cachedTheme = theme;
     // Запоминаем только готовые короткие ответы: живой текст меняется каждый
     // тик, а очень длинные виджеты занимали бы слишком много памяти.
-    _cachedWidget = !widget.streaming &&
-            widget.text.length <= _markdownCacheMaxLength
+    _cachedWidget =
+        !widget.streaming && widget.text.length <= _markdownCacheMaxLength
         ? _rememberMarkdown(cacheKey, result)
         : result;
     return _cachedWidget!;

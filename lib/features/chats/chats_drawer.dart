@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../app/widgets/app_bottom_sheet.dart';
 import '../../app/widgets/keyhole_logo.dart';
 import '../../core/feedback/app_feedback.dart';
 import '../../core/models/models.dart';
@@ -43,6 +44,8 @@ class _ChatsDrawerState extends State<ChatsDrawer> {
   /// Чаты, которые сейчас сворачиваются после подтверждения удаления.
   final Set<String> _deleting = {};
 
+  static const _deleteAnimationDuration = Duration(milliseconds: 360);
+
   ChatsController get chats => widget.chats;
   String? get currentId => widget.currentId;
   ValueChanged<String> get onSelect => widget.onSelect;
@@ -56,9 +59,8 @@ class _ChatsDrawerState extends State<ChatsDrawer> {
     BuildContext context,
     Conversation conversation,
   ) async {
-    final action = await showModalBottomSheet<String>(
+    final action = await showAppBottomSheet<String>(
       context: context,
-      constraints: const BoxConstraints(maxWidth: 560),
       builder: (context) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -174,7 +176,7 @@ class _ChatsDrawerState extends State<ChatsDrawer> {
     final delete = onDelete;
     setState(() => _deleting.add(conversation.id));
     // Сначала даём строке свернуться, затем удаляем из БД и списка.
-    await Future<void>.delayed(const Duration(milliseconds: 300));
+    await Future<void>.delayed(_deleteAnimationDuration);
     try {
       await delete(conversation);
     } finally {
@@ -339,23 +341,32 @@ class _ChatsDrawerState extends State<ChatsDrawer> {
                       }
                       return KeyedSubtree(
                         key: ValueKey(conversation.id),
-                        child: TweenAnimationBuilder<double>(
-                          tween: Tween<double>(begin: 1, end: 0),
-                          duration: const Duration(milliseconds: 300),
-                          curve: Curves.easeInCubic,
-                          builder: (context, value, child) {
-                            return ClipRect(
-                              child: Align(
-                                alignment: Alignment.topCenter,
-                                heightFactor: value,
-                                child: Transform.translate(
-                                  offset: Offset(-24 * (1 - value), 0),
-                                  child: Opacity(opacity: value, child: child),
+                        child: IgnorePointer(
+                          child: TweenAnimationBuilder<double>(
+                            tween: Tween<double>(begin: 1, end: 0),
+                            duration: _deleteAnimationDuration,
+                            curve: Curves.easeInOutCubic,
+                            builder: (context, value, child) {
+                              return ClipRect(
+                                child: Align(
+                                  alignment: Alignment.topCenter,
+                                  heightFactor: value,
+                                  child: Transform.translate(
+                                    offset: Offset(-28 * (1 - value), 0),
+                                    child: Transform.scale(
+                                      scale: 0.96 + 0.04 * value,
+                                      alignment: Alignment.centerLeft,
+                                      child: Opacity(
+                                        opacity: value,
+                                        child: child,
+                                      ),
+                                    ),
+                                  ),
                                 ),
-                              ),
-                            );
-                          },
-                          child: buildTile(),
+                              );
+                            },
+                            child: buildTile(),
+                          ),
                         ),
                       );
                     },

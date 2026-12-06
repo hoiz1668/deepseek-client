@@ -33,7 +33,7 @@ class MarkdownWithMath extends StatelessWidget {
         : _MathBundle(data, const {});
 
     return MarkdownBody(
-      data: bundle.markdown,
+      data: _escapeRawHtml(bundle.markdown),
       selectable: selectable,
       styleSheet: styleSheet,
       onTapLink: (text, href, title) {
@@ -160,4 +160,33 @@ class _MathBuilder extends MarkdownElementBuilder {
       ),
     );
   }
+}
+
+/// Экранирует «сырые» HTML-теги вне блоков кода.
+///
+/// Стандартный markdown-рендерер не поддерживает HTML и может выбросить
+/// такой блок целиком: ответ модели с `<script>…</script>` выглядел пустым,
+/// хотя был оплачен и сохранён. Экранирование показывает теги обычным
+/// текстом (XSS при этом не выполняется).
+String _escapeRawHtml(String input) {
+  final code = <String, String>{};
+  var codeIndex = 0;
+  var text = input.replaceAllMapped(
+    RegExp(r'```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]*`'),
+    (match) {
+      final token = '\u0000ownkey_html_${codeIndex++}\u0000';
+      code[token] = match.group(0)!;
+      return token;
+    },
+  );
+
+  text = text.replaceAllMapped(
+    RegExp(r'</?[a-zA-Z][a-zA-Z0-9-]*(?:\s[^<>]*)?/?>'),
+    (match) => match.group(0)!.replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
+  );
+
+  for (final entry in code.entries) {
+    text = text.replaceAll(entry.key, entry.value);
+  }
+  return text;
 }

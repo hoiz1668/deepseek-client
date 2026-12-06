@@ -198,6 +198,9 @@ class AppTheme {
       dialogTheme: DialogThemeData(
         backgroundColor: surfaceAlt,
         surfaceTintColor: Colors.transparent,
+        // Диалоги не растягиваются на всю ширину планшета: длинные
+        // тексты переносятся, а не превращаются в одну строку на 1900 px.
+        constraints: const BoxConstraints(maxWidth: 560),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(20),
           side: BorderSide(color: border),

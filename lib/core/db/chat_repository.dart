@@ -13,11 +13,28 @@ class ChatRepository {
   // --- conversations ---
 
   Future<List<Conversation>> conversations() async {
-    final rows = await _db.db.query(
-      'conversations',
-      orderBy: 'pinned DESC, updated_at DESC',
+    // Пустые черновики не показываем в истории: запись остаётся в БД
+    // (нужна для сохранения первого сообщения), но появляется в списке
+    // только вместе с хотя бы одним сообщением.
+    final rows = await _db.db.rawQuery(
+      'SELECT c.* FROM conversations c '
+      'WHERE EXISTS ('
+      'SELECT 1 FROM messages m WHERE m.conversation_id = c.id'
+      ') '
+      'ORDER BY c.pinned DESC, c.updated_at DESC',
     );
     return rows.map(Conversation.fromDb).toList();
+  }
+
+  /// Удаляет пустые черновики, оставшиеся от предыдущих запусков/падений.
+  Future<void> deleteEmptyConversations() async {
+    await _db.db.delete(
+      'conversations',
+      where:
+          'NOT EXISTS ('
+          'SELECT 1 FROM messages m WHERE m.conversation_id = conversations.id'
+          ')',
+    );
   }
 
   Future<Conversation?> conversation(String id) async {
@@ -359,7 +376,10 @@ class ChatRepository {
       if (match != null) {
         final rows = await _db.db.rawQuery(
           'SELECT DISTINCT c.* FROM conversations c '
-          "WHERE c.title LIKE ? ESCAPE '\\' "
+          "WHERE EXISTS ("
+          'SELECT 1 FROM messages m WHERE m.conversation_id = c.id'
+          ') AND ('
+          "c.title LIKE ? ESCAPE '\\' "
           "OR c.preview LIKE ? ESCAPE '\\' "
           'OR c.id IN ('
           'SELECT conversation_id FROM messages_fts '
@@ -368,6 +388,7 @@ class ChatRepository {
           'OR c.id IN ('
           'SELECT conversation_id FROM conversations_fts '
           'WHERE conversations_fts MATCH ?'
+          ')'
           ') '
           'ORDER BY c.pinned DESC, c.updated_at DESC '
           'LIMIT 200',
@@ -384,9 +405,13 @@ class ChatRepository {
     final rows = await _db.db.rawQuery(
       "SELECT DISTINCT c.* FROM conversations c "
       'LEFT JOIN messages m ON m.conversation_id = c.id '
-      "WHERE c.title LIKE ? ESCAPE '\\' "
+      'WHERE EXISTS ('
+      'SELECT 1 FROM messages e WHERE e.conversation_id = c.id'
+      ') AND ('
+      "c.title LIKE ? ESCAPE '\\' "
       "OR c.preview LIKE ? ESCAPE '\\' "
-      "OR m.content LIKE ? ESCAPE '\\' "
+      "OR m.content LIKE ? ESCAPE '\\'"
+      ') '
       'ORDER BY c.pinned DESC, c.updated_at DESC '
       'LIMIT 200',
       [like, like, like],

@@ -6,6 +6,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../app/app_services.dart';
 import '../../app/widgets/adaptive_layout.dart';
+import '../../app/widgets/app_bottom_sheet.dart';
 import '../../core/billing/billing.dart';
 import '../../core/errors/friendly_error.dart';
 import '../../core/feedback/app_feedback.dart';
@@ -76,6 +77,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   bool _ready = false;
   String? _fatalError;
   Future<void> _chatQueue = Future<void>.value();
+
+  /// Неотправленный текст по id чата. Переживает переключение чатов в
+  /// рамках сессии, но не сохраняется на диск.
+  final Map<String, String> _drafts = {};
 
   @override
   void initState() {
@@ -185,6 +190,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
   Future<void> _bootstrap() async {
     try {
+      // Пустые черновики прошлых запусков не должны копиться в БД и
+      // всплывать в истории. Делаем это до открытия нового чата.
+      // Уборка не критична: её сбой не должен мешать запуску приложения.
+      try {
+        await _services.repository.deleteEmptyConversations();
+      } catch (_) {}
+      if (!mounted) return;
       await _chats.load();
       if (!mounted) return;
       if (_chats.lastError != null) throw _chats.lastError!;
@@ -255,6 +267,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       } catch (_) {
         // Не удалось удалить пустой черновик — не блокируем переход.
       }
+      _drafts.remove(chat.conversation.id);
     }
     chat.dispose();
     _chat = null;
@@ -360,6 +373,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       _showError(error);
       return;
     }
+    _drafts.remove(conversation.id);
     if (_currentId != conversation.id) return;
     _chat?.dispose();
     _chat = null;
@@ -414,7 +428,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       messages = chat.allMessages;
     }
     if (!mounted) return;
-    await showModalBottomSheet<void>(
+    await showAppBottomSheet<void>(
       context: context,
       builder: (context) => UsageSheet(
         conversation: chat.conversation,
@@ -491,20 +505,24 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                           ),
                           // Стоимость — вспомогательная информация. При
                           // крупном системном шрифте не даём ей вытеснить
-                          // заголовок и кнопки.
+                          // заголовок и кнопки, но и не обрезаем валюту:
+                          // равномерно уменьшаем всю строку.
                           child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 96),
-                            child: Text(
-                              formatCost(
-                                usd: chat.totalCostUsd,
-                                code: _services.settings.currency,
-                                rates: _services.settings.rates,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w500,
+                            constraints: const BoxConstraints(maxWidth: 120),
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerRight,
+                              child: Text(
+                                formatCost(
+                                  usd: chat.totalCostUsd,
+                                  code: _services.settings.currency,
+                                  rates: _services.settings.rates,
+                                ),
+                                maxLines: 1,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w500,
+                                ),
                               ),
                             ),
                           ),
@@ -553,31 +571,47 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
   Widget _buildBody() {
     final chat = _chat;
-    return SafeArea(
-      top: false,
-      child: !_ready
-          ? const Center(
-              child: SizedBox(
-                width: 22,
-                height: 22,
-                child: CircularProgressIndicator(strokeWidth: 2),
+    // Явно поднимаем контент над клавиатурой вместо надежды на
+    // Scaffold.resizeToAvoidBottomInset: на части клавиатур (SwiftKey в
+    // ландшафте) этого недостаточно.
+    return AnimatedPadding(
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOutCubic,
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: SafeArea(
+        top: false,
+        child: !_ready
+            ? const Center(
+                child: SizedBox(
+                  width: 22,
+                  height: 22,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              )
+            : _fatalError != null
+            ? _HomeError(message: _fatalError!, onRetry: _retryBootstrap)
+            : chat == null
+            ? const Center(
+                child: SizedBox(
+                  width: 22,
+                  height: 22,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              )
+            : ChatScreen(
+                key: ValueKey(chat.conversation.id),
+                controller: chat,
+                services: _services,
+                initialDraft: _drafts[chat.conversation.id] ?? '',
+                onDraftChanged: (text) {
+                  if (text.isEmpty) {
+                    _drafts.remove(chat.conversation.id);
+                  } else {
+                    _drafts[chat.conversation.id] = text;
+                  }
+                },
               ),
-            )
-          : _fatalError != null
-          ? _HomeError(message: _fatalError!, onRetry: _retryBootstrap)
-          : chat == null
-          ? const Center(
-              child: SizedBox(
-                width: 22,
-                height: 22,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              ),
-            )
-          : ChatScreen(
-              key: ValueKey(chat.conversation.id),
-              controller: chat,
-              services: _services,
-            ),
+      ),
     );
   }
 
@@ -590,6 +624,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     // сайдбара съели бы слишком много и без того небольшой высоты.
     if (AppBreakpoints.isTablet(size)) {
       return Scaffold(
+        // Клавиатуру учитывает _buildBody: иначе внешний и внутренний
+        // Scaffold применили бы inset дважды.
+        resizeToAvoidBottomInset: false,
         body: Row(
           children: [
             SizedBox(
@@ -603,6 +640,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             ),
             Expanded(
               child: Scaffold(
+                resizeToAvoidBottomInset: false,
                 appBar: _buildAppBar(context, showMenu: false),
                 body: _buildBody(),
               ),
@@ -614,6 +652,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
     return Scaffold(
       key: _scaffoldKey,
+      resizeToAvoidBottomInset: false,
       onDrawerChanged: (opened) {
         // Закрытие шторки сбрасывает фильтр поиска.
         if (!opened) _chats.search('');

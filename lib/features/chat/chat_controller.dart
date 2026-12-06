@@ -15,8 +15,15 @@ import '../../core/prompts/system_prompt.dart';
 import '../../core/storage/key_store.dart';
 import '../../core/storage/local_file_policy.dart';
 import '../../core/storage/settings_controller.dart';
+import '../../core/text/input_text.dart';
 import '../../core/tools/client_tools.dart';
 import '../../l10n/app_strings.dart';
+
+/// Что должна повторить кнопка «Повторить» в баннере ошибки.
+///
+/// Ошибка загрузки файла и ошибка ответа — разные операции: нельзя
+/// запускать платную генерацию вместо повторной загрузки.
+enum ChatRetry { none, upload }
 
 class StreamingDraft {
   const StreamingDraft({
@@ -38,12 +45,14 @@ class PendingUpload {
     required this.path,
     required this.filename,
     required this.isImage,
+    this.mime,
   });
 
   final String id;
   final String path;
   final String filename;
   final bool isImage;
+  final String? mime;
 }
 
 class ChatController extends ChangeNotifier {
@@ -101,6 +110,14 @@ class ChatController extends ChangeNotifier {
   List<Attachment> pendingAttachments = [];
   List<PendingUpload> pendingUploads = [];
   List<Map<String, dynamic>> liveToolCalls = [];
+
+  /// Последняя операция, которую можно повторить из баннера ошибки.
+  ChatRetry _retryAction = ChatRetry.none;
+  ChatRetry get retryAction => _retryAction;
+
+  /// Параметры вложения, загрузка которого упала. Храним, чтобы кнопка
+  /// «Повторить» повторяла именно upload, а не генерацию ответа.
+  PendingUpload? _failedUpload;
 
   List<ChatMessage> _all = [];
   Map<String, int> _allIndex = {};
@@ -162,6 +179,7 @@ class ChatController extends ChangeNotifier {
         error,
         fallback: AppStrings.current.t('chat.loadFailed'),
       );
+      _retryAction = ChatRetry.none;
       _safeNotify();
     }
   }
@@ -266,6 +284,7 @@ class ChatController extends ChangeNotifier {
           error,
           fallback: AppStrings.current.t('chat.loadFailed'),
         );
+        _retryAction = ChatRetry.none;
       }
     } finally {
       loadingOlder = false;
@@ -466,6 +485,8 @@ class ChatController extends ChangeNotifier {
     final apiKey = await keyStore.read();
     if (apiKey == null) {
       conversationError = AppStrings.current.t('chat.keyMissing');
+      _retryAction = ChatRetry.none;
+      _failedUpload = null;
       _safeNotify();
       return;
     }
@@ -478,10 +499,13 @@ class ChatController extends ChangeNotifier {
         path: path,
         filename: filename,
         isImage: isImage,
+        mime: mime,
       ),
     ];
     uploading = true;
     conversationError = null;
+    _retryAction = ChatRetry.none;
+    _failedUpload = null;
     _safeNotify();
     try {
       final attachment = await api.uploadFile(
@@ -497,12 +521,42 @@ class ChatController extends ChangeNotifier {
         error,
         fallback: AppStrings.current.t('chat.uploadFailed'),
       );
+      _retryAction = ChatRetry.upload;
+      _failedUpload = PendingUpload(
+        id: uploadId,
+        path: path,
+        filename: filename,
+        isImage: isImage,
+        mime: mime,
+      );
     } finally {
       pendingUploads = pendingUploads
           .where((upload) => upload.id != uploadId)
           .toList();
       uploading = pendingUploads.isNotEmpty;
       _safeNotify();
+    }
+  }
+
+  /// Повторяет именно ту операцию, которая упала: загрузку вложения или
+  /// ничего, если ошибка не предполагает автоматического повтора.
+  Future<void> retry() async {
+    switch (_retryAction) {
+      case ChatRetry.upload:
+        final failed = _failedUpload;
+        if (failed == null) return;
+        _failedUpload = null;
+        _retryAction = ChatRetry.none;
+        conversationError = null;
+        _safeNotify();
+        await addAttachment(
+          path: failed.path,
+          filename: failed.filename,
+          mime: failed.mime,
+          isImage: failed.isImage,
+        );
+      case ChatRetry.none:
+        break;
     }
   }
 
@@ -614,12 +668,21 @@ class ChatController extends ChangeNotifier {
     return true;
   }
 
+  /// Быстрая проверка сети перед платным запросом: в авиарежиме не ждём
+  /// 30–90-секундный таймаут, а сразу показываем понятную ошибку.
+  Future<bool> _hasNetwork() async {
+    final status = apiStatus;
+    if (status == null) return true;
+    return status.hasNetwork();
+  }
+
   Future<bool> send(String text, {List<Attachment>? attachments}) async {
-    final trimmed = text.trim();
+    final trimmed = stripInvisibleFormatting(text).trim();
     final files = attachments ?? pendingAttachments;
     if (trimmed.isEmpty && files.isEmpty) return false;
     if (uploading) {
       conversationError = AppStrings.current.t('chat.uploadWait');
+      _retryAction = ChatRetry.none;
       _safeNotify();
       return false;
     }
@@ -628,6 +691,7 @@ class ChatController extends ChangeNotifier {
     try {
       if (messages.any((m) => m.status == MessageStatus.awaitingTool)) {
         conversationError = AppStrings.current.t('chat.resolveToolFirst');
+        _retryAction = ChatRetry.none;
         _safeNotify();
         return false;
       }
@@ -636,11 +700,22 @@ class ChatController extends ChangeNotifier {
       if (_disposed) return false;
       if (apiKey == null) {
         conversationError = AppStrings.current.t('chat.keyMissing');
+        _retryAction = ChatRetry.none;
         _safeNotify();
         return false;
       }
+      if (!await _hasNetwork()) {
+        if (_disposed) return false;
+        conversationError = AppStrings.current.t('error.noConnection');
+        _retryAction = ChatRetry.none;
+        _safeNotify();
+        return false;
+      }
+      if (_disposed) return false;
 
       conversationError = null;
+      _retryAction = ChatRetry.none;
+      _failedUpload = null;
       _transportRetries = 0;
       final now = DateTime.now();
       final baseSeq = await repository.nextSeq(conversation.id);
@@ -697,6 +772,7 @@ class ChatController extends ChangeNotifier {
           error,
           fallback: AppStrings.current.t('chat.sendFailed'),
         );
+        _retryAction = ChatRetry.none;
         streaming = false;
         _finalizing = false;
         _clearLive();
@@ -753,6 +829,7 @@ class ChatController extends ChangeNotifier {
   Future<void> regenerate() async {
     if (messages.any((m) => m.status == MessageStatus.awaitingTool)) {
       conversationError = AppStrings.current.t('chat.resolveToolFirst');
+      _retryAction = ChatRetry.none;
       _safeNotify();
       return;
     }
@@ -763,20 +840,54 @@ class ChatController extends ChangeNotifier {
       if (_disposed) return;
       if (apiKey == null) {
         conversationError = AppStrings.current.t('chat.keyMissing');
+        _retryAction = ChatRetry.none;
         _safeNotify();
         return;
       }
+      if (!await _hasNetwork()) {
+        if (_disposed) return;
+        conversationError = AppStrings.current.t('error.noConnection');
+        _retryAction = ChatRetry.none;
+        _safeNotify();
+        return;
+      }
+      if (_disposed) return;
 
       final lastAssistant = messages.lastIndexWhere(
         (m) => m.role == MessageRole.assistant,
       );
       if (lastAssistant == -1) return;
       final target = messages[lastAssistant];
-      final variant =
-          await repository.maxVariant(conversation.id, target.seq) + 1;
 
       conversationError = null;
+      _retryAction = ChatRetry.none;
       _transportRetries = 0;
+
+      // Неудачная попытка — не полноценная ветка: переиспользуем её строку,
+      // чтобы счётчик вариантов не рос и в истории не оставалось «мёртвой»
+      // ветки с одним текстом ошибки.
+      if (target.status == MessageStatus.error) {
+        final retry = target.copyWith(
+          content: '',
+          reasoning: '',
+          status: MessageStatus.streaming,
+          clearError: true,
+          clearBlocksJson: true,
+          clearCitationsJson: true,
+          clearUsage: true,
+          clearToolCallsJson: true,
+          clearToolResultsJson: true,
+        );
+        await repository.saveMessage(retry);
+        _trackMessage(retry);
+        await _setCurrent(retry.id);
+        _safeNotify();
+        await _startStream(apiKey);
+        return;
+      }
+
+      final variant =
+          await repository.maxVariant(conversation.id, target.seq) + 1;
       final next = ChatMessage(
         id: _uuid.v4(),
         conversationId: conversation.id,
@@ -804,16 +915,19 @@ class ChatController extends ChangeNotifier {
   /// Старая ветка остаётся доступной через переключатель вариантов.
   Future<void> editMessage(String messageId, String text) async {
     final original = _byId[messageId];
-    final trimmed = text.trim();
+    final trimmed = stripInvisibleFormatting(text).trim();
     if (original == null || original.role != MessageRole.user) return;
     if (trimmed.isEmpty && original.attachments.isEmpty) {
       conversationError = AppStrings.current.t('chat.editEmpty');
+      // Ошибка валидации не должна повторяться как платная генерация.
+      _retryAction = ChatRetry.none;
       _safeNotify();
       return;
     }
     if (streaming || _finalizing) return;
     if (messages.any((m) => m.status == MessageStatus.awaitingTool)) {
       conversationError = AppStrings.current.t('chat.resolveToolFirst');
+      _retryAction = ChatRetry.none;
       _safeNotify();
       return;
     }
@@ -824,11 +938,21 @@ class ChatController extends ChangeNotifier {
       if (_disposed) return;
       if (apiKey == null) {
         conversationError = AppStrings.current.t('chat.keyMissing');
+        _retryAction = ChatRetry.none;
         _safeNotify();
         return;
       }
+      if (!await _hasNetwork()) {
+        if (_disposed) return;
+        conversationError = AppStrings.current.t('error.noConnection');
+        _retryAction = ChatRetry.none;
+        _safeNotify();
+        return;
+      }
+      if (_disposed) return;
 
       conversationError = null;
+      _retryAction = ChatRetry.none;
       _transportRetries = 0;
       final now = DateTime.now();
       final variant =
@@ -890,6 +1014,9 @@ class ChatController extends ChangeNotifier {
       title: title,
       titleAuto: false,
     );
+    // Заголовок в шапке читается из conversation. Без этого уведомления
+    // AppBar оставался со старым названием до переключения чата.
+    onConversationChanged?.call(conversation);
     _safeNotify();
   }
 
@@ -1389,6 +1516,7 @@ class ChatController extends ChangeNotifier {
       final message = _byId[messageId];
       if (message == null) {
         conversationError = AppStrings.current.t('chat.toolGone');
+        _retryAction = ChatRetry.none;
         _safeNotify();
         return;
       }
@@ -1402,6 +1530,7 @@ class ChatController extends ChangeNotifier {
       }
       if (call.isEmpty) {
         conversationError = AppStrings.current.t('chat.toolCallGone');
+        _retryAction = ChatRetry.none;
         _safeNotify();
         return;
       }
@@ -1454,6 +1583,7 @@ class ChatController extends ChangeNotifier {
     if (_disposed) return;
     if (apiKey == null) {
       conversationError = AppStrings.current.t('chat.keyMissing');
+      _retryAction = ChatRetry.none;
       _safeNotify();
       return;
     }

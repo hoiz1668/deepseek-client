@@ -444,9 +444,18 @@ class ApiStatusController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Публичная проверка наличия сети для быстрого offline-ответа перед
+  /// отправкой сообщения. Ошибка определения сети не блокирует запрос.
+  Future<bool> hasNetwork() => _checkNetwork();
+
   Future<bool> _checkNetwork() async {
     try {
-      return await _hasNetwork();
+      // Быстрая проверка сети не должна сама превращаться в долгое
+      // ожидание: если платформа не ответила за 3 секунды, пробуем запрос.
+      return await _hasNetwork().timeout(
+        const Duration(seconds: 3),
+        onTimeout: () => true,
+      );
     } catch (_) {
       // Не смогли определить сеть — пусть API-запрос сам покажет ошибку.
       return true;
