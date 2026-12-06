@@ -70,7 +70,12 @@ class ChatController extends ChangeNotifier {
   /// Сколько последних сообщений держим в памяти при открытии чата.
   /// Полная ветка при необходимости подгружается из БД только на время
   /// формирования запроса к API.
-  static const int _initialWindow = 400;
+  /// Сколько сообщений подгружается при открытии чата.
+  ///
+  /// SQLCipher отдаёт окно тем дольше, чем больше строк: на 535 сообщениях
+  /// запрос занимал ~400 мс. Хвоста из 150 сообщений достаточно, чтобы
+  /// открыть чат мгновенно; остальное — кнопкой «Загрузить ещё».
+  static const int _initialWindow = 150;
   static const int _olderPageSize = 300;
 
   /// Верхняя граница контекста, который отправляем в API.
@@ -189,12 +194,13 @@ class ChatController extends ChangeNotifier {
       );
     }
     if (_disposed) return;
-    await _refreshUsageTotals();
-    if (_disposed) return;
     _loaded = true;
     _isDraft = _isDraft && messages.isEmpty;
     loading = false;
     _safeNotify();
+    // Итог по расходу нужен только панели статистики: считаем его в фоне,
+    // не задерживая показ чата.
+    unawaited(_refreshUsageTotals());
   }
 
   Future<void> _normalizeStale(Iterable<ChatMessage> source) async {

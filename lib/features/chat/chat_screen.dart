@@ -549,12 +549,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                                         : 0,
                                     onSwitchVariant: variants > 1
                                         ? (delta) {
-                                            setState(() => _follow = true);
+                                            // Не трогаем позицию списка: смена
+                                            // ветки не должна уводить чат в конец.
                                             controller.switchBranch(
                                               current.id,
                                               delta,
                                             );
-                                            _scheduleScrollSync();
                                           }
                                         : null,
                                     onEdit:

@@ -342,8 +342,13 @@ class _ComposerState extends State<Composer> {
                       Expanded(
                         child: Align(
                           alignment: Alignment.centerLeft,
-                          child: SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
+                          // Ряд пилюль не прокручивается: он всегда целиком
+                          // в пределах ширины. Если не влезает, FittedBox
+                          // равномерно уменьшает его — ничего не обрезается
+                          // и не уезжает вбок.
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
                             child: tools,
                           ),
                         ),

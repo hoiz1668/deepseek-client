@@ -84,6 +84,37 @@ void main() {
     );
   });
 
+  testWidgets('ряд пилюль не прокручивается и не выходит за панель', (
+    tester,
+  ) async {
+    await _pumpComposer(tester, model: 'deepseek-v4-pro', width: 360);
+
+    // Горизонтальной прокрутки внутри панели больше нет.
+    expect(
+      find.descendant(
+        of: find.byType(Composer),
+        matching: find.byType(SingleChildScrollView),
+      ),
+      findsNothing,
+    );
+
+    final composer = tester.getRect(find.byType(Composer));
+    final chevron = tester.getRect(find.byIcon(Icons.expand_more));
+    expect(chevron.right, lessThan(composer.right - 40));
+
+    final before = tester.getTopLeft(find.text('DeepThink'));
+    await tester.dragFrom(
+      tester.getCenter(find.byIcon(Icons.psychology_outlined)),
+      const Offset(-240, 0),
+    );
+    await tester.pump();
+    expect(
+      tester.getTopLeft(find.text('DeepThink')),
+      before,
+      reason: 'ряд не должен сдвигаться вбок',
+    );
+  });
+
   // Переключение Flash → Pro раньше меняло ширину пилюли модели и добавляло
   // строку про изображения, из-за чего нижняя панель «прыгала».
   for (final scale in [1.0, 2.0]) {
