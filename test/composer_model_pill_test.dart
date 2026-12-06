@@ -60,6 +60,30 @@ void main() {
     isImage: true,
   );
 
+  testWidgets('открытие меню модели не прячет клавиатуру', (tester) async {
+    await _pumpComposer(tester, model: 'deepseek-flash', width: 500);
+
+    await tester.tap(find.byType(TextField));
+    await tester.pump();
+    expect(
+      tester.testTextInput.isVisible,
+      isTrue,
+      reason: 'поле ввода должно получить фокус',
+    );
+
+    await tester.tap(find.byIcon(Icons.memory));
+    await tester.pumpAndSettle();
+    expect(find.text('DeepSeek V4.1 Flash'), findsWidgets);
+
+    // С requestFocus: false меню не перехватывает фокус, поэтому клавиатура
+    // остаётся на месте и панель не сдвигается.
+    expect(
+      tester.testTextInput.isVisible,
+      isTrue,
+      reason: 'меню не должно закрывать клавиатуру',
+    );
+  });
+
   // Переключение Flash → Pro раньше меняло ширину пилюли модели и добавляло
   // строку про изображения, из-за чего нижняя панель «прыгала».
   for (final scale in [1.0, 2.0]) {

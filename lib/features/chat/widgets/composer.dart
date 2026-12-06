@@ -616,6 +616,9 @@ class _ModelPill extends StatelessWidget {
       onSelected: onSelected,
       tooltip: l10n.t('common.model'),
       position: PopupMenuPosition.over,
+      // Не забираем фокус у поля ввода: иначе клавиатура закрывается и вся
+      // нижняя панель прыгает вниз при открытии выбора модели.
+      requestFocus: false,
       itemBuilder: (context) => [
         PopupMenuItem(
           value: 'deepseek-flash',

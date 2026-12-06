@@ -11,6 +11,7 @@ import '../../../core/storage/settings_controller.dart';
 import '../../../core/voice/tts_service.dart';
 import '../../../core/models/models.dart';
 import '../../../l10n/app_strings.dart';
+import 'image_gallery.dart';
 import 'math_markdown.dart';
 import 'thinking_panel.dart';
 import 'tool_calls_panel.dart';
@@ -132,6 +133,11 @@ class _UserBubble extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final images = message.attachments.where((a) => a.isImage).toList();
+  // Пути всех картинок сообщения — для листания в полноэкранном просмотре.
+  final galleryPaths = [
+    for (final image in images)
+      if ((image.localPath ?? '').isNotEmpty) image.localPath!,
+  ];
     final files = message.attachments.where((a) => !a.isImage).toList();
     final hasText = _hasText;
 
@@ -181,7 +187,7 @@ class _UserBubble extends StatelessWidget {
                           runSpacing: 6,
                           children: [
                             for (final image in images.take(4))
-                              _ImageThumb(image: image),
+                              _ImageThumb(image: image, paths: galleryPaths),
                           ],
                         ),
                       ),
@@ -249,9 +255,10 @@ class _UserBubble extends StatelessWidget {
 }
 
 class _ImageThumb extends StatelessWidget {
-  const _ImageThumb({required this.image});
+  const _ImageThumb({required this.image, required this.paths});
 
   final Attachment image;
+  final List<String> paths;
 
   @override
   Widget build(BuildContext context) {
@@ -259,17 +266,32 @@ class _ImageThumb extends StatelessWidget {
     if (path == null || path.isEmpty) {
       return _FileChip(attachment: image);
     }
-    return SizedBox(
-      width: 140,
-      height: 140,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(10),
-        child: Image.file(
-          File(path),
-          fit: BoxFit.cover,
-          cacheWidth: 280,
-          cacheHeight: 280,
-          errorBuilder: (_, __, ___) => _FileChip(attachment: image),
+    final index = paths.indexOf(path);
+    return Semantics(
+      image: true,
+      label: image.filename,
+      button: index >= 0,
+      child: GestureDetector(
+        onTap: index < 0
+            ? null
+            : () => showImageGallery(
+                context,
+                paths: paths,
+                initialIndex: index,
+              ),
+        child: SizedBox(
+          width: 140,
+          height: 140,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: Image.file(
+              File(path),
+              fit: BoxFit.cover,
+              cacheWidth: 280,
+              cacheHeight: 280,
+              errorBuilder: (_, __, ___) => _FileChip(attachment: image),
+            ),
+          ),
         ),
       ),
     );
