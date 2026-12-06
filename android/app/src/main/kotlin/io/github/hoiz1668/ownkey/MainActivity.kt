@@ -139,15 +139,15 @@ class MainActivity : FlutterActivity() {
         }.toSet()
     }
 
-    /**
-     * Сохраняет текст в общую папку «Загрузки/DeepChat».
-     * На Android 10+ используется MediaStore, поэтому разрешения не нужны.
-     */
     override fun onDestroy() {
         verifyExecutor.shutdown()
         super.onDestroy()
     }
 
+    /**
+     * Сохраняет текст в общую папку «Загрузки/Ownkey».
+     * На Android 10+ используется MediaStore, поэтому разрешения не нужны.
+     */
     private fun saveToDownloads(filename: String, content: String): String {
         // Не доверяем имени из Dart-слоя: защищаемся от path traversal и
         // управляющих символов на уровне нативного кода.

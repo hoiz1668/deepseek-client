@@ -1,61 +1,58 @@
 # Настройка окружения (Windows)
 
-Всё поставлено **портативно, без прав администратора** и без Android Studio.
+## Требования
 
-## Что установлено
+| Компонент | Версия |
+|---|---|
+| Flutter | 3.50.1 (stable) |
+| Dart | 3.14.0 |
+| JDK | Temurin 17 |
+| Android SDK | platform 36, build-tools 36.0.0 |
+| Android NDK | 28.2.13676358 |
+| platform-tools (adb) | 37.0.3+ |
 
-| Компонент | Путь | Версия |
-|---|---|---|
-| Flutter | `C:\Users\afkho\dev\tools\flutter` | 3.50.1 (stable) |
-| Dart | там же | 3.14.0 |
-| JDK (Temurin) | `C:\Users\afkho\dev\tools\jdk-17` | 17.0.21.1+2 |
-| Android SDK | `C:\Users\afkho\dev\tools\android-sdk` | platform 36, build-tools 36.0.0 |
-| platform-tools (adb) | `...\android-sdk\platform-tools` | 37.0.3 |
-| cmdline-tools | `...\android-sdk\cmdline-tools\latest` | 24.0.0 |
-| NDK | `...\android-sdk\ndk\28.2.13676358` | 28.2 (по умолчанию у Flutter) |
+Достаточно Android SDK без Android Studio: нужны `platform-tools`,
+`cmdline-tools` и указанные выше пакеты SDK.
 
-## Переменные окружения (уровень пользователя)
+## Переменные окружения
 
+Укажите пути к своим установкам JDK и Android SDK:
+
+```text
+JAVA_HOME        = <JDK 17>
+ANDROID_HOME     = <Android SDK>
+ANDROID_SDK_ROOT = <Android SDK>
+Path            += %JAVA_HOME%\bin;%ANDROID_HOME%\platform-tools;%ANDROID_HOME%\cmdline-tools\latest\bin
 ```
-JAVA_HOME      = C:\Users\afkho\dev\tools\jdk-17
-ANDROID_HOME   = C:\Users\afkho\dev\tools\android-sdk
-ANDROID_SDK_ROOT = C:\Users\afkho\dev\tools\android-sdk
-Path          += %JAVA_HOME%\bin;%ANDROID_HOME%\platform-tools;%ANDROID_HOME%\cmdline-tools\latest\bin
-```
 
-Новые терминалы подхватят их автоматически. Текущий OpenCode-процесс — только после перезапуска.
-
-Flutter настроен через:
+После изменения переменных откройте новый терминал. Затем привяжите SDK к
+Flutter:
 
 ```powershell
-flutter config --android-sdk "C:\Users\afkho\dev\tools\android-sdk"
-flutter config --jdk-dir "C:\Users\afkho\dev\tools\jdk-17"
+flutter config --android-sdk "<Android SDK>"
+flutter config --jdk-dir "<JDK 17>"
 ```
-
-## Версии, которые ожидает Flutter 3.50
-
-- `compileSdk = 36`, `targetSdk = 36`, `minSdk = 24`, `ndkVersion = 28.2.13676358`
-- Java/Kotlin toolchain: 17
 
 ## Сборка
 
 ```powershell
-cd "C:\Users\afkho\Desktop\miene project\deepseek_api_app"
 flutter pub get
 flutter build apk --debug                          # debug APK
 flutter build apk --release                        # release (key.properties в android/ или OWNKEY_SIGNING_DIR)
 flutter build appbundle --release                  # AAB для Google Play
 ```
 
-Готовый файл: `build\app\outputs\flutter-apk\app-debug.apk`.
+Готовый debug-файл: `build\app\outputs\flutter-apk\app-debug.apk`.
 
-Проверено на этой машине: `flutter build apk --debug` → `√ Built`, пакет `io.github.hoiz1668.ownkey`, minSdk 24, targetSdk 36. Первая сборка ~7 минут (Gradle скачивает зависимости), последующие — секунды.
-
-Debug-APK весит ~150 МБ, потому что содержит все ABI и отладочные символы. Release-сборка с `--split-per-abi` — около 20 МБ на архитектуру.
+Первая сборка занимает несколько минут: Gradle скачивает зависимости.
+Debug-APK содержит все ABI и отладочные символы, поэтому весит заметно
+больше release-сборки; для распространения используйте `--split-per-abi`
+или APK из GitHub Releases.
 
 ## Телефон
 
-1. На телефоне: «Настройки → О телефоне → Номер сборки» — 7 тапов, включаются «Параметры разработчика».
+1. На телефоне: «Настройки → О телефоне → Номер сборки» — 7 тапов, включаются
+   «Параметры разработчика».
 2. «Для разработчиков → Отладка по USB» — включить.
 3. Подключить кабелем, на телефоне подтвердить «Разрешить отладку».
 4. Проверка:
@@ -82,6 +79,7 @@ adb install -r build\app\outputs\flutter-apk\app-debug.apk
 ## Если что-то пошло не так
 
 - `Unable to locate Android SDK` → `flutter config --android-sdk <путь>`.
-- `No Java executable found` → добавить `%JAVA_HOME%\bin` в `Path`, перезапустить терминал.
-- Долгая первая сборка — норма: Gradle скачивает дистрибутив и зависимости (~5–10 минут один раз).
+- `No Java executable found` → добавить `%JAVA_HOME%\bin` в `Path`,
+  перезапустить терминал.
+- Долгая первая сборка — норма: Gradle скачивает дистрибутив и зависимости.
 - Ошибка про NDK → установить: `sdkmanager "ndk/28.2.13676358"`.

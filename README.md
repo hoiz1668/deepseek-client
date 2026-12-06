@@ -58,6 +58,11 @@ A Flutter client that talks to `api.deepseek.com` directly. No account with us, 
 2. Allow installing from unknown sources for your file manager.
 3. Open the app, paste your DeepSeek API key and tap **Validate and start**. The UI follows the system language: Russian or English.
 
+> **Upgrading from DeepChat 2.x?** Ownkey Chat 3.0.0 uses a new package id
+> (`io.github.hoiz1668.ownkey`) and does not update the old app automatically.
+> Export history in DeepChat (**Settings → Export to JSON**), then import it in
+> Ownkey Chat (**Settings → Import**). The API key has to be entered again.
+
 The key is validated with `GET /models` before it is stored. It is stored on your device and sent only to `api.deepseek.com` in the `Authorization` header.
 
 Updates are delivered in-app: at most once every 24 hours the client checks the latest GitHub release and offers to install a newer APK.
@@ -96,15 +101,15 @@ The release workflow expects these repository secrets:
 | `KEYSTORE_BASE64` | Base64 of `release.jks` |
 | `KEYSTORE_PASSWORD` | Keystore password |
 | `KEY_PASSWORD` | Key password |
-| `KEY_ALIAS` | Key alias (`deepchat`, не переименовывается — так называется ключ в уже выпущенном keystore) |
+| `KEY_ALIAS` | Key alias (`deepchat`; keep it — this is the alias in the already-issued keystore) |
 
 ### Verifying a release APK
 
 Every release is built by GitHub Actions and signed with the same release certificate. The certificate SHA-256 fingerprint is `31e73eb58536b1440284e44121116647600812e6260525e916652af9c249042f`. See [docs/SIGNING.md](docs/SIGNING.md) for the full verification steps and safety rules.
 
 ```bash
-apksigner verify --print-certs ownkey-v2.1.0.apk
-sha256sum ownkey-v2.1.0.apk
+apksigner verify --print-certs ownkey-v3.0.0.apk
+sha256sum ownkey-v3.0.0.apk
 ```
 
 Download APKs only from [GitHub Releases](https://github.com/hoiz1668/deepseek-client/releases/latest). Do not install builds from mirrors or file-sharing sites.
@@ -120,6 +125,7 @@ lib/
     db/           SQLite schema, migrations, repository
     models/       conversations, messages, attachments, usage
     storage/      Keystore, settings, FX rates
+    text/         input normalization helpers
     update/       GitHub Releases update checks and download
   features/
     onboarding/   API key setup

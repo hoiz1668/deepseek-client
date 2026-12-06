@@ -1,6 +1,6 @@
 # Ownkey Chat — Android-клиент DeepSeek на своём API-ключе
 
-> **Статус (2026-12-06): исторический design draft.** Приложение уже реализовано, и фактический стек отличается от описанного ниже. Актуальный стек: Flutter 3.50, Riverpod, `sqflite_sqlcipher`, `flutter_secure_storage`, `http`; локализация пока ru-only; `go_router`, drift, freezed, ARB, папки, balance, `safety_check` и `latest_reminder` не используются. Актуальные пользовательские тексты — в `README.md`, `PRIVACY.md` и `TERMS.md`. Ниже сохранён исходный план; читайте его как историю решений, а не как описание текущего кода.
+> **Статус (2026-12-06): исторический design draft.** Приложение уже реализовано, и фактический стек отличается от описанного ниже. Актуальный стек: Flutter 3.50, Riverpod, `sqflite_sqlcipher`, `flutter_secure_storage`, `http`; локализация ru/en; `go_router`, drift, freezed, ARB, папки, balance, `safety_check` и `latest_reminder` не используются. Актуальные пользовательские тексты — в `README.md`, `PRIVACY.md` и `TERMS.md`. Ниже сохранён исходный план; читайте его как историю решений, а не как описание текущего кода.
 
 Архитектура и план реализации.
 
