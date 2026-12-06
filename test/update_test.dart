@@ -1,3 +1,7 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:deepchat/core/update/github_roots.dart';
 import 'package:deepchat/core/update/update_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -53,6 +57,16 @@ void main() {
           'https://github.com.evil.example/file.apk',
         ),
         isFalse,
+      );
+    });
+  });
+
+  group('Корневые сертификаты GitHub', () {
+    test('ISRG Root X1 разбирается и добавляется в контекст', () {
+      final context = SecurityContext(withTrustedRoots: true);
+      expect(
+        () => context.setTrustedCertificatesBytes(utf8.encode(isrgRootX1Pem)),
+        returnsNormally,
       );
     });
   });

@@ -4,10 +4,12 @@ import 'dart:io';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
+import 'package:http/io_client.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../l10n/app_strings.dart';
+import 'github_roots.dart';
 
 class AppUpdate {
   const AppUpdate({
@@ -43,7 +45,23 @@ class UpdateCancelled implements Exception {
 /// Обновления «по воздуху» через GitHub Releases.
 class UpdateService {
   UpdateService({http.Client Function()? clientFactory})
-    : _clientFactory = clientFactory ?? http.Client.new;
+    : _clientFactory = clientFactory ?? _createClient;
+
+  /// HTTP-клиент с системными корнями плюс ISRG Root X1.
+  ///
+  /// GitHub отдаёт файлы релизов через `release-assets.githubusercontent.com`
+  /// с сертификатом Let's Encrypt. На Android 7.0 и ниже этого корня нет в
+  /// системном хранилище, поэтому стандартный клиент падает с
+  /// `HandshakeException` на скачивании APK (хотя `api.github.com` работает).
+  static http.Client _createClient() {
+    final context = SecurityContext(withTrustedRoots: true);
+    try {
+      context.setTrustedCertificatesBytes(utf8.encode(isrgRootX1Pem));
+    } catch (_) {
+      // Если корень добавить не удалось, остаются системные сертификаты.
+    }
+    return IOClient(HttpClient(context: context));
+  }
 
   static const String owner = 'hoiz1668';
   static const String repo = 'deepseek-client';

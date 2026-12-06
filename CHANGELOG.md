@@ -2,6 +2,24 @@
 
 All notable changes to this project are documented here.
 
+## [2.3.2] — 2026-12-06
+
+### Fixed
+
+- OTA updates download again on Android 7.0 and older. GitHub serves release
+  assets from `release-assets.githubusercontent.com` with a Let's Encrypt
+  certificate whose ISRG Root X1 is missing from the old system store, which
+  caused `HandshakeException` ("couldn't establish a secure connection") after
+  a successful update check. The update client now trusts that public root in
+  addition to the system roots.
+- APK signature and version verification before installation is unchanged.
+
+### Upgrade note
+
+- The fix only applies once it is installed. On Android 7.0 and older, users
+  still running 2.3.1 or earlier have to install this release manually from
+  GitHub Releases once; later updates work over the air.
+
 ## [2.3.1] — 2026-12-06
 
 ### Added
