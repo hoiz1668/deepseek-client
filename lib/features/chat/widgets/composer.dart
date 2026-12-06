@@ -40,7 +40,7 @@ class Composer extends StatefulWidget {
   final bool uploading;
   final List<Attachment> attachments;
   final List<PendingUpload> uploads;
-  final void Function(String text) onSend;
+  final Future<bool> Function(String text) onSend;
   final VoidCallback onStop;
   final ValueChanged<bool> onThinkingChanged;
   final ValueChanged<String> onModelChanged;
@@ -66,17 +66,22 @@ class _ComposerState extends State<Composer> {
     super.dispose();
   }
 
-  void _send() {
-    final text = widget.controller.text.trim();
+  Future<void> _send() async {
+    final original = widget.controller.text;
+    final text = original.trim();
     if ((text.isEmpty && widget.attachments.isEmpty) ||
         widget.streaming ||
         widget.uploading) {
       return;
     }
     AppFeedback.send();
+    final accepted = await widget.onSend(text);
+    if (!mounted || !accepted) return;
+    // Не стираем текст, если пользователь успел начать печатать новое
+    // сообщение, пока шла подготовка предыдущего.
+    if (widget.controller.text != original) return;
     widget.controller.clear();
     setState(() {});
-    widget.onSend(text);
   }
 
   String get _modelLabel => switch (widget.model) {

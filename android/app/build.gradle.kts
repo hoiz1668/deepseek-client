@@ -1,3 +1,4 @@
+import java.io.File
 import java.io.FileInputStream
 import java.util.Properties
 
@@ -8,9 +9,28 @@ plugins {
 }
 
 val keystoreProperties = Properties()
-val keystorePropertiesFile = rootProject.file("key.properties")
+val projectKeystorePropertiesFile = rootProject.file("key.properties")
+val externalSigningDir = File(
+    System.getenv("DEEPCHAT_SIGNING_DIR")
+        ?: File(System.getProperty("user.home"), ".deepchat-signing").path,
+)
+val externalKeystorePropertiesFile = File(externalSigningDir, "key.properties")
+val keystorePropertiesFile = when {
+    projectKeystorePropertiesFile.exists() -> projectKeystorePropertiesFile
+    externalKeystorePropertiesFile.exists() -> externalKeystorePropertiesFile
+    else -> projectKeystorePropertiesFile
+}
 if (keystorePropertiesFile.exists()) {
     keystoreProperties.load(FileInputStream(keystorePropertiesFile))
+}
+
+val resolveStoreFile: (String) -> File = { raw ->
+    val candidate = File(raw)
+    when {
+        candidate.isAbsolute -> candidate
+        keystorePropertiesFile == projectKeystorePropertiesFile -> file(raw)
+        else -> File(externalSigningDir, raw)
+    }
 }
 
 android {
@@ -36,7 +56,7 @@ android {
             if (keystorePropertiesFile.exists()) {
                 keyAlias = keystoreProperties["keyAlias"] as String
                 keyPassword = keystoreProperties["keyPassword"] as String
-                storeFile = file(keystoreProperties["storeFile"] as String)
+                storeFile = resolveStoreFile(keystoreProperties["storeFile"] as String)
                 storePassword = keystoreProperties["storePassword"] as String
             }
         }
@@ -85,8 +105,9 @@ gradle.taskGraph.whenReady {
     }
     if (releaseRequested && !keystorePropertiesFile.exists()) {
         throw GradleException(
-            "Release signing is not configured. " +
-                "Create android/key.properties and android/app/release.jks."
+            "Release signing is not configured. Create android/key.properties " +
+                "and android/app/release.jks, or put key.properties/release.jks " +
+                "into DEEPCHAT_SIGNING_DIR (default: ~/.deepchat-signing)."
         )
     }
 }

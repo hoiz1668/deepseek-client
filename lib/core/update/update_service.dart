@@ -65,17 +65,25 @@ class UpdateService {
   }
 
   final http.Client Function() _clientFactory;
-  final FlutterSecureStorage _storage = const FlutterSecureStorage();
+  http.Client? _client;
+  final FlutterSecureStorage _storage = const FlutterSecureStorage(
+    aOptions: AndroidOptions(resetOnError: false),
+  );
+
+  http.Client _httpClient() => _client ??= _clientFactory();
+
+  void close() {
+    _client?.close();
+    _client = null;
+  }
 
   /// Возвращает обновление, если на GitHub есть релиз новее установленного,
   /// либо ошибку, если проверка не удалась.
   Future<UpdateCheckResult> checkForUpdate({bool force = false}) async {
     if (!force && !await _shouldCheck()) return const UpdateCheckResult();
-    await _markChecked();
 
-    final client = _clientFactory();
     try {
-      final response = await client
+      final response = await _httpClient()
           .get(
             Uri.parse(
               'https://api.github.com/repos/$owner/$repo/releases/latest',
@@ -99,6 +107,9 @@ class UpdateService {
           error: 'GitHub вернул неожиданный ответ. Попробуйте позже.',
         );
       }
+      // Отмечаем проверку только после успешного ответа GitHub. Сетевой
+      // сбой больше не скрывает обновление на сутки.
+      await _markChecked();
       if (json['draft'] == true) return const UpdateCheckResult();
 
       final tag = (json['tag_name'] as String? ?? '').trim();
@@ -154,8 +165,6 @@ class UpdateService {
       return const UpdateCheckResult(
         error: 'Не удалось проверить обновления. Проверьте подключение и повторите.',
       );
-    } finally {
-      client.close();
     }
   }
 
@@ -171,70 +180,65 @@ class UpdateService {
       throw HttpException('Обновление слишком большое');
     }
 
-    final client = _clientFactory();
-    try {
-      final request = http.Request('GET', Uri.parse(update.apkUrl));
-      request.headers['User-Agent'] = 'DeepChat-Android';
-      final response = await client
-          .send(request)
-          .timeout(const Duration(seconds: 30));
+    final request = http.Request('GET', Uri.parse(update.apkUrl));
+    request.headers['User-Agent'] = 'DeepChat-Android';
+    final response = await _httpClient()
+        .send(request)
+        .timeout(const Duration(seconds: 30));
 
-      final finalUrl = response.request?.url;
-      if (finalUrl != null && !isTrustedApkUrl(finalUrl.toString())) {
-        throw HttpException('Редирект обновления на недоверенный адрес');
-      }
-      if (response.statusCode != 200) {
-        throw HttpException(
-          'Не удалось скачать обновление',
-          uri: response.request?.url,
-        );
-      }
-      if (response.contentLength != null &&
-          response.contentLength! > maxApkBytes) {
-        throw HttpException('Обновление слишком большое');
-      }
-
-      final dir = await getTemporaryDirectory();
-      final file = File('${dir.path}/deepchat-${update.version}.apk');
-      if (await file.exists()) await file.delete();
-
-      final total = response.contentLength ?? update.sizeBytes;
-      if (total > maxApkBytes) {
-        throw HttpException('Обновление слишком большое');
-      }
-
-      var received = 0;
-      try {
-        final sink = file.openWrite();
-        try {
-          await for (final chunk in response.stream.timeout(
-            const Duration(minutes: 2),
-          )) {
-            received += chunk.length;
-            if (received > maxApkBytes) {
-              throw HttpException('Обновление слишком большое');
-            }
-            sink.add(chunk);
-            if (total > 0) onProgress?.call(received / total);
-          }
-        } finally {
-          await sink.close();
-        }
-
-        if (total > 0 && received != total) {
-          throw HttpException('Загрузка обновления неполная');
-        }
-      } catch (_) {
-        try {
-          if (await file.exists()) await file.delete();
-        } catch (_) {}
-        rethrow;
-      }
-
-      return file;
-    } finally {
-      client.close();
+    final finalUrl = response.request?.url;
+    if (finalUrl != null && !isTrustedApkUrl(finalUrl.toString())) {
+      throw HttpException('Редирект обновления на недоверенный адрес');
     }
+    if (response.statusCode != 200) {
+      throw HttpException(
+        'Не удалось скачать обновление',
+        uri: response.request?.url,
+      );
+    }
+    if (response.contentLength != null &&
+        response.contentLength! > maxApkBytes) {
+      throw HttpException('Обновление слишком большое');
+    }
+
+    final dir = await getTemporaryDirectory();
+    final file = File('${dir.path}/deepchat-${update.version}.apk');
+    if (await file.exists()) await file.delete();
+
+    final total = response.contentLength ?? update.sizeBytes;
+    if (total > maxApkBytes) {
+      throw HttpException('Обновление слишком большое');
+    }
+
+    var received = 0;
+    try {
+      final sink = file.openWrite();
+      try {
+        await for (final chunk in response.stream.timeout(
+          const Duration(minutes: 2),
+        )) {
+          received += chunk.length;
+          if (received > maxApkBytes) {
+            throw HttpException('Обновление слишком большое');
+          }
+          sink.add(chunk);
+          if (total > 0) onProgress?.call(received / total);
+        }
+      } finally {
+        await sink.close();
+      }
+
+      if (total > 0 && received != total) {
+        throw HttpException('Загрузка обновления неполная');
+      }
+    } catch (_) {
+      try {
+        if (await file.exists()) await file.delete();
+      } catch (_) {}
+      rethrow;
+    }
+
+    return file;
   }
 
   Future<bool> _shouldCheck() async {

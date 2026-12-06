@@ -81,7 +81,7 @@ The output is `build/app/outputs/flutter-apk/app-release.apk`.
 
 ### Signing
 
-Release builds are signed with `android/key.properties` + `android/app/release.jks`, both git-ignored. There is **no fallback to the debug signature**: `flutter build apk --release` fails if the release keystore is not configured. Debug builds (`flutter build apk --debug`) work without it.
+Release builds are signed with `android/key.properties` + `android/app/release.jks`, both git-ignored. To keep signing material out of the project tree, the build also looks for `key.properties` + `release.jks` in `DEEPCHAT_SIGNING_DIR` (default: `~/.deepchat-signing`). There is **no fallback to the debug signature**: `flutter build apk --release` fails if the release keystore is not configured. Debug builds (`flutter build apk --debug`) work without it.
 
 The release workflow derives `versionCode` as `1000 + github.run_number`, so every published APK has a monotonically increasing build number and can update the previous one.
 

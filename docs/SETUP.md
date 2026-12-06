@@ -43,7 +43,7 @@ flutter config --jdk-dir "C:\Users\afkho\dev\tools\jdk-17"
 cd "C:\Users\afkho\Desktop\miene project\deepseek_api_app"
 flutter pub get
 flutter build apk --debug                          # debug APK
-flutter build apk --release                        # release (нужен android/key.properties)
+flutter build apk --release                        # release (key.properties в android/ или DEEPCHAT_SIGNING_DIR)
 flutter build appbundle --release                  # AAB для Google Play
 ```
 

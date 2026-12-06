@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import '../db/chat_repository.dart';
 import '../errors/import_exception.dart';
 import '../models/models.dart';
+import 'message_tree_sanitizer.dart';
 
 typedef ImportProgressCallback = void Function(
   int done,
@@ -44,6 +45,7 @@ class DeepSeekImporter {
   static const int maxUncompressedBytes = 4096 * 1024 * 1024;
   static const int maxArchiveEntries = 50000;
   static const int maxEntryBytes = 256 * 1024 * 1024;
+  static const int maxJsonBytes = 128 * 1024 * 1024;
 
   final ChatRepository repository;
 
@@ -92,7 +94,14 @@ class DeepSeekImporter {
       if (manifestPath == null) {
         throw const FormatException('В архиве нет manifest.json');
       }
-      final manifestJson = jsonDecode(await File(manifestPath).readAsString());
+      final manifestFile = File(manifestPath);
+      final manifestLength = await manifestFile.length();
+      if (manifestLength > maxJsonBytes) {
+        throw ImportTooLargeException(
+          'manifest.json слишком большой: ${_formatBytes(manifestLength)}.',
+        );
+      }
+      final manifestJson = await compute(_readJsonFile, manifestPath);
       if (manifestJson is! Map || manifestJson['export_format_version'] != 3) {
         throw const FormatException('Неизвестная версия экспорта DeepSeek');
       }
@@ -116,7 +125,14 @@ class DeepSeekImporter {
 
       for (final entry in sessionEntries) {
         try {
-          final session = jsonDecode(await File(entry.value).readAsString());
+          final sessionFile = File(entry.value);
+          final sessionLength = await sessionFile.length();
+          if (sessionLength > maxJsonBytes) {
+            throw ImportTooLargeException(
+              'JSON диалога слишком большой: ${_formatBytes(sessionLength)}.',
+            );
+          }
+          final session = await compute(_readJsonFile, entry.value);
           if (session is! Map<String, dynamic>) continue;
           final title = (session['title'] as String?)?.trim();
           onProgress?.call(
@@ -190,6 +206,12 @@ class DeepSeekImporter {
     } finally {
       input.closeSync();
     }
+  }
+
+  static String _preview(String text) {
+    final compact = text.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (compact.length <= 200) return compact;
+    return '${compact.substring(0, 200)}…';
   }
 
   static String _shortName(String value) {
@@ -305,6 +327,11 @@ class DeepSeekImporter {
       imported.add(message);
     }
 
+    final sanitized = sanitizeMessageTree(imported);
+    imported
+      ..clear()
+      ..addAll(sanitized);
+
     if (imported.isEmpty) throw const FormatException('Пустой диалог');
 
     final currentRaw = session['current_message_id'];
@@ -346,7 +373,7 @@ class DeepSeekImporter {
       effort: 'high',
       webSearch: rawLast['search_enabled'] == true,
       pinned: session['pinned'] == true,
-      preview: previewMessage.content,
+      preview: _preview(previewMessage.content),
       currentMessageId: currentId,
       createdAt: inserted,
       updatedAt: updated,
@@ -536,6 +563,10 @@ class DeepSeekImporter {
     return DateTime.tryParse(value)?.toLocal();
   }
 }
+
+/// Читает и разбирает JSON в фоновом изоляте, чтобы большой диалог не
+/// блокировал UI-поток.
+Object? _readJsonFile(String path) => jsonDecode(File(path).readAsStringSync());
 
 /// Выполняется в фоновом изоляте. Возвращает только имена и пути уже
 /// распакованных файлов, не передавая байты обратно через isolate boundary.

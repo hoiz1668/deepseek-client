@@ -222,10 +222,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     setState(() => _listening = true);
   }
 
-  void _handleSend(String text) {
+  Future<bool> _handleSend(String text) async {
     _follow = true;
-    widget.controller.send(text);
+    final accepted = await widget.controller.send(text);
     _scheduleScrollSync();
+    return accepted;
   }
 
   Future<void> _editMessage(ChatMessage message) async {
@@ -294,6 +295,31 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           return;
         }
         final text = await file.readAsString();
+        if (!mounted) return;
+        // Отдельное подтверждение после выбора файла: текст «причины» от
+        // модели не должен быть единственным основанием для отправки.
+        final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('Отправить файл в DeepSeek?'),
+            content: Text(
+              'Файл «${files.first.name}» (${text.length} символов) будет '
+              'передан модели целиком. Выбирайте только тот файл, который '
+              'готовы отправить.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Отмена'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Отправить'),
+              ),
+            ],
+          ),
+        );
+        if (confirmed != true || !mounted) return;
         await widget.controller.resolveTool(
           message.id,
           callId,
@@ -620,7 +646,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 class _Welcome extends StatelessWidget {
   const _Welcome({required this.onPick, required this.thinking});
 
-  final void Function(String text) onPick;
+  final Future<bool> Function(String text) onPick;
   final bool thinking;
 
   static const _suggestions = [
@@ -684,7 +710,12 @@ class _Welcome extends StatelessWidget {
               alignment: WrapAlignment.center,
               children: [
                 for (final text in _suggestions)
-                  _Suggestion(text: text, onTap: () => onPick(text)),
+                  _Suggestion(
+                    text: text,
+                    onTap: () {
+                      onPick(text);
+                    },
+                  ),
               ],
             ),
             const SizedBox(height: 16),

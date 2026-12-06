@@ -51,7 +51,9 @@ class AppServices {
 
   static Future<AppServices> create() async {
     final keyStore = KeyStore();
-    final databaseKey = await keyStore.databaseKey();
+    final databaseKey = await keyStore.databaseKey(
+      databaseExists: await AppDatabase.hasEncryptedDatabase(),
+    );
     final database = await AppDatabase.open(password: databaseKey);
     final settings = await SettingsController.load();
     final hasKey = await keyStore.hasKey();

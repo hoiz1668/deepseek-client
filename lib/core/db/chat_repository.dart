@@ -46,6 +46,7 @@ class ChatRepository {
     String id, {
     String? preview,
     String? title,
+    bool? titleAuto,
     String? model,
     bool? thinking,
     String? effort,
@@ -57,6 +58,7 @@ class ChatRepository {
     };
     if (preview != null) values['preview'] = preview;
     if (title != null) values['title'] = title;
+    if (titleAuto != null) values['title_auto'] = titleAuto ? 1 : 0;
     if (model != null) values['model'] = model;
     if (thinking != null) values['thinking'] = thinking ? 1 : 0;
     if (effort != null) values['effort'] = effort;
@@ -74,7 +76,11 @@ class ChatRepository {
 
   Future<void> deleteConversation(String id) async {
     await _db.db.transaction((txn) async {
-      await txn.delete('messages', where: 'conversation_id = ?', whereArgs: [id]);
+      await txn.delete(
+        'messages',
+        where: 'conversation_id = ?',
+        whereArgs: [id],
+      );
       await txn.delete('conversations', where: 'id = ?', whereArgs: [id]);
     });
   }
@@ -99,10 +105,7 @@ class ChatRepository {
   }
 
   Future<List<String>> allAttachmentPaths() async {
-    final rows = await _db.db.query(
-      'messages',
-      columns: ['attachments_json'],
-    );
+    final rows = await _db.db.query('messages', columns: ['attachments_json']);
     return _attachmentPaths(rows);
   }
 
@@ -240,7 +243,19 @@ class ChatRepository {
       whereArgs: [message.id],
     );
     if (updated == 0) {
-      await _db.db.insert('messages', values);
+      // Проверяем диалог в той же транзакции, что и INSERT: иначе
+      // параллельное удаление чата может оставить «осиротевшее» сообщение.
+      await _db.db.transaction((txn) async {
+        final conversation = await txn.query(
+          'conversations',
+          columns: ['id'],
+          where: 'id = ?',
+          whereArgs: [message.conversationId],
+          limit: 1,
+        );
+        if (conversation.isEmpty) return;
+        await txn.insert('messages', values);
+      });
     }
   }
 

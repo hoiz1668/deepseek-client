@@ -27,7 +27,7 @@ void main() {
                 isImage: false,
               ),
             ],
-            onSend: (_) {},
+            onSend: (_) async => true,
             onStop: () {},
             onThinkingChanged: (_) {},
             onModelChanged: (_) {},

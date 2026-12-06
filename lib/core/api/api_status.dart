@@ -140,6 +140,9 @@ class ApiStatusController extends ChangeNotifier {
   final http.Client Function() _clientFactory;
   final Future<bool> Function() _hasNetwork;
   final DateTime Function() _clock;
+  http.Client? _client;
+
+  http.Client _httpClient() => _client ??= _clientFactory();
 
   ApiStatusSnapshot _snapshot = const ApiStatusSnapshot();
   ApiStatusSnapshot get snapshot => _snapshot;
@@ -201,15 +204,13 @@ class ApiStatusController extends ChangeNotifier {
     _probing = true;
     _lastProbeAt = now;
     final started = _clock();
-    http.Client? client;
     try {
       if (!await _checkNetwork()) {
         _publishNoNetwork();
         return;
       }
 
-      client = _clientFactory();
-      final response = await client
+      final response = await _httpClient()
           .get(Uri.parse(probeUrl), headers: {'Authorization': 'Bearer $key'})
           .timeout(probeTimeout);
       final latency = _clock().difference(started);
@@ -230,7 +231,6 @@ class ApiStatusController extends ChangeNotifier {
         _publish(ApiHealth.offline, ApiStatusReason.connectionLost);
       }
     } finally {
-      client?.close();
       _probing = false;
     }
   }
@@ -392,6 +392,8 @@ class ApiStatusController extends ChangeNotifier {
     _disposed = true;
     _startupTimer?.cancel();
     _failureTimer?.cancel();
+    _client?.close();
+    _client = null;
     super.dispose();
   }
 }

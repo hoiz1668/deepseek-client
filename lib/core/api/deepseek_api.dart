@@ -121,12 +121,22 @@ class DeepSeekApi {
   static const String baseUrl = 'https://api.deepseek.com';
 
   final http.Client Function() _clientFactory;
+  http.Client? _client;
+
+  http.Client _httpClient() => _client ??= _clientFactory();
+
+  /// Закрывает общий HTTP-клиент. Вызывать при завершении работы сервиса.
+  void close() {
+    _client?.close();
+    _client = null;
+  }
 
   Future<void> validateKey(String apiKey) => validateApiKey(apiKey);
 
   ChatSession startChat(ChatTurnRequest request) {
-    final client = _clientFactory();
+    final client = _httpClient();
     final controller = StreamController<ChatEvent>();
+    StreamIterator<String>? iterator;
     var disposed = false;
 
     void emit(ChatEvent event) {
@@ -136,9 +146,15 @@ class DeepSeekApi {
     Future<void> dispose() async {
       if (disposed) return;
       disposed = true;
-      try {
-        client.close();
-      } catch (_) {}
+      // Отменяем именно этот поток, а не общий HTTP-клиент: иначе
+      // остановка одного чата ломала бы параллельные запросы.
+      final active = iterator;
+      iterator = null;
+      if (active != null) {
+        try {
+          await active.cancel();
+        } catch (_) {}
+      }
       if (!controller.isClosed) await controller.close();
     }
 
@@ -177,7 +193,10 @@ class DeepSeekApi {
             .transform(utf8.decoder)
             .transform(const LineSplitter());
 
-        await for (final line in lines) {
+        final localIterator = StreamIterator<String>(lines);
+        iterator = localIterator;
+        while (await localIterator.moveNext()) {
+          final line = localIterator.current;
           if (disposed) break;
           if (!line.startsWith('data:')) continue;
           final data = line.substring(5).trim();
@@ -290,6 +309,10 @@ class DeepSeekApi {
             );
           }
         }
+        try {
+          await localIterator.cancel();
+        } catch (_) {}
+        if (identical(iterator, localIterator)) iterator = null;
 
         if (!disposed && !sawTerminator) {
           emit(
@@ -344,38 +367,31 @@ class DeepSeekApi {
     String? mime,
     bool isImage = false,
   }) async {
-    final client = _clientFactory();
-    try {
-      final request = http.MultipartRequest(
-        'POST',
-        Uri.parse('$baseUrl/files'),
-      );
-      request.headers['Authorization'] = 'Bearer $apiKey';
-      // purpose должен идти до file — multipart-поля отправляются первыми.
-      request.fields['purpose'] = _purposeFor(filename, isImage: isImage);
-      request.files.add(
-        await http.MultipartFile.fromPath('file', path, filename: filename),
-      );
+    final client = _httpClient();
+    final request = http.MultipartRequest('POST', Uri.parse('$baseUrl/files'));
+    request.headers['Authorization'] = 'Bearer $apiKey';
+    // purpose должен идти до file — multipart-поля отправляются первыми.
+    request.fields['purpose'] = _purposeFor(filename, isImage: isImage);
+    request.files.add(
+      await http.MultipartFile.fromPath('file', path, filename: filename),
+    );
 
-      final response = await client
-          .send(request)
-          .timeout(const Duration(minutes: 5));
-      final body = await response.stream.bytesToString();
-      if (response.statusCode != 200) {
-        throw ApiException.fromStatus(response.statusCode, body);
-      }
-      final json = jsonDecode(body) as Map<String, dynamic>;
-      return Attachment(
-        fileId: json['id'] as String? ?? '',
-        filename: json['filename'] as String? ?? filename,
-        mime: mime,
-        bytes: json['bytes'] as int? ?? 0,
-        isImage: isImage,
-        localPath: path,
-      );
-    } finally {
-      client.close();
+    final response = await client
+        .send(request)
+        .timeout(const Duration(minutes: 5));
+    final body = await response.stream.bytesToString();
+    if (response.statusCode != 200) {
+      throw ApiException.fromStatus(response.statusCode, body);
     }
+    final json = jsonDecode(body) as Map<String, dynamic>;
+    return Attachment(
+      fileId: json['id'] as String? ?? '',
+      filename: json['filename'] as String? ?? filename,
+      mime: mime,
+      bytes: json['bytes'] as int? ?? 0,
+      isImage: isImage,
+      localPath: path,
+    );
   }
 
   static String _purposeFor(String filename, {required bool isImage}) {

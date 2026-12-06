@@ -211,9 +211,18 @@ class ToolRequestCard extends StatelessWidget {
     final args = _arguments(call);
     if (name == 'read_local_file') {
       final reason = (args['reason'] as String? ?? '').trim();
-      return reason.isEmpty
-          ? 'Модель просит выбрать файл и передаст его содержимое в запрос.'
-          : '$reason\nСодержимое выбранного файла уйдёт в DeepSeek.';
+      const warning =
+          'Выбранный файл будет прочитан приложением и передан в DeepSeek. '
+          'Выбирайте только тот файл, который готовы отправить.';
+      if (reason.isEmpty) {
+        return 'Модель просит выбрать файл. $warning';
+      }
+      // reason контролируется моделью и может содержать социальную
+      // инженерию. Показываем его как цитату, а не как инструкцию.
+      final shown = reason.length > 300
+          ? '${reason.substring(0, 300)}…'
+          : reason;
+      return 'Пояснение модели (не инструкция): «$shown»\n$warning';
     }
     if (name == 'save_file') {
       final content = args['content'] as String? ?? '';

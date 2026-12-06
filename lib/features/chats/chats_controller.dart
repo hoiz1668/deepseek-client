@@ -16,6 +16,7 @@ class ChatsController extends ChangeNotifier {
 
   List<Conversation> conversations = [];
   bool loading = true;
+  Object? lastError;
 
   String _query = '';
   int _searchGeneration = 0;
@@ -31,9 +32,11 @@ class ChatsController extends ChangeNotifier {
           : await repository.searchConversations(query);
       if (generation != _searchGeneration) return;
       conversations = result;
-    } catch (_) {
+      lastError = null;
+    } catch (error) {
       if (generation != _searchGeneration) return;
       conversations = const [];
+      lastError = error;
     }
     loading = false;
     notifyListeners();
@@ -49,9 +52,11 @@ class ChatsController extends ChangeNotifier {
           : await repository.searchConversations(_query);
       if (generation != _searchGeneration) return;
       conversations = result;
-    } catch (_) {
+      lastError = null;
+    } catch (error) {
       if (generation != _searchGeneration) return;
       conversations = const [];
+      lastError = error;
     }
     loading = false;
     notifyListeners();
@@ -78,7 +83,7 @@ class ChatsController extends ChangeNotifier {
   Future<void> rename(String id, String title) async {
     final trimmed = title.trim();
     if (trimmed.isEmpty) return;
-    await repository.touchConversation(id, title: trimmed);
+    await repository.touchConversation(id, title: trimmed, titleAuto: false);
     conversations = conversations
         .map(
           (c) => c.id == id

@@ -4,6 +4,60 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.0] — 2026-12-06
+
+### Added
+
+- Configurable response limit in Settings: 8K, 32K or 128K tokens.
+- Encrypted recovery file if a plaintext-to-SQLCipher migration cannot finish.
+- Database indexes for faster chat lists, branch switching and active-message queries.
+
+### Security
+
+- Release signing material moved out of the project tree; local builds use
+  `DEEPCHAT_SIGNING_DIR` / `~/.deepchat-signing`. CI keeps signing secrets in
+  the build job only and publishes from a separate job.
+- GitHub Actions pinned to full commit SHAs; release build uses least-privilege
+  permissions and removes the keystore before uploading artifacts.
+- `blocks_json` and imported tool blocks are validated before being sent back to
+  the API.
+- Import limits for JSON exports and DeepSeek ZIP sessions; `save_file` no
+  longer overwrites existing files on Android 9 and below.
+- Android manifest no longer requests `READ_MEDIA_VIDEO` / `READ_MEDIA_AUDIO`.
+- Reading a local file now requires a second explicit confirmation after the
+  file is selected.
+
+### Fixed
+
+- Streaming finalization race could lose the last tokens or leave a message
+  stuck in `streaming` when a new message was sent immediately after completion.
+- A keystore read failure could silently generate a new SQLCipher key and make
+  existing history unreadable; the key is now never rotated automatically.
+- Deleting a chat while it was streaming could insert orphan messages.
+- The composer no longer loses text when sending is rejected (pending tool,
+  missing key, busy/finalizing state).
+- Imported message trees are validated: missing parents, cycles and duplicate
+  IDs are repaired.
+- Home screen errors (bootstrap/open/create/delete) are shown with retry
+  instead of leaving an endless spinner.
+- `finish_reason=length` / `content_filter` are surfaced as warnings instead of
+  silently being treated as complete answers.
+- Renaming no longer loses `title_auto`; custom titles survive restarts.
+- Update checks are marked complete only after a valid GitHub response.
+- Chat previews, markdown links, LaTeX-in-code and cost estimation were fixed.
+
+### Performance
+
+- Live streaming render is throttled and long answers temporarily switch to
+  plain text; math parsing is disabled for long live responses.
+- Import JSON parsing moved to isolates; plaintext migration copies rows in
+  batches; branch migration uses one grouped query instead of N+1.
+- Lazy attachment parsing for historical messages.
+- APK verification runs off the Android main thread.
+- Shared HTTP clients for DeepSeek, status probes, updates and FX rates.
+- Image uploads from imported chats are limited to three concurrent requests
+  and stop when the chat is closed.
+
 ## [2.2.0] — 2026-12-06
 
 ### Added

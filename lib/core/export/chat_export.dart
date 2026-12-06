@@ -5,12 +5,18 @@ import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../db/chat_repository.dart';
+import '../errors/import_exception.dart';
 import '../models/models.dart';
 import '../storage/local_file_policy.dart';
+import 'message_tree_sanitizer.dart';
 
 /// Экспорт и импорт переписки. Формат — простой JSON и Markdown.
 class ChatExportService {
   ChatExportService(this.repository);
+
+  /// Верхняя граница JSON-экспорта. Файл читается целиком, поэтому без
+  /// лимита большой/специально сформированный документ может вызвать OOM.
+  static const int maxImportBytes = 256 * 1024 * 1024;
 
   final ChatRepository repository;
 
@@ -30,7 +36,9 @@ class ChatExportService {
       if (message.role == MessageRole.system) continue;
       if (message.content.trim().isEmpty) continue;
 
-      buffer.writeln(message.role == MessageRole.user ? '## Вы' : '## DeepChat');
+      buffer.writeln(
+        message.role == MessageRole.user ? '## Вы' : '## DeepChat',
+      );
       buffer.writeln();
       if (message.attachments.isNotEmpty) {
         buffer.writeln(
@@ -77,10 +85,7 @@ class ChatExportService {
         'conversation': conversation.toDb(),
         'messages': [
           for (final message in messages)
-            {
-              ...message.toDb(),
-              if (!includeUsage) 'usage_json': null,
-            },
+            {...message.toDb(), if (!includeUsage) 'usage_json': null},
         ],
       });
     }
@@ -105,8 +110,17 @@ class ChatExportService {
 
   /// Импортирует JSON, созданный [exportAll]. Возвращает число диалогов.
   Future<int> importAll(File file) async {
-    final raw = await file.readAsString();
-    final decoded = await compute(_decodeExportJson, raw);
+    final length = await file.length();
+    if (length > maxImportBytes) {
+      throw ImportTooLargeException(
+        'Файл экспорта весит ${_formatBytes(length)}, а поддерживается '
+        'до ${_formatBytes(maxImportBytes)}.',
+      );
+    }
+
+    // Чтение и jsonDecode выполняются в фоновом изоляте: большой JSON
+    // больше не блокирует UI-поток.
+    final decoded = await compute(_readExportJson, file.path);
     if (decoded is! Map || decoded['conversations'] is! List) {
       throw const FormatException('Это не файл экспорта DeepChat');
     }
@@ -149,14 +163,26 @@ class ChatExportService {
                 ),
               );
             }
-            parsedMessages.add(message.copyWith(attachments: attachments));
+            final safeBlocks =
+                ChatMessage.tryParseServerToolCalls(message.blocksJson) == null
+                ? ''
+                : message.blocksJson;
+            parsedMessages.add(
+              message.copyWith(
+                attachments: attachments,
+                blocksJson: safeBlocks,
+              ),
+            );
           }
         }
+
+        final sanitizedMessages = sanitizeMessageTree(parsedMessages);
+        if (sanitizedMessages.isEmpty) continue;
 
         // Ничего не перезаписываем: при конфликте ID диалог пропускается.
         final inserted = await repository.importConversationIfAbsent(
           conversation,
-          parsedMessages,
+          sanitizedMessages,
         );
         if (inserted) imported++;
       } catch (_) {
@@ -176,7 +202,16 @@ class ChatExportService {
   static String _encodeExportJson(Map<String, dynamic> data) =>
       const JsonEncoder.withIndent('  ').convert(data);
 
-  static Object? _decodeExportJson(String raw) => jsonDecode(raw);
+  static Object? _readExportJson(String path) =>
+      jsonDecode(File(path).readAsStringSync());
+
+  static String _formatBytes(int bytes) {
+    const megabyte = 1024 * 1024;
+    final value = bytes / megabyte;
+    var text = value.toStringAsFixed(value >= 100 ? 0 : 1);
+    if (text.endsWith('.0')) text = text.substring(0, text.length - 2);
+    return '$text МБ';
+  }
 
   String _safeFileName(String title) {
     final cleaned = title

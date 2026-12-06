@@ -694,6 +694,44 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       ],
                     ),
                   ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Лимит ответа',
+                          style: Theme.of(context).textTheme.bodyMedium,
+                        ),
+                        const SizedBox(height: 8),
+                        SizedBox(
+                          width: double.infinity,
+                          child: SegmentedButton<int>(
+                            showSelectedIcon: false,
+                            style: const ButtonStyle(
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            segments: const [
+                              ButtonSegment(value: 8192, label: Text('8K')),
+                              ButtonSegment(value: 32768, label: Text('32K')),
+                              ButtonSegment(value: 131072, label: Text('128K')),
+                            ],
+                            selected: {settings.maxTokens},
+                            onSelectionChanged: (values) {
+                              AppFeedback.selection();
+                              settings.setMaxTokens(values.first);
+                            },
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Больше токенов — длиннее ответ и выше стоимость.',
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(color: AppColors.darkMuted),
+                        ),
+                      ],
+                    ),
+                  ),
                 ],
               ),
             ),

@@ -28,11 +28,55 @@ ModelPrice? priceForModel(String model) => kModelPrices[model];
 
 bool isKnownModel(String model) => kModelPrices.containsKey(model);
 
+/// Официальные выходные Китая на 2026 год. В эти дни DeepSeek считает
+/// все часы off-peak, даже если день недели будний.
+const Set<String> _offPeakHolidays2026 = {
+  '2026-01-01',
+  '2026-01-02',
+  '2026-01-03',
+  '2026-02-15',
+  '2026-02-16',
+  '2026-02-17',
+  '2026-02-18',
+  '2026-02-19',
+  '2026-02-20',
+  '2026-02-21',
+  '2026-02-22',
+  '2026-02-23',
+  '2026-04-04',
+  '2026-04-05',
+  '2026-04-06',
+  '2026-05-01',
+  '2026-05-02',
+  '2026-05-03',
+  '2026-05-04',
+  '2026-05-05',
+  '2026-06-19',
+  '2026-06-20',
+  '2026-06-21',
+  '2026-09-25',
+  '2026-09-26',
+  '2026-09-27',
+  '2026-10-01',
+  '2026-10-02',
+  '2026-10-03',
+  '2026-10-04',
+  '2026-10-05',
+  '2026-10-06',
+  '2026-10-07',
+};
+
+String _dateKey(DateTime utc) {
+  String two(int value) => value.toString().padLeft(2, '0');
+  return '${utc.year}-${two(utc.month)}-${two(utc.day)}';
+}
+
 /// Пиковые часы по документации: 01:00–04:00 и 06:00–10:00 UTC,
-/// понедельник–пятница (китайские праздники не учитываем).
+/// понедельник–пятница, кроме официальных праздников Китая.
 bool isPeakHour(DateTime time) {
   final utc = time.toUtc();
   if (utc.weekday > DateTime.friday) return false;
+  if (_offPeakHolidays2026.contains(_dateKey(utc))) return false;
   final hour = utc.hour;
   return (hour >= 1 && hour < 4) || (hour >= 6 && hour < 10);
 }
@@ -52,19 +96,20 @@ double estimateCostUsd({
   final price = priceForModel(model) ?? kModelPrices['deepseek-flash']!;
   final factor = isPeakHour(at) ? 1.0 : 0.5;
 
+  final input = promptTokens < 0 ? 0 : promptTokens;
   var hit = cacheHitTokens < 0 ? 0 : cacheHitTokens;
-  var miss = cacheMissTokens < 0 ? 0 : cacheMissTokens;
-  if (hit == 0 && miss == 0) {
-    // Старые ответы без детализации: считаем весь вход как cache miss.
-    miss = promptTokens;
-  } else if (miss == 0 && hit < promptTokens) {
-    // Некоторые API отдают только cache hit. Остаток входа — cache miss,
-    // иначе незакэшированные токены вообще не тарифицируются.
-    miss = promptTokens - hit;
-  }
-  if (hit > promptTokens) hit = promptTokens;
+  if (hit > input) hit = input;
 
-  return (hit * price.cacheHit + miss * price.cacheMiss + completionTokens * price.output) /
+  // API декларирует prompt_tokens = cache_hit + cache_miss, но совместимые
+  // прокси иногда отдают только часть детализации. Считаем весь вход ровно
+  // один раз: остаток после cache-hit тарифицируется как cache-miss.
+  final miss = input - hit;
+
+  final completion = completionTokens < 0 ? 0 : completionTokens;
+
+  return (hit * price.cacheHit +
+          miss * price.cacheMiss +
+          completion * price.output) /
       1000000 *
       factor;
 }

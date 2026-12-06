@@ -13,6 +13,7 @@ class AppSettings {
     this.model = 'deepseek-flash',
     this.thinking = true,
     this.effort = 'high',
+    this.maxTokens = 8192,
     this.themeMode = ThemeMode.dark,
     this.oled = false,
     this.tools = true,
@@ -22,9 +23,17 @@ class AppSettings {
     this.systemPrompt = kDefaultSystemPrompt,
   });
 
+  static const List<int> maxTokensOptions = [8192, 32768, 131072];
+
+  static int normalizeMaxTokens(Object? value) {
+    if (value is int && maxTokensOptions.contains(value)) return value;
+    return 8192;
+  }
+
   final String model;
   final bool thinking;
   final String effort;
+  final int maxTokens;
   final ThemeMode themeMode;
 
   /// Чистый чёрный фон для OLED-экранов.
@@ -44,6 +53,7 @@ class AppSettings {
     String? model,
     bool? thinking,
     String? effort,
+    int? maxTokens,
     ThemeMode? themeMode,
     bool? oled,
     bool? tools,
@@ -56,6 +66,7 @@ class AppSettings {
       model: model ?? this.model,
       thinking: thinking ?? this.thinking,
       effort: effort ?? this.effort,
+      maxTokens: maxTokens ?? this.maxTokens,
       themeMode: themeMode ?? this.themeMode,
       oled: oled ?? this.oled,
       tools: tools ?? this.tools,
@@ -70,6 +81,7 @@ class AppSettings {
     'model': model,
     'thinking': thinking,
     'effort': effort,
+    'max_tokens': maxTokens,
     'theme': switch (themeMode) {
       ThemeMode.light => 'light',
       ThemeMode.dark => 'dark',
@@ -88,6 +100,7 @@ class AppSettings {
       model: json['model'] as String? ?? 'deepseek-flash',
       thinking: json['thinking'] as bool? ?? true,
       effort: json['effort'] as String? ?? 'high',
+      maxTokens: AppSettings.normalizeMaxTokens(json['max_tokens']),
       themeMode: switch (json['theme'] as String?) {
         'light' => ThemeMode.light,
         'system' => ThemeMode.system,
@@ -125,6 +138,7 @@ class SettingsController extends ChangeNotifier {
   String get model => _settings.model;
   bool get thinking => _settings.thinking;
   String get effort => _settings.effort;
+  int get maxTokens => _settings.maxTokens;
   ThemeMode get themeMode => _settings.themeMode;
   bool get oled => _settings.oled;
   bool get tools => _settings.tools;
@@ -140,7 +154,9 @@ class SettingsController extends ChangeNotifier {
 
   static Future<SettingsController> load() async {
     final prefs = await SharedPreferences.getInstance();
-    const legacy = FlutterSecureStorage();
+    const legacy = FlutterSecureStorage(
+      aOptions: AndroidOptions(resetOnError: false),
+    );
     var settings = const AppSettings();
 
     try {
@@ -205,6 +221,8 @@ class SettingsController extends ChangeNotifier {
       update(_settings.copyWith(thinking: value));
   Future<void> setEffort(String effort) =>
       update(_settings.copyWith(effort: effort));
+  Future<void> setMaxTokens(int value) =>
+      update(_settings.copyWith(maxTokens: value));
   Future<void> setThemeMode(ThemeMode mode) =>
       update(_settings.copyWith(themeMode: mode));
   Future<void> setOled(bool value) => update(_settings.copyWith(oled: value));

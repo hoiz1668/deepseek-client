@@ -25,6 +25,42 @@ class HomeScreen extends ConsumerStatefulWidget {
   ConsumerState<HomeScreen> createState() => _HomeScreenState();
 }
 
+class _HomeError extends StatelessWidget {
+  const _HomeError({required this.message, required this.onRetry});
+
+  final String message;
+  final Future<void> Function() onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.error_outline, size: 36),
+            const SizedBox(height: 12),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyMedium,
+            ),
+            const SizedBox(height: 16),
+            FilledButton(
+              onPressed: () {
+                onRetry();
+              },
+              child: const Text('Повторить'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _HomeScreenState extends ConsumerState<HomeScreen>
     with WidgetsBindingObserver {
   final _scaffoldKey = GlobalKey<ScaffoldState>();
@@ -36,6 +72,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   ChatController? _chat;
   String? _currentId;
   bool _ready = false;
+  String? _fatalError;
 
   @override
   void initState() {
@@ -97,37 +134,93 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     unawaited(_reloadHistory());
   }
 
+  void _showError(Object error) {
+    if (!mounted) return;
+    final text = friendlyError(
+      error,
+      fallback: 'Не удалось выполнить действие. Попробуйте ещё раз.',
+    );
+    ScaffoldMessenger.maybeOf(context)
+        ?.showSnackBar(SnackBar(content: Text(text)));
+  }
+
   Future<void> _reloadHistory() async {
     if (!mounted) return;
-    await _chats.load();
-    if (!mounted) return;
+    try {
+      await _chats.load();
+      if (!mounted) return;
+      if (_chats.lastError != null) {
+        // Не считаем неудачную загрузку удалением текущего чата.
+        _showError(_chats.lastError!);
+        return;
+      }
 
-    final currentId = _currentId;
-    if (currentId == null) return;
-    if (_chats.byId(currentId) != null) return;
+      final currentId = _currentId;
+      if (currentId == null) return;
+      if (_chats.byId(currentId) != null) return;
 
-    // Текущий чат удалён (например, «Удалить все чаты») — закрываем его,
-    // чтобы новые сообщения не писались в осиротевшую БД.
-    _chat?.dispose();
-    _chat = null;
-    _currentId = null;
-    setState(() {});
-    if (_chats.conversations.isNotEmpty) {
-      await _open(_chats.conversations.first.id);
-    } else {
-      await _newChat();
+      // Список может быть отфильтрован поиском. Проверяем именно БД, а не
+      // результат фильтра, иначе открытый чат можно ошибочно закрыть.
+      final stillExists = await _services.repository.conversation(currentId);
+      if (stillExists != null) return;
+
+      // Текущий чат удалён (например, «Удалить все чаты») — закрываем его,
+      // чтобы новые сообщения не писались в осиротевшую БД.
+      _chat?.dispose();
+      _chat = null;
+      _currentId = null;
+      setState(() {});
+      if (_chats.conversations.isNotEmpty) {
+        await _open(_chats.conversations.first.id);
+      } else {
+        await _newChat();
+      }
+    } catch (error) {
+      _showError(error);
     }
   }
 
   Future<void> _bootstrap() async {
-    await _chats.load();
-    if (!mounted) return;
-    if (_chats.conversations.isNotEmpty) {
-      await _open(_chats.conversations.first.id);
-    } else {
-      await _newChat();
+    try {
+      await _chats.load();
+      if (!mounted) return;
+      if (_chats.lastError != null) throw _chats.lastError!;
+      if (_chats.conversations.isNotEmpty) {
+        await _open(_chats.conversations.first.id);
+      } else {
+        await _newChat();
+      }
+      if (!mounted) return;
+      if (_fatalError != null) {
+        setState(() => _ready = true);
+        return;
+      }
+      if (_chat == null) {
+        throw StateError('Не удалось открыть или создать чат.');
+      }
+      setState(() {
+        _ready = true;
+        _fatalError = null;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _ready = true;
+        _fatalError = friendlyError(
+          error,
+          fallback: 'Не удалось открыть историю. Проверьте свободное место и повторите.',
+        );
+      });
     }
-    if (mounted) setState(() => _ready = true);
+  }
+
+  Future<void> _retryBootstrap() async {
+    if (!mounted) return;
+    setState(() {
+      _ready = false;
+      _fatalError = null;
+    });
+    await _bootstrap();
   }
 
   Future<void> _closeEmptyDraft() async {
@@ -143,52 +236,89 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
   Future<void> _open(String id) async {
     if (_currentId == id) return;
-    await _closeEmptyDraft();
+    try {
+      await _closeEmptyDraft();
+      if (!mounted) return;
 
-    final conversation =
-        _chats.byId(id) ?? await _services.repository.conversation(id);
-    if (conversation == null || !mounted) return;
+      final conversation =
+          _chats.byId(id) ?? await _services.repository.conversation(id);
+      if (!mounted) return;
+      if (conversation == null) {
+        setState(() {
+          _fatalError = 'Чат не найден. Возможно, он был удалён.';
+        });
+        return;
+      }
 
-    final controller = ChatController(
-      repository: _services.repository,
-      api: _services.api,
-      keyStore: _services.keyStore,
-      settings: _services.settings,
-      conversation: conversation,
-      apiStatus: _services.apiStatus,
-      onConversationChanged: (updated) {
-        _chats.upsertLocal(updated);
-        if (mounted) setState(() {});
-      },
-    );
+      final controller = ChatController(
+        repository: _services.repository,
+        api: _services.api,
+        keyStore: _services.keyStore,
+        settings: _services.settings,
+        conversation: conversation,
+        apiStatus: _services.apiStatus,
+        onConversationChanged: (updated) {
+          _chats.upsertLocal(updated);
+          if (mounted) setState(() {});
+        },
+      );
 
-    setState(() {
-      _chat = controller;
-      _currentId = id;
-    });
-    await controller.load();
+      setState(() {
+        _chat = controller;
+        _currentId = id;
+        _fatalError = null;
+      });
+      await controller.load();
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _fatalError = friendlyError(
+          error,
+          fallback: 'Не удалось открыть чат. Попробуйте ещё раз.',
+        );
+      });
+    }
   }
 
   Future<void> _newChat() async {
     AppFeedback.selection();
     FocusManager.instance.primaryFocus?.unfocus();
-    await _closeEmptyDraft();
-    final conversation = await _chats.create();
-    if (!mounted) return;
-    await _open(conversation.id);
-    _scaffoldKey.currentState?.closeDrawer();
+    try {
+      await _closeEmptyDraft();
+      final conversation = await _chats.create();
+      if (!mounted) return;
+      await _open(conversation.id);
+      _scaffoldKey.currentState?.closeDrawer();
+    } catch (error) {
+      if (!mounted) return;
+      final text = friendlyError(
+        error,
+        fallback: 'Не удалось создать чат. Попробуйте ещё раз.',
+      );
+      setState(() => _fatalError = text);
+      _showError(error);
+    }
   }
 
   Future<void> _rename(Conversation conversation, String title) async {
-    await _chats.rename(conversation.id, title);
-    final chat = _chat;
-    if (chat != null && chat.conversation.id == conversation.id) {
-      chat.applyLocalTitle(title.trim());
+    try {
+      await _chats.rename(conversation.id, title);
+      final chat = _chat;
+      if (chat != null && chat.conversation.id == conversation.id) {
+        await chat.applyLocalTitle(title.trim());
+      }
+    } catch (error) {
+      _showError(error);
     }
   }
 
   Future<void> _delete(Conversation conversation) async {
-    await _chats.delete(conversation.id);
+    try {
+      await _chats.delete(conversation.id);
+    } catch (error) {
+      _showError(error);
+      return;
+    }
     if (_currentId != conversation.id) return;
     _chat?.dispose();
     _chat = null;
@@ -253,7 +383,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     await Navigator.of(context)
         .push(MaterialPageRoute(builder: (_) => const SettingsScreen()));
     // После настроек мог измениться список чатов (импорт, удаление).
-    if (mounted) await _chats.load();
+    if (mounted) {
+      await _chats.load();
+      if (mounted && _chats.lastError != null) {
+        _showError(_chats.lastError!);
+      }
+    }
   }
 
   @override
@@ -350,7 +485,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       ),
       body: SafeArea(
         top: false,
-        child: !_ready || chat == null
+        child: !_ready
+            ? const Center(
+                child: SizedBox(
+                  width: 22,
+                  height: 22,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              )
+            : _fatalError != null
+            ? _HomeError(message: _fatalError!, onRetry: _retryBootstrap)
+            : chat == null
             ? const Center(
                 child: SizedBox(
                   width: 22,

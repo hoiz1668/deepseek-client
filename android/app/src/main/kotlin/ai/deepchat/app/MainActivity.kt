@@ -12,9 +12,11 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.security.MessageDigest
+import java.util.concurrent.Executors
 
 class MainActivity : FlutterActivity() {
     private val channelName = "ai.deepchat.app/storage"
+    private val verifyExecutor = Executors.newSingleThreadExecutor()
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -45,14 +47,19 @@ class MainActivity : FlutterActivity() {
                             result.error("bad_args", "path is required", null)
                             return@setMethodCallHandler
                         }
-                        try {
-                            result.success(verifyApk(path))
-                        } catch (error: Exception) {
-                            result.error(
-                                "verify_failed",
-                                error.message ?: "unknown error",
-                                null,
-                            )
+                        verifyExecutor.execute {
+                            try {
+                                val verified = verifyApk(path)
+                                runOnUiThread { result.success(verified) }
+                            } catch (error: Exception) {
+                                runOnUiThread {
+                                    result.error(
+                                        "verify_failed",
+                                        error.message ?: "unknown error",
+                                        null,
+                                    )
+                                }
+                            }
                         }
                     }
 
@@ -136,6 +143,11 @@ class MainActivity : FlutterActivity() {
      * Сохраняет текст в общую папку «Загрузки/DeepChat».
      * На Android 10+ используется MediaStore, поэтому разрешения не нужны.
      */
+    override fun onDestroy() {
+        verifyExecutor.shutdown()
+        super.onDestroy()
+    }
+
     private fun saveToDownloads(filename: String, content: String): String {
         // Не доверяем имени из Dart-слоя: защищаемся от path traversal и
         // управляющих символов на уровне нативного кода.
@@ -180,8 +192,25 @@ class MainActivity : FlutterActivity() {
             ?: filesDir
         val directory = File(base, "DeepChat")
         if (!directory.exists()) directory.mkdirs()
-        val file = File(directory, safeFilename)
+        val file = uniqueFile(directory, safeFilename)
         file.writeText(content, Charsets.UTF_8)
         return file.absolutePath
+    }
+
+    /** Не перезаписываем уже сохранённый файл: добавляем «(1)», «(2)» и т.д. */
+    private fun uniqueFile(directory: File, filename: String): File {
+        val candidate = File(directory, filename)
+        if (!candidate.exists()) return candidate
+
+        val dot = filename.lastIndexOf('.')
+        val base = if (dot > 0) filename.substring(0, dot) else filename
+        val extension = if (dot > 0) filename.substring(dot) else ""
+
+        var index = 1
+        while (true) {
+            val next = File(directory, "$base ($index)$extension")
+            if (!next.exists()) return next
+            index++
+        }
     }
 }

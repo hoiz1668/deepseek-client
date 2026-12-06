@@ -414,6 +414,10 @@ class _AssistantMessage extends StatelessWidget {
               'Генерация остановлена',
               style: theme.textTheme.bodySmall?.copyWith(color: muted),
             ),
+          if (message.status != MessageStatus.error &&
+              message.error != null &&
+              message.error!.trim().isNotEmpty)
+            _WarningBlock(message: message.error!),
           if (message.citations.isNotEmpty)
             _Sources(citations: message.citations),
           if (variantCount > 1 && !isStreamingThis)
@@ -524,10 +528,21 @@ class AssistantMarkdown extends StatelessWidget {
     // Markdown рендерится и во время стрима: иначе пользователь видит
     // сырые `**звёздочки**` до самого конца ответа. Контроллер обновляет
     // живой текст не чаще 10 раз в секунду, поэтому парсинг не лагает.
+    final styleSheet = buildChatMarkdownStyleSheet(context);
+
+    // Очень длинный живой ответ рендерим простым текстом: полный
+    // markdown-парсинг растущей строки на каждом тике даёт O(n²) и jank.
+    // После завершения стрима показываем полноценный markdown.
+    if (streaming && text.length > 16000) {
+      return Text(text, style: styleSheet.p);
+    }
+
     return MarkdownWithMath(
       data: _withCitationMarkers(text, citations),
-      styleSheet: buildChatMarkdownStyleSheet(context),
+      styleSheet: styleSheet,
       selectable: !streaming,
+      // На длинном живом ответе math-разбор отключаем до финализации.
+      mathEnabled: !streaming || text.length <= 12000,
     );
   }
 
@@ -683,6 +698,46 @@ class _Sources extends StatelessWidget {
                 ),
               ),
             ),
+        ],
+      ),
+    );
+  }
+}
+
+class _WarningBlock extends StatelessWidget {
+  const _WarningBlock({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      margin: const EdgeInsets.only(top: 6, bottom: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: const Color(0xFF3A3220),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: const Color(0xFF6A5A2E)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(
+            Icons.warning_amber_rounded,
+            size: 15,
+            color: Color(0xFFFFD27A),
+          ),
+          const SizedBox(width: 7),
+          Expanded(
+            child: Text(
+              message,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: const Color(0xFFFFE2A8),
+                height: 1.35,
+              ),
+            ),
+          ),
         ],
       ),
     );

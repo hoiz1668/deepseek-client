@@ -33,6 +33,7 @@ class UpdateDialog extends StatefulWidget {
 class _UpdateDialogState extends State<UpdateDialog> {
   bool _downloading = false;
   double _progress = 0;
+  double _lastReportedProgress = -1;
   String? _error;
 
   Future<void> _install() async {
@@ -40,6 +41,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
       _downloading = true;
       _error = null;
       _progress = 0;
+      _lastReportedProgress = 0;
     });
 
     try {
@@ -47,7 +49,13 @@ class _UpdateDialogState extends State<UpdateDialog> {
         widget.update,
         onProgress: (value) {
           if (!mounted) return;
-          setState(() => _progress = value.clamp(0, 1));
+          final next = value.clamp(0.0, 1.0).toDouble();
+          // Не перестраиваем диалог на каждый сетевой чанк.
+          if (next < 1 && (next - _lastReportedProgress).abs() < 0.01) {
+            return;
+          }
+          _lastReportedProgress = next;
+          setState(() => _progress = next);
         },
       );
 

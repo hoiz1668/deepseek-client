@@ -3,6 +3,7 @@ import 'package:flutter_math_fork/flutter_math.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:markdown/markdown.dart' as md;
 
+import '../../../core/network/safe_link_launcher.dart';
 import 'code_block.dart';
 
 /// Рендерит markdown и превращает формулы LaTeX в настоящие формулы.
@@ -13,32 +14,42 @@ class MarkdownWithMath extends StatelessWidget {
     required this.data,
     required this.styleSheet,
     this.selectable = true,
+    this.mathEnabled = true,
   });
 
   final String data;
   final MarkdownStyleSheet styleSheet;
   final bool selectable;
 
+  /// Для очень длинного живого ответа формулы временно не разбираем:
+  /// четыре regex-прохода по всему растущему тексту заметно дороже, чем
+  /// показать LaTeX как есть до завершения стрима.
+  final bool mathEnabled;
+
   @override
   Widget build(BuildContext context) {
-    final bundle = _MathBundle.extract(data);
+    final bundle = mathEnabled
+        ? _MathBundle.extract(data)
+        : _MathBundle(data, const {});
 
     return MarkdownBody(
       data: bundle.markdown,
       selectable: selectable,
       styleSheet: styleSheet,
+      onTapLink: (text, href, title) {
+        if (href != null && href.isNotEmpty) {
+          openSafeExternalLink(href);
+        }
+      },
       // Ответ модели не должен автоматически тянуть изображения с
       // произвольных URL или читать локальные file:// файлы.
       imageBuilder: (uri, title, alt) => const SizedBox.shrink(),
       extensionSet: bundle.segments.isEmpty
           ? null
-          : md.ExtensionSet(
-              md.ExtensionSet.gitHubFlavored.blockSyntaxes,
-              [
-                ...md.ExtensionSet.gitHubFlavored.inlineSyntaxes,
-                _MathTokenSyntax(),
-              ],
-            ),
+          : md.ExtensionSet(md.ExtensionSet.gitHubFlavored.blockSyntaxes, [
+              ...md.ExtensionSet.gitHubFlavored.inlineSyntaxes,
+              _MathTokenSyntax(),
+            ]),
       builders: {
         'pre': CodeBlockBuilder(styleSheet),
         if (bundle.segments.isNotEmpty)
@@ -70,7 +81,18 @@ class _MathBundle {
       return ':$key:';
     }
 
-    var text = input;
+    // Код (fenced и inline) нельзя трогать math-преобразованием: иначе
+    // `echo "$HOME"` или `\(` в примере кода превращаются в mathtex.
+    final code = <String, String>{};
+    var codeIndex = 0;
+    var text = input.replaceAllMapped(
+      RegExp(r'```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]*`'),
+      (match) {
+        final token = '\u0000deepchat_code_${codeIndex++}\u0000';
+        code[token] = match.group(0)!;
+        return token;
+      },
+    );
 
     text = text.replaceAllMapped(
       RegExp(r'\$\$([\s\S]+?)\$\$'),
@@ -86,14 +108,15 @@ class _MathBundle {
     );
     // Одиночные $...$ берём только если внутри похоже на TeX,
     // чтобы не ломать обычные цены вроде «$5».
-    text = text.replaceAllMapped(
-      RegExp(r'(?<!\\)\$([^\n$]{1,400}?)\$'),
-      (m) {
-        final body = m.group(1)!;
-        if (!RegExp(r'[\\^_{}=]').hasMatch(body)) return m.group(0)!;
-        return store(body, false);
-      },
-    );
+    text = text.replaceAllMapped(RegExp(r'(?<!\\)\$([^\n$]{1,400}?)\$'), (m) {
+      final body = m.group(1)!;
+      if (!RegExp(r'[\\^_{}=]').hasMatch(body)) return m.group(0)!;
+      return store(body, false);
+    });
+
+    for (final entry in code.entries) {
+      text = text.replaceAll(entry.key, entry.value);
+    }
 
     return _MathBundle(text, segments);
   }

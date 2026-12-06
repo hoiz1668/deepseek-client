@@ -58,28 +58,30 @@ Future<FxRates?> fetchFxRates({
   List<FxProvider> providers = kFxProviders,
 }) async {
   final factory = clientFactory ?? http.Client.new;
-  for (final provider in providers) {
-    final client = factory();
-    try {
-      final response = await client
-          .get(Uri.parse(provider.url))
-          .timeout(timeout);
-      if (response.statusCode != 200) continue;
-      final decoded = jsonDecode(response.body);
-      if (decoded is! Map<String, dynamic>) continue;
-      final rates = switch (provider.parser) {
-        FxParser.erApi => parseErApiRates(decoded),
-        FxParser.currencyApi => parseCurrencyApiRates(decoded),
-        FxParser.cbr => parseCbrRates(decoded),
-      };
-      if (rates != null) return FxRates(rates, provider.name);
-    } catch (_) {
-      // Сеть/JSON/таймаут — просто пробуем следующее зеркало.
-    } finally {
-      client.close();
+  final client = factory();
+  try {
+    for (final provider in providers) {
+      try {
+        final response = await client
+            .get(Uri.parse(provider.url))
+            .timeout(timeout);
+        if (response.statusCode != 200) continue;
+        final decoded = jsonDecode(response.body);
+        if (decoded is! Map<String, dynamic>) continue;
+        final rates = switch (provider.parser) {
+          FxParser.erApi => parseErApiRates(decoded),
+          FxParser.currencyApi => parseCurrencyApiRates(decoded),
+          FxParser.cbr => parseCbrRates(decoded),
+        };
+        if (rates != null) return FxRates(rates, provider.name);
+      } catch (_) {
+        // Сеть/JSON/таймаут — просто пробуем следующее зеркало.
+      }
     }
+    return null;
+  } finally {
+    client.close();
   }
-  return null;
 }
 
 /// `open.er-api.com/v6/latest/USD` → `{"rates": {"RUB": 95, ...}}`.

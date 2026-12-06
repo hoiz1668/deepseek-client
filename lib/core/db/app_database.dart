@@ -11,13 +11,32 @@ class AppDatabase {
 
   final Database db;
 
-  static const int schemaVersion = 8;
+  static const int schemaVersion = 9;
   static const List<String> _databaseSuffixes = [
     '',
     '-journal',
     '-wal',
     '-shm',
   ];
+
+  static Future<String> _databasePath() async {
+    final dir = await getDatabasesPath();
+    return p.join(dir, 'deepchat.db');
+  }
+
+  /// true, если на диске уже лежит зашифрованная (не plaintext) база.
+  /// Нужно, чтобы при сбое чтения ключа не генерировать новый ключ и не
+  /// терять доступ к истории.
+  static Future<bool> hasEncryptedDatabase() async {
+    final path = await _databasePath();
+    final file = File(path);
+    final recovery = File(p.join(p.dirname(path), 'deepchat.recovery.db'));
+    if (!await file.exists()) {
+      // Recovery-файл всегда зашифрован и будет восстановлен при open().
+      return await recovery.exists();
+    }
+    return !await _isPlaintextDatabase(file);
+  }
 
   static Future<AppDatabase> open({required String password}) async {
     final dir = await getDatabasesPath();
@@ -26,7 +45,19 @@ class AppDatabase {
     final file = File(path);
     final backupPath = p.join(dir, 'deepchat.plaintext.db');
     final backupFile = File(backupPath);
+    final recoveryPath = p.join(dir, 'deepchat.recovery.db');
+    final recoveryFile = File(recoveryPath);
     final markerFile = File(_migrationMarkerPath(dir));
+
+    // Если миграция не смогла завершиться, но данные удалось упаковать
+    // в зашифрованный recovery-файл, используем его вместо plaintext.
+    if (await recoveryFile.exists()) {
+      if (!await file.exists()) {
+        await _moveDatabaseFiles(recoveryPath, path);
+      } else {
+        await _deleteDatabaseFiles(recoveryPath);
+      }
+    }
 
     // Восстанавливаемся после обрыва миграции. Маркер пишется только
     // после успешного копирования всех строк в зашифрованную БД.
@@ -107,6 +138,14 @@ class AppDatabase {
     await db.execute(
       'CREATE INDEX idx_messages_conv ON messages(conversation_id, seq)',
     );
+    await db.execute(
+      'CREATE INDEX idx_messages_conv_active '
+      'ON messages(conversation_id, active, seq)',
+    );
+    await db.execute(
+      'CREATE INDEX idx_conversations_sort '
+      'ON conversations(pinned DESC, updated_at DESC)',
+    );
     await _createFts(db);
     await _createConversationFts(db);
   }
@@ -120,13 +159,9 @@ class AppDatabase {
       await db.execute(
         'ALTER TABLE conversations ADD COLUMN web_search INTEGER NOT NULL DEFAULT 0',
       );
-      await db.execute(
-        'ALTER TABLE messages ADD COLUMN attachments_json TEXT',
-      );
+      await db.execute('ALTER TABLE messages ADD COLUMN attachments_json TEXT');
       await db.execute('ALTER TABLE messages ADD COLUMN blocks_json TEXT');
-      await db.execute(
-        'ALTER TABLE messages ADD COLUMN citations_json TEXT',
-      );
+      await db.execute('ALTER TABLE messages ADD COLUMN citations_json TEXT');
     }
     if (oldVersion < 3) {
       await db.execute('ALTER TABLE messages ADD COLUMN usage_json TEXT');
@@ -141,7 +176,9 @@ class AppDatabase {
     }
     if (oldVersion < 5) {
       await db.execute('ALTER TABLE messages ADD COLUMN tool_calls_json TEXT');
-      await db.execute('ALTER TABLE messages ADD COLUMN tool_results_json TEXT');
+      await db.execute(
+        'ALTER TABLE messages ADD COLUMN tool_results_json TEXT',
+      );
     }
     if (oldVersion < 6) {
       await db.execute('ALTER TABLE messages ADD COLUMN parent_id TEXT');
@@ -156,20 +193,40 @@ class AppDatabase {
     if (oldVersion < 8) {
       await _createConversationFts(db);
     }
+    if (oldVersion < 9) {
+      await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_messages_conv_active '
+        'ON messages(conversation_id, active, seq)',
+      );
+      await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_conversations_sort '
+        'ON conversations(pinned DESC, updated_at DESC)',
+      );
+    }
   }
 
   /// Превращает старые линейные диалоги в дерево: каждое сообщение
   /// ссылается на предыдущее, текущая ветка — последнее активное.
   static Future<void> _migrateToTree(Database db) async {
     final conversations = await db.query('conversations');
+    // Один запрос вместо N+1: миграция большого архива не должна
+    // надолго блокировать запуск.
+    final allRows = await db.query(
+      'messages',
+      orderBy: 'conversation_id ASC, seq ASC, variant ASC',
+    );
+    final rowsByConversation = <String, List<Map<String, Object?>>>{};
+    for (final row in allRows) {
+      final conversationId = row['conversation_id'] as String?;
+      if (conversationId == null) continue;
+      (rowsByConversation[conversationId] ??= <Map<String, Object?>>[]).add(
+        row,
+      );
+    }
+
     for (final conversation in conversations) {
       final id = conversation['id'] as String;
-      final rows = await db.query(
-        'messages',
-        where: 'conversation_id = ?',
-        whereArgs: [id],
-        orderBy: 'seq ASC, variant ASC',
-      );
+      final rows = rowsByConversation[id] ?? const <Map<String, Object?>>[];
       if (rows.isEmpty) continue;
 
       // Старые данные линейны по seq, но на каждом seq может быть
@@ -359,9 +416,6 @@ class AppDatabase {
         onUpgrade: _onUpgrade,
       );
       final conversations = await plainDb.query('conversations');
-      final messages = await plainDb.query('messages');
-      await plainDb.close();
-      plainDb = null;
 
       encryptedDb = await openDatabase(
         path,
@@ -374,10 +428,29 @@ class AppDatabase {
         for (final row in conversations) {
           await txn.insert('conversations', row);
         }
-        for (final row in messages) {
-          await txn.insert('messages', row);
-        }
       });
+
+      // Сообщения копируем пачками: большой архив не должен одновременно
+      // занимать всю память телефона.
+      const batchSize = 500;
+      var offset = 0;
+      while (true) {
+        final batch = await plainDb.query(
+          'messages',
+          orderBy: 'rowid ASC',
+          limit: batchSize,
+          offset: offset,
+        );
+        if (batch.isEmpty) break;
+        await encryptedDb.transaction((txn) async {
+          for (final row in batch) {
+            await txn.insert('messages', row);
+          }
+        });
+        offset += batch.length;
+      }
+      await plainDb.close();
+      plainDb = null;
       await encryptedDb.close();
       encryptedDb = null;
 
@@ -397,8 +470,69 @@ class AppDatabase {
       try {
         if (await markerFile.exists()) await markerFile.delete();
       } catch (_) {}
-      await _moveDatabaseFiles(backupPath, path);
+
+      // Не оставляем историю в открытом виде, если её можно упаковать в
+      // зашифрованный recovery-файл. При следующем запуске он станет
+      // основной БД.
+      final quarantined = await _quarantinePlaintextBackup(
+        dir: dir,
+        backupPath: backupPath,
+        password: password,
+      );
+      if (!quarantined) {
+        // Последний шанс сохранить данные, если шифрование невозможно.
+        await _moveDatabaseFiles(backupPath, path);
+      }
       rethrow;
+    }
+  }
+
+  /// Пытается превратить plaintext-резервную копию в зашифрованный
+  /// recovery-файл. При успехе plaintext-копия удаляется.
+  static Future<bool> _quarantinePlaintextBackup({
+    required String dir,
+    required String backupPath,
+    required String password,
+  }) async {
+    final recoveryPath = p.join(dir, 'deepchat.recovery.db');
+    plain.Database? source;
+    Database? target;
+    try {
+      source = await plain.openDatabase(
+        backupPath,
+        version: schemaVersion,
+        onCreate: _onCreate,
+        onUpgrade: _onUpgrade,
+      );
+      final conversations = await source.query('conversations');
+      final messages = await source.query('messages');
+      await source.close();
+      source = null;
+
+      target = await openDatabase(
+        recoveryPath,
+        password: password,
+        version: schemaVersion,
+        onCreate: _onCreate,
+        onUpgrade: _onUpgrade,
+      );
+      await target.transaction((txn) async {
+        for (final row in conversations) {
+          await txn.insert('conversations', row);
+        }
+        for (final row in messages) {
+          await txn.insert('messages', row);
+        }
+      });
+      await target.close();
+      target = null;
+      await _deleteDatabaseFiles(backupPath);
+      return !await File(backupPath).exists();
+    } catch (_) {
+      if (source != null) await source.close();
+      if (target != null) await target.close();
+      await _deleteDatabaseFiles(recoveryPath);
+      return false;
     }
   }
 

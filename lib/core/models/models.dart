@@ -239,8 +239,12 @@ class Conversation {
     pinned: (row['pinned'] as int? ?? 0) == 1,
     preview: row['preview'] as String? ?? '',
     currentMessageId: row['current_message_id'] as String?,
-    createdAt: DateTime.fromMillisecondsSinceEpoch(row['created_at'] as int? ?? 0),
-    updatedAt: DateTime.fromMillisecondsSinceEpoch(row['updated_at'] as int? ?? 0),
+    createdAt: DateTime.fromMillisecondsSinceEpoch(
+      row['created_at'] as int? ?? 0,
+    ),
+    updatedAt: DateTime.fromMillisecondsSinceEpoch(
+      row['updated_at'] as int? ?? 0,
+    ),
   );
 }
 
@@ -255,7 +259,8 @@ class ChatMessage {
     this.reasoning = '',
     this.status = MessageStatus.done,
     this.error,
-    this.attachments = const [],
+    List<Attachment>? attachments,
+    String? attachmentsJson,
     this.blocksJson,
     this.citationsJson,
     this.usage,
@@ -264,7 +269,8 @@ class ChatMessage {
     this.toolCallsJson,
     this.toolResultsJson,
     this.parentId,
-  });
+  }) : _explicitAttachments = attachments,
+       _attachmentsJson = attachmentsJson;
 
   final String id;
   final String conversationId;
@@ -276,8 +282,32 @@ class ChatMessage {
   final MessageStatus status;
   final String? error;
 
-  /// Вложения, отправленные вместе с этим сообщением.
-  final List<Attachment> attachments;
+  final List<Attachment>? _explicitAttachments;
+  final String? _attachmentsJson;
+  List<Attachment>? _attachmentsCache;
+
+  /// Вложения, отправленные вместе с этим сообщением. Для сообщений из БД
+  /// JSON разбирается лениво: открытие длинного чата не парсит вложения всех
+  /// исторических сообщений.
+  List<Attachment> get attachments {
+    final cached = _attachmentsCache;
+    if (cached != null) return cached;
+    if (_explicitAttachments != null) {
+      return _attachmentsCache = _explicitAttachments;
+    }
+    final raw = _attachmentsJson;
+    if (raw == null || raw.isEmpty) return _attachmentsCache = const [];
+    try {
+      final list = jsonDecode(raw);
+      if (list is! List) return _attachmentsCache = const [];
+      return _attachmentsCache = list
+          .whereType<Map<String, dynamic>>()
+          .map(Attachment.fromJson)
+          .toList(growable: false);
+    } catch (_) {
+      return _attachmentsCache = const [];
+    }
+  }
 
   /// Сырой JSON `server_tool_calls` — его нужно возвращать в API дословно.
   final String? blocksJson;
@@ -378,6 +408,7 @@ class ChatMessage {
     String? toolCallsJson,
     String? toolResultsJson,
     String? parentId,
+    bool clearParentId = false,
   }) {
     return ChatMessage(
       id: id,
@@ -389,7 +420,8 @@ class ChatMessage {
       reasoning: reasoning ?? this.reasoning,
       status: status ?? this.status,
       error: clearError ? null : (error ?? this.error),
-      attachments: attachments ?? this.attachments,
+      attachments: attachments ?? _explicitAttachments,
+      attachmentsJson: attachments == null ? _attachmentsJson : null,
       blocksJson: blocksJson ?? this.blocksJson,
       citationsJson: citationsJson ?? this.citationsJson,
       usage: usage ?? this.usage,
@@ -397,8 +429,27 @@ class ChatMessage {
       active: active ?? this.active,
       toolCallsJson: toolCallsJson ?? this.toolCallsJson,
       toolResultsJson: toolResultsJson ?? this.toolResultsJson,
-      parentId: parentId ?? this.parentId,
+      parentId: clearParentId ? null : (parentId ?? this.parentId),
     );
+  }
+
+  /// Безопасно разбирает `server_tool_calls` для повторной отправки в API.
+  /// Возвращает null, если JSON повреждён или имеет неожиданную форму:
+  /// такие блоки нельзя отправлять и из-за них нельзя ронять весь запрос.
+  static List<dynamic>? tryParseServerToolCalls(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return null;
+    // Блоки инструментов не должны быть произвольно большими: это также
+    // защищает от раздутого/повреждённого JSON в истории.
+    if (raw.length > 2 * 1024 * 1024) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is List && decoded.every((item) => item is Map)) {
+        return decoded;
+      }
+    } catch (_) {
+      // Повреждённые данные из БД/импорта игнорируем.
+    }
+    return null;
   }
 
   /// Вызовы функций, запрошенные моделью.
@@ -432,9 +483,9 @@ class ChatMessage {
     try {
       final list = jsonDecode(raw);
       if (list is! List) return _toolResultsCache = const [];
-      return _toolResultsCache = list
-          .whereType<Map<String, dynamic>>()
-          .toList(growable: false);
+      return _toolResultsCache = list.whereType<Map<String, dynamic>>().toList(
+        growable: false,
+      );
     } catch (_) {
       return _toolResultsCache = const [];
     }
@@ -471,22 +522,6 @@ class ChatMessage {
   };
 
   static ChatMessage fromDb(Map<String, Object?> row) {
-    var attachments = <Attachment>[];
-    final rawAttachments = row['attachments_json'] as String?;
-    if (rawAttachments != null && rawAttachments.isNotEmpty) {
-      try {
-        final list = jsonDecode(rawAttachments);
-        if (list is List) {
-          attachments = list
-              .whereType<Map<String, dynamic>>()
-              .map(Attachment.fromJson)
-              .toList();
-        }
-      } catch (_) {
-        attachments = [];
-      }
-    }
-
     return ChatMessage(
       id: row['id'] as String,
       conversationId: row['conversation_id'] as String,
@@ -496,7 +531,7 @@ class ChatMessage {
       reasoning: row['reasoning'] as String? ?? '',
       status: statusFromDb(row['status'] as String? ?? 'done'),
       error: row['error'] as String?,
-      attachments: attachments,
+      attachmentsJson: row['attachments_json'] as String?,
       blocksJson: row['blocks_json'] as String?,
       citationsJson: row['citations_json'] as String?,
       usage: _parseUsage(row['usage_json'] as String?),
@@ -505,7 +540,9 @@ class ChatMessage {
       toolCallsJson: row['tool_calls_json'] as String?,
       toolResultsJson: row['tool_results_json'] as String?,
       parentId: row['parent_id'] as String?,
-      createdAt: DateTime.fromMillisecondsSinceEpoch(row['created_at'] as int? ?? 0),
+      createdAt: DateTime.fromMillisecondsSinceEpoch(
+        row['created_at'] as int? ?? 0,
+      ),
     );
   }
 
