@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:deepchat/core/api/deepseek_api.dart';
+import 'package:ownkey/core/api/deepseek_api.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 

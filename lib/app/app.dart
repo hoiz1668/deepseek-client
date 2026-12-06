@@ -10,8 +10,8 @@ import '../features/onboarding/onboarding_screen.dart';
 import 'app_services.dart';
 import 'theme.dart';
 
-class DeepChatApp extends ConsumerWidget {
-  const DeepChatApp({super.key});
+class OwnkeyApp extends ConsumerWidget {
+  const OwnkeyApp({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {

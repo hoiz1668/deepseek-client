@@ -1,4 +1,4 @@
-import 'package:deepchat/core/billing/billing.dart';
+import 'package:ownkey/core/billing/billing.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

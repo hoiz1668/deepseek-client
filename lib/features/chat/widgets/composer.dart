@@ -2,7 +2,6 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
-import '../../../app/theme.dart';
 import '../../../app/widgets/adaptive_layout.dart';
 import '../../../app/widgets/press_scale.dart';
 import '../../../core/feedback/app_feedback.dart';
@@ -538,7 +537,7 @@ class _Pill extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final accent = AppColors.accent;
+    final accent = theme.colorScheme.primary;
     final muted = theme.colorScheme.onSurfaceVariant;
 
     return Semantics(
@@ -657,6 +656,10 @@ class _SendButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final accent = theme.colorScheme.primary;
+    final onAccent = theme.colorScheme.onPrimary;
+    final muted = theme.colorScheme.onSurfaceVariant;
     if (streaming) {
       return SizedBox(
         width: 40,
@@ -667,7 +670,7 @@ class _SendButton extends StatelessWidget {
           child: PressScale(
             pressedScale: 0.9,
             child: Material(
-              color: AppColors.accent.withValues(alpha: 0.15),
+              color: accent.withValues(alpha: 0.15),
               shape: const CircleBorder(),
               child: InkWell(
                 customBorder: const CircleBorder(),
@@ -675,9 +678,9 @@ class _SendButton extends StatelessWidget {
                   AppFeedback.medium();
                   onStop();
                 },
-                child: const Icon(
+                child: Icon(
                   Icons.stop_rounded,
-                  color: AppColors.accent,
+                  color: accent,
                   size: 22,
                 ),
               ),
@@ -703,13 +706,13 @@ class _SendButton extends StatelessWidget {
             curve: Curves.easeOutCubic,
             decoration: BoxDecoration(
               color: active
-                  ? AppColors.accent
-                  : AppColors.accent.withValues(alpha: 0.18),
+                  ? accent
+                  : accent.withValues(alpha: 0.18),
               shape: BoxShape.circle,
               boxShadow: [
                 if (active)
                   BoxShadow(
-                    color: AppColors.accent.withValues(alpha: 0.35),
+                    color: accent.withValues(alpha: 0.35),
                     blurRadius: 10,
                     offset: const Offset(0, 3),
                   ),
@@ -724,8 +727,8 @@ class _SendButton extends StatelessWidget {
                 child: Icon(
                   Icons.arrow_upward_rounded,
                   color: active
-                      ? Colors.white
-                      : Colors.white.withValues(alpha: 0.45),
+                      ? onAccent
+                      : muted.withValues(alpha: 0.45),
                   size: 21,
                 ),
               ),

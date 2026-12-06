@@ -24,7 +24,7 @@ class KeyStore {
           );
 
   static const String _key = 'deepseek_api_key';
-  static const String _databaseKey = 'deepchat_database_key_v1';
+  static const String _databaseKey = 'ownkey_database_key_v1';
 
   /// Для ключа БД отключаем resetOnError: иначе один сбой Keystore может
   /// удалить ключ, после чего приложение сгенерирует новый и потеряет доступ

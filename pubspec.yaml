@@ -1,5 +1,5 @@
-name: deepchat
-description: "Unofficial Android client for the DeepSeek API — bring your own key."
+name: ownkey
+description: "Ownkey Chat — unofficial Android client for the DeepSeek API, bring your own key."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 2.4.0+1021
+version: 3.0.0+1022
 
 environment:
   sdk: ^3.14.0
@@ -119,6 +119,6 @@ flutter_launcher_icons:
   android: "ic_launcher"
   ios: false
   image_path: "assets/icon/app_icon.png"
-  adaptive_icon_background: "#4D6BFE"
+  adaptive_icon_background: "#E3A64B"
   adaptive_icon_foreground: "assets/icon/app_icon_foreground.png"
   min_sdk_android: 24

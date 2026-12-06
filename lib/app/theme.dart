@@ -1,28 +1,46 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+/// Палитра Keyhole: латунь на тёплой тьме.
+///
+/// Обоснование и таблица контрастов — `docs/BRAND.md` §7. Акцент нельзя
+/// задавать одной константой: на тёмном фоне он должен быть светлым
+/// (8.7:1), а на белом — тёмным (6.2:1), иначе текст не проходит AA.
+/// Поэтому потребители берут `Theme.of(context).colorScheme.primary`.
 class AppColors {
-  static const Color accent = Color(0xFF4D6BFE);
-  static const Color success = Color(0xFF2E9D57);
+  static const Color accentDark = Color(0xFFE3A64B);
+  static const Color onAccentDark = Color(0xFF231505);
+  static const Color accentLight = Color(0xFF8F5300);
+  static const Color onAccentLight = Color(0xFFFFFFFF);
 
-  static const Color darkBg = Color(0xFF141518);
-  static const Color darkSurface = Color(0xFF1D1F24);
-  static const Color darkSurfaceAlt = Color(0xFF2A2D34);
-  static const Color darkBorder = Color(0xFF2E3138);
-  static const Color darkText = Color(0xFFECEDEF);
-  static const Color darkMuted = Color(0xFF9AA0A8);
+  /// Плитка логотипа. Белый глиф на латуни даёт 2.2:1, поэтому поверх
+  /// градиента кладётся тёмный `onAccentDark` (9.9:1 и 5.6:1).
+  static const List<Color> brandGradient = [
+    Color(0xFFF0B861),
+    Color(0xFFD07C3F),
+  ];
+
+  static const Color success = Color(0xFF3FA866);
+  static const Color successLight = Color(0xFF1F7A43);
+
+  static const Color darkBg = Color(0xFF16130E);
+  static const Color darkSurface = Color(0xFF1E1A14);
+  static const Color darkSurfaceAlt = Color(0xFF28231B);
+  static const Color darkBorder = Color(0xFF332C22);
+  static const Color darkText = Color(0xFFF0EAE0);
+  static const Color darkMuted = Color(0xFFA79C8E);
 
   static const Color oledBg = Color(0xFF000000);
-  static const Color oledSurface = Color(0xFF0B0B0C);
-  static const Color oledSurfaceAlt = Color(0xFF161718);
-  static const Color oledBorder = Color(0xFF232427);
+  static const Color oledSurface = Color(0xFF0C0A07);
+  static const Color oledSurfaceAlt = Color(0xFF17130F);
+  static const Color oledBorder = Color(0xFF241F18);
 
   static const Color lightBg = Color(0xFFFFFFFF);
-  static const Color lightSurface = Color(0xFFF2F4F7);
-  static const Color lightSurfaceAlt = Color(0xFFE7EAF0);
-  static const Color lightBorder = Color(0xFFE0E4EA);
-  static const Color lightText = Color(0xFF17181A);
-  static const Color lightMuted = Color(0xFF6C727A);
+  static const Color lightSurface = Color(0xFFF8F5F0);
+  static const Color lightSurfaceAlt = Color(0xFFEFE9E0);
+  static const Color lightBorder = Color(0xFFE2D9CD);
+  static const Color lightText = Color(0xFF1A1611);
+  static const Color lightMuted = Color(0xFF6B6155);
 
   static const Color darkError = Color(0xFFFF8A80);
   static const Color darkErrorContainer = Color(0xFF3A2226);
@@ -31,7 +49,7 @@ class AppColors {
   static const Color lightErrorContainer = Color(0xFFFFDAD6);
   static const Color lightOnErrorContainer = Color(0xFF410002);
 
-  static const Color darkWarning = Color(0xFFFFD27A);
+  static const Color darkWarning = Color(0xFFF2C46B);
   static const Color darkWarningContainer = Color(0xFF3A3220);
   static const Color darkOnWarningContainer = Color(0xFFFFE2A8);
   static const Color lightWarning = Color(0xFF7A5A00);
@@ -81,8 +99,10 @@ class AppTheme {
     required Color muted,
   }) {
     final isDark = brightness == Brightness.dark;
+    final accent = isDark ? AppColors.accentDark : AppColors.accentLight;
+    final onAccent = isDark ? AppColors.onAccentDark : AppColors.onAccentLight;
     final base = ColorScheme.fromSeed(
-      seedColor: AppColors.accent,
+      seedColor: accent,
       brightness: brightness,
     );
     final error = isDark ? AppColors.darkError : AppColors.lightError;
@@ -101,17 +121,17 @@ class AppTheme {
         : AppColors.lightOnWarningContainer;
 
     final scheme = base.copyWith(
-      primary: AppColors.accent,
-      onPrimary: Colors.white,
+      primary: accent,
+      onPrimary: onAccent,
       primaryContainer: Color.alphaBlend(
-        AppColors.accent.withValues(alpha: isDark ? 0.22 : 0.14),
+        accent.withValues(alpha: isDark ? 0.22 : 0.14),
         surfaceAlt,
       ),
       onPrimaryContainer: text,
-      secondary: AppColors.accent,
-      onSecondary: Colors.white,
+      secondary: accent,
+      onSecondary: onAccent,
       secondaryContainer: Color.alphaBlend(
-        AppColors.accent.withValues(alpha: isDark ? 0.18 : 0.12),
+        accent.withValues(alpha: isDark ? 0.18 : 0.12),
         surfaceAlt,
       ),
       onSecondaryContainer: text,
@@ -199,9 +219,9 @@ class AppTheme {
         ),
       ),
       textSelectionTheme: TextSelectionThemeData(
-        cursorColor: AppColors.accent,
-        selectionColor: AppColors.accent.withValues(alpha: 0.28),
-        selectionHandleColor: AppColors.accent,
+        cursorColor: accent,
+        selectionColor: accent.withValues(alpha: 0.28),
+        selectionHandleColor: accent,
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
@@ -220,7 +240,7 @@ class AppTheme {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
-          borderSide: const BorderSide(color: AppColors.accent, width: 1.4),
+          borderSide: BorderSide(color: accent, width: 1.4),
         ),
         hintStyle: TextStyle(color: muted),
       ),
@@ -228,7 +248,7 @@ class AppTheme {
         behavior: SnackBarBehavior.floating,
         backgroundColor: isDark
             ? AppColors.darkSurfaceAlt
-            : const Color(0xFF2A2D34),
+            : const Color(0xFF28231B),
         contentTextStyle: const TextStyle(color: Colors.white),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),

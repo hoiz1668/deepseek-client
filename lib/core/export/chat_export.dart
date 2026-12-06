@@ -17,11 +17,36 @@ import 'message_tree_sanitizer.dart';
 class ChatExportService {
   ChatExportService(this.repository);
 
-  /// Верхняя граница JSON-экспорта. Файл читается целиком, поэтому без
+  /// Верхняя граница JSON-импорта. Файл читается целиком, поэтому без
   /// лимита большой/специально сформированный документ может вызвать OOM.
-  static const int maxImportBytes = 256 * 1024 * 1024;
+  static const int maxImportBytes = 64 * 1024 * 1024;
+
+  static const String _exportPrefix = 'ownkey-export-';
+  static const String _sharePrefix = 'ownkey-share-';
 
   final ChatRepository repository;
+
+  Future<void> cleanupExports() => ChatExportService.cleanupTempFiles();
+
+  /// Удаляет временные экспорты, оставшиеся после шаринга/сбоя.
+  static Future<void> cleanupTempFiles() async {
+    try {
+      final directory = await getTemporaryDirectory();
+      await for (final entity in directory.list()) {
+        if (entity is! File) continue;
+        final name = entity.uri.pathSegments.isEmpty
+            ? ''
+            : entity.uri.pathSegments.last;
+        if (name.startsWith(_exportPrefix) || name.startsWith(_sharePrefix)) {
+          try {
+            await entity.delete();
+          } catch (_) {}
+        }
+      }
+    } catch (_) {
+      // Очистка кэша не должна ломать запуск/удаление истории.
+    }
+  }
 
   String conversationToMarkdown(
     Conversation conversation,
@@ -75,7 +100,7 @@ class ChatExportService {
   ) async {
     final directory = await getTemporaryDirectory();
     final name = _safeFileName(conversation.title);
-    final file = File('${directory.path}/$name.md');
+    final file = File('${directory.path}/$_sharePrefix$name.md');
     await file.writeAsString(
       conversationToMarkdown(conversation, messages),
       encoding: utf8,
@@ -84,36 +109,45 @@ class ChatExportService {
   }
 
   /// Экспорт всей истории в один JSON-файл (без ключа и настроек).
+  ///
+  /// Файл пишется потоково: на пике в памяти находится один диалог, а не
+  /// суммарная история всех чатов.
   Future<File> exportAll({bool includeUsage = true}) async {
-    final conversations = await repository.conversations();
-    final items = <Map<String, dynamic>>[];
-
-    for (final conversation in conversations) {
-      final messages = await repository.allMessages(conversation.id);
-      items.add({
-        'conversation': conversation.toDb(),
-        'messages': [
-          for (final message in messages)
-            {...message.toDb(), if (!includeUsage) 'usage_json': null},
-        ],
-      });
-    }
-
-    final data = {
-      'app': 'DeepChat',
-      'format': 1,
-      'exported_at': DateTime.now().toUtc().toIso8601String(),
-      'conversations': items,
-    };
-
     final directory = await getTemporaryDirectory();
     final stamp = DateTime.now()
         .toIso8601String()
         .substring(0, 19)
         .replaceAll(':', '-');
-    final file = File('${directory.path}/deepchat-export-$stamp.json');
-    final encoded = await compute(_encodeExportJson, data);
-    await file.writeAsString(encoded, encoding: utf8);
+    final file = File('${directory.path}/$_exportPrefix$stamp.json');
+    final sink = file.openWrite();
+    try {
+      sink.write('{\n  "app": "Ownkey Chat",\n  "format": 1,\n');
+      sink.write(
+        '  "exported_at": "${DateTime.now().toUtc().toIso8601String()}",\n',
+      );
+      sink.write('  "conversations": [');
+
+      final conversations = await repository.conversations();
+      var first = true;
+      for (final conversation in conversations) {
+        final messages = await repository.allMessages(conversation.id);
+        final item = {
+          'conversation': conversation.toDb(),
+          'messages': [
+            for (final message in messages)
+              _exportMessageRow(message, includeUsage: includeUsage),
+          ],
+        };
+        final encoded = await compute(_encodeExportItem, item);
+        if (!first) sink.write(',');
+        sink.write('\n$encoded');
+        first = false;
+      }
+      sink.write('\n  ]\n}\n');
+    } finally {
+      await sink.flush();
+      await sink.close();
+    }
     return file;
   }
 
@@ -134,7 +168,7 @@ class ChatExportService {
     // больше не блокирует UI-поток.
     final decoded = await compute(_readExportJson, file.path);
     if (decoded is! Map || decoded['conversations'] is! List) {
-      throw const FormatException('Это не файл экспорта DeepChat');
+      throw const FormatException('Это не файл экспорта Ownkey Chat');
     }
 
     var imported = 0;
@@ -166,7 +200,10 @@ class ChatExportService {
               );
               attachments.add(
                 Attachment(
-                  fileId: attachment.fileId,
+                  // file_id из другого аккаунта/экспорта не должен
+                  // отправляться в API. Локальные изображения будут
+                  // загружены заново при первом использовании.
+                  fileId: '',
                   filename: attachment.filename,
                   mime: attachment.mime,
                   bytes: attachment.bytes,
@@ -175,14 +212,15 @@ class ChatExportService {
                 ),
               );
             }
-            final safeBlocks =
-                ChatMessage.tryParseServerToolCalls(message.blocksJson) == null
-                ? ''
-                : message.blocksJson;
+            // JSON-экспорт — недоверенный источник. Не переносим
+            // tool-calls/results и серверные блоки: иначе они будут
+            // отправлены в API при следующем сообщении.
             parsedMessages.add(
               message.copyWith(
                 attachments: attachments,
-                blocksJson: safeBlocks,
+                blocksJson: '',
+                toolCallsJson: '',
+                toolResultsJson: '',
               ),
             );
           }
@@ -204,15 +242,41 @@ class ChatExportService {
     return imported;
   }
 
+  static Map<String, Object?> _exportMessageRow(
+    ChatMessage message, {
+    required bool includeUsage,
+  }) {
+    final row = <String, Object?>{
+      ...message.toDb(),
+      if (!includeUsage) 'usage_json': null,
+    };
+    // Локальные абсолютные пути не должны утекать вместе с экспортом.
+    final raw = row['attachments_json'] as String?;
+    if (raw != null && raw.isNotEmpty) {
+      try {
+        final parsed = jsonDecode(raw);
+        if (parsed is List) {
+          for (final item in parsed) {
+            if (item is Map) item.remove('local_path');
+          }
+          row['attachments_json'] = jsonEncode(parsed);
+        }
+      } catch (_) {
+        // Повреждённый JSON не должен ломать весь экспорт.
+      }
+    }
+    return row;
+  }
+
+  static String _encodeExportItem(Map<String, dynamic> item) =>
+      const JsonEncoder.withIndent('  ').convert(item);
+
   String _formatDate(DateTime date) {
     final local = date.toLocal();
     String two(int value) => value.toString().padLeft(2, '0');
     return '${two(local.day)}.${two(local.month)}.${local.year} '
         '${two(local.hour)}:${two(local.minute)}';
   }
-
-  static String _encodeExportJson(Map<String, dynamic> data) =>
-      const JsonEncoder.withIndent('  ').convert(data);
 
   static Object? _readExportJson(String path) =>
       jsonDecode(File(path).readAsStringSync());

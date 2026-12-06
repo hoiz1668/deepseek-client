@@ -1,4 +1,4 @@
-# DeepChat — Android-клиент DeepSeek на своём API-ключе
+# Ownkey Chat — Android-клиент DeepSeek на своём API-ключе
 
 > **Статус (2026-12-06): исторический design draft.** Приложение уже реализовано, и фактический стек отличается от описанного ниже. Актуальный стек: Flutter 3.50, Riverpod, `sqflite_sqlcipher`, `flutter_secure_storage`, `http`; локализация пока ru-only; `go_router`, drift, freezed, ARB, папки, balance, `safety_check` и `latest_reminder` не используются. Актуальные пользовательские тексты — в `README.md`, `PRIVACY.md` и `TERMS.md`. Ниже сохранён исходный план; читайте его как историю решений, а не как описание текущего кода.
 
@@ -353,7 +353,7 @@ class StreamDone     extends ChatEvent { final String? finishReason; final Strin
 4. **Все функции оригинала сохраняются**: чат, DeepThink, поиск с цитатами, файлы, фото, голос, заголовки, история.
 5. **Агентские функции — опционально, после паритета** (P5).
 
-Осталось только выбрать название и `applicationId` — до P4 это не блокирует работу (плейсхолдер `ai.deepchat.app`).
+Осталось только выбрать название и `applicationId` — до P4 это не блокирует работу (плейсхолдер `io.github.hoiz1668.ownkey`).
 
 ---
 

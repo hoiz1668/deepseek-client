@@ -1,5 +1,5 @@
-import 'package:deepchat/features/chat/chat_controller.dart';
-import 'package:deepchat/features/chat/widgets/composer.dart';
+import 'package:ownkey/features/chat/chat_controller.dart';
+import 'package:ownkey/features/chat/widgets/composer.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

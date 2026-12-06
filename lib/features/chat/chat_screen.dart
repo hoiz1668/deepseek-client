@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../app/app_services.dart';
+import '../../app/widgets/keyhole_logo.dart';
 import '../../app/widgets/adaptive_layout.dart';
 import '../../app/widgets/press_scale.dart';
 import '../../core/errors/friendly_error.dart';
@@ -515,10 +516,22 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                               ),
                               keyboardDismissBehavior:
                                   ScrollViewKeyboardDismissBehavior.onDrag,
-                              itemCount: messages.length,
+                              itemCount:
+                                  messages.length +
+                                  (controller.hasOlderMessages ? 1 : 0),
                               itemBuilder: (context, index) {
-                                final message = messages[index];
-                                final isLast = index == messages.length - 1;
+                                if (controller.hasOlderMessages && index == 0) {
+                                  return _LoadOlderTile(
+                                    loading: controller.loadingOlder,
+                                    onTap: controller.loadOlder,
+                                  );
+                                }
+                                final messageIndex = controller.hasOlderMessages
+                                    ? index - 1
+                                    : index;
+                                final message = messages[messageIndex];
+                                final isLast =
+                                    messageIndex == messages.length - 1;
                                 final variants = controller.branchCount(
                                   message.id,
                                 );
@@ -570,26 +583,28 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                                 if (message.status == MessageStatus.streaming) {
                                   // Перестраивается только активный пузырь, а
                                   // не весь список и исторические сообщения.
-                                  return ValueListenableBuilder<
-                                    StreamingDraft?
-                                  >(
+                                  return RepaintBoundary(
                                     key: ValueKey(message.id),
-                                    valueListenable: controller.liveDraft,
-                                    builder: (context, draft, _) {
-                                      final current =
-                                          draft != null &&
-                                              draft.messageId == message.id
-                                          ? message.copyWith(
-                                              content: draft.content,
-                                              reasoning: draft.reasoning,
-                                            )
-                                          : message;
-                                      return buildMessageView(current);
-                                    },
+                                    child:
+                                        ValueListenableBuilder<StreamingDraft?>(
+                                          valueListenable: controller.liveDraft,
+                                          builder: (context, draft, _) {
+                                            final current =
+                                                draft != null &&
+                                                    draft.messageId ==
+                                                        message.id
+                                                ? message.copyWith(
+                                                    content: draft.content,
+                                                    reasoning: draft.reasoning,
+                                                  )
+                                                : message;
+                                            return buildMessageView(current);
+                                          },
+                                        ),
                                   );
                                 }
 
-                                return KeyedSubtree(
+                                return RepaintBoundary(
                                   key: ValueKey(message.id),
                                   child: buildMessageView(message),
                                 );
@@ -668,6 +683,33 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   }
 }
 
+class _LoadOlderTile extends StatelessWidget {
+  const _LoadOlderTile({required this.loading, required this.onTap});
+
+  final bool loading;
+  final Future<void> Function() onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Center(
+        child: loading
+            ? const SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : TextButton.icon(
+                onPressed: () => onTap(),
+                icon: const Icon(Icons.expand_less, size: 18),
+                label: Text(context.l10n.t('chat.loadEarlier')),
+              ),
+      ),
+    );
+  }
+}
+
 class _Welcome extends StatelessWidget {
   const _Welcome({required this.onPick, required this.thinking});
 
@@ -711,23 +753,7 @@ class _Welcome extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
                     const SizedBox(height: 8),
-                    Container(
-                      width: 56,
-                      height: 56,
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(18),
-                        gradient: const LinearGradient(
-                          colors: [Color(0xFF4D6BFE), Color(0xFF7A5CFF)],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                        ),
-                      ),
-                      child: const Icon(
-                        Icons.auto_awesome,
-                        color: Colors.white,
-                        size: 28,
-                      ),
-                    ),
+                    const KeyholeLogo(size: 56),
                     const SizedBox(height: 18),
                     Text(
                       l10n.t('chat.welcomeTitle'),

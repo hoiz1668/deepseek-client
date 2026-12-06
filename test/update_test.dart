@@ -1,8 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:deepchat/core/update/github_roots.dart';
-import 'package:deepchat/core/update/update_service.dart';
+import 'package:ownkey/core/update/github_roots.dart';
+import 'package:ownkey/core/update/update_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -34,7 +34,7 @@ void main() {
     test('разрешены только HTTPS-хосты GitHub', () {
       expect(
         UpdateService.isTrustedApkUrl(
-          'https://github.com/hoiz1668/deepseek-client/releases/download/v1/deepchat.apk',
+          'https://github.com/hoiz1668/deepseek-client/releases/download/v1/ownkey.apk',
         ),
         isTrue,
       );
@@ -55,6 +55,12 @@ void main() {
       expect(
         UpdateService.isTrustedApkUrl(
           'https://github.com.evil.example/file.apk',
+        ),
+        isFalse,
+      );
+      expect(
+        UpdateService.isTrustedApkUrl(
+          'https://github.com/other/repo/releases/download/v1/file.apk',
         ),
         isFalse,
       );

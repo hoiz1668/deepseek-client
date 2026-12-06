@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/app_services.dart';
-import '../../app/theme.dart';
+import '../../app/widgets/keyhole_logo.dart';
 import '../../app/widgets/adaptive_layout.dart';
 import '../../core/api/api_exception.dart';
 import '../../core/legal/legal_links.dart';
@@ -152,27 +152,11 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Center(
-                    child: Container(
-                      width: 76,
-                      height: 76,
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(22),
-                        gradient: const LinearGradient(
-                          colors: [Color(0xFF4D6BFE), Color(0xFF7A5CFF)],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                        ),
-                      ),
-                      child: const Icon(
-                        Icons.auto_awesome,
-                        color: Colors.white,
-                        size: 36,
-                      ),
-                    ),
+                    child: const KeyholeLogo(size: 76),
                   ),
                   const SizedBox(height: 24),
                   Text(
-                    'DeepChat',
+                    'Ownkey Chat',
                     textAlign: TextAlign.center,
                     style: theme.textTheme.headlineMedium?.copyWith(
                       fontWeight: FontWeight.w700,
@@ -234,7 +218,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                     onPressed: _busy ? null : _submit,
                     style: FilledButton.styleFrom(
                       minimumSize: const Size.fromHeight(52),
-                      backgroundColor: AppColors.accent,
+                      backgroundColor: theme.colorScheme.primary,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(16),
                       ),
@@ -242,12 +226,12 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                     child: _busy
                         ? Semantics(
                             label: l10n.t('onboarding.checking'),
-                            child: const SizedBox(
+                            child: SizedBox(
                               width: 20,
                               height: 20,
                               child: CircularProgressIndicator(
                                 strokeWidth: 2,
-                                color: Colors.white,
+                                color: theme.colorScheme.onPrimary,
                               ),
                             ),
                           )

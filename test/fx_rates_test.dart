@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:deepchat/core/storage/fx_rates.dart';
+import 'package:ownkey/core/storage/fx_rates.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 

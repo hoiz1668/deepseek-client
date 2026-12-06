@@ -67,6 +67,13 @@ class UsageSheet extends StatelessWidget {
                     fontWeight: FontWeight.w600,
                   ),
                 ),
+                const SizedBox(height: 4),
+                Text(
+                  l10n.t('chat.usageAllBranches'),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
                 const SizedBox(height: 16),
                 _Row(label: l10n.t('common.model'), value: modelLabel),
                 _Row(

@@ -1,5 +1,5 @@
-import 'package:deepchat/core/api/api_exception.dart';
-import 'package:deepchat/core/models/models.dart';
+import 'package:ownkey/core/api/api_exception.dart';
+import 'package:ownkey/core/models/models.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

@@ -14,6 +14,19 @@ class LocalFilePolicy {
   static const String importedImagesDir = 'imported_images';
   static const int maxAutoUploadBytes = 20 * 1024 * 1024;
 
+  static String? _cachedRoot;
+
+  static Future<String?> _importedRoot() async {
+    final cached = _cachedRoot;
+    if (cached != null) return cached;
+    final documents = await getApplicationDocumentsDirectory();
+    final root = Directory(p.join(documents.path, importedImagesDir));
+    if (!await root.exists()) return null;
+    final resolved = await root.resolveSymbolicLinks();
+    _cachedRoot = resolved;
+    return resolved;
+  }
+
   static const Set<String> _imageExtensions = {
     '.jpg',
     '.jpeg',
@@ -31,11 +44,9 @@ class LocalFilePolicy {
     if (path == null || path.trim().isEmpty) return null;
 
     try {
-      final documents = await getApplicationDocumentsDirectory();
-      final root = Directory(p.join(documents.path, importedImagesDir));
-      if (!await root.exists()) return null;
+      final rootReal = await _importedRoot();
+      if (rootReal == null) return null;
 
-      final rootReal = await root.resolveSymbolicLinks();
       final file = File(path);
       if (!await file.exists()) return null;
 

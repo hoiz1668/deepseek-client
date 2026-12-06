@@ -82,8 +82,16 @@ class UpdateService {
       return false;
     }
     final host = uri.host.toLowerCase();
-    return host == 'github.com' ||
-        host == 'objects.githubusercontent.com' ||
+    if (host == 'github.com') {
+      // Только конкретный релиз этого репозитория, а не любой файл GitHub.
+      final parts = uri.pathSegments;
+      return parts.length >= 6 &&
+          parts[0] == owner &&
+          parts[1] == repo &&
+          parts[2] == 'releases' &&
+          parts[3] == 'download';
+    }
+    return host == 'objects.githubusercontent.com' ||
         host == 'githubusercontent.com' ||
         host.endsWith('.githubusercontent.com');
   }
@@ -114,7 +122,7 @@ class UpdateService {
             ),
             headers: {
               'Accept': 'application/vnd.github+json',
-              'User-Agent': 'DeepChat-Android',
+              'User-Agent': 'OwnkeyChat-Android',
             },
           )
           .timeout(const Duration(seconds: 20));
@@ -131,10 +139,10 @@ class UpdateService {
           error: AppStrings.current.t('update.badResponse'),
         );
       }
-      // Отмечаем проверку только после успешного ответа GitHub. Сетевой
-      // сбой больше не скрывает обновление на сутки.
-      await _markChecked();
-      if (json['draft'] == true) return const UpdateCheckResult();
+      if (json['draft'] == true) {
+        await _markChecked();
+        return const UpdateCheckResult();
+      }
 
       final tag = (json['tag_name'] as String? ?? '').trim();
       final latest = _normalizeVersion(tag);
@@ -146,6 +154,7 @@ class UpdateService {
 
       final info = await PackageInfo.fromPlatform();
       if (_compareVersions(latest, info.version) <= 0) {
+        await _markChecked();
         return const UpdateCheckResult();
       }
 
@@ -172,6 +181,7 @@ class UpdateService {
         );
       }
 
+      await _markChecked();
       return UpdateCheckResult(
         update: AppUpdate(
           version: latest,
@@ -204,12 +214,16 @@ class UpdateService {
     }
 
     final request = http.Request('GET', Uri.parse(update.apkUrl));
-    request.headers['User-Agent'] = 'DeepChat-Android';
+    request.headers['User-Agent'] = 'OwnkeyChat-Android';
     final response = await _httpClient()
         .send(request)
         .timeout(const Duration(seconds: 30));
 
-    final finalUrl = response.request?.url;
+    // В http/IOClient итоговый адрес после редиректов находится в url
+    // (BaseResponseWithUrl), а request.url остаётся исходным.
+    final finalUrl = response is http.BaseResponseWithUrl
+        ? (response as http.BaseResponseWithUrl).url
+        : response.request?.url;
     if (finalUrl != null && !isTrustedApkUrl(finalUrl.toString())) {
       throw HttpException('Редирект обновления на недоверенный адрес');
     }
@@ -225,7 +239,7 @@ class UpdateService {
     }
 
     final dir = await getTemporaryDirectory();
-    final file = File('${dir.path}/deepchat-${update.version}.apk');
+    final file = File('${dir.path}/ownkey-${update.version}.apk');
     if (await file.exists()) await file.delete();
 
     final total = response.contentLength ?? update.sizeBytes;

@@ -1,8 +1,8 @@
-# DeepChat Privacy Policy
+# Ownkey Chat Privacy Policy
 
 _Effective December 6, 2026._
 
-DeepChat is an unofficial Android client for the DeepSeek API. It is not affiliated with or supported by DeepSeek. This policy describes what data the app stores on your device, what it sends and to whom, and how to delete it.
+Ownkey Chat is an unofficial Android client for the DeepSeek API. It is not affiliated with or supported by DeepSeek. This policy describes what data the app stores on your device, what it sends and to whom, and how to delete it.
 
 ## Summary
 
@@ -26,7 +26,7 @@ If you write in GitHub Issues, you voluntarily publish the text of your request,
 - **DeepSeek API key.** Stored in Android secure storage (`flutter_secure_storage`). The value is encrypted with a key stored in Android Keystore. The key is not written to regular settings, logs or app backups.
 - **Chat history.** Messages, branches, titles, citations, tool results and attachment metadata are stored in a local SQLCipher database. The database key is stored separately in Android secure storage.
 - **Settings.** The selected model, theme, currency, reasoning effort and switches are stored in local app settings. They are not secret.
-- **Files.** Images selected for a message may be stored locally until sent. Imported images are saved in the app folder. Files created by the `save_file` tool are saved to `Downloads/DeepChat` on Android 10+; on Android 9 and below they go to the app folder.
+- **Files.** Images selected for a message may be stored locally until sent. Imported images are saved in the app folder. Files created by the `save_file` tool are saved to `Downloads/Ownkey` on Android 10+; on Android 9 and below they go to the app folder.
 
 The local database and settings are not synchronized with a server. Android backup for the app is disabled.
 
@@ -39,7 +39,7 @@ When you send a message, the app calls `https://api.deepseek.com`. The request i
 - the selected model, DeepThink mode, reasoning effort, web search and tool parameters;
 - the API key in the `Authorization` header — DeepSeek needs it to authorize the request and charge your balance.
 
-DeepSeek processes this data under its own terms and privacy policy. DeepSeek is a separate data controller; the DeepChat developer does not control storage and processing on DeepSeek's side. Do not send information you are not prepared to share with DeepSeek.
+DeepSeek processes this data under its own terms and privacy policy. DeepSeek is a separate data controller; the Ownkey Chat developer does not control storage and processing on DeepSeek's side. Do not send information you are not prepared to share with DeepSeek.
 
 Request costs are charged to your DeepSeek account balance at DeepSeek's rates. The cost estimate in the app is not an official DeepSeek invoice.
 
@@ -67,9 +67,9 @@ Data stays on the device until you delete it.
 - **Delete a single chat:** chat menu → Delete.
 - **Delete all chats:** Settings → Data → Delete all chats.
 - **Delete the API key:** Settings → API key → Delete.
-- **Delete all app data:** clear DeepChat data in Android settings or uninstall the app.
+- **Delete all app data:** clear Ownkey Chat data in Android settings or uninstall the app.
 
-Files saved to `Downloads/DeepChat` are not deleted with chats. Delete them separately with a file manager. Files you shared through the system menu are controlled by the app you sent them to.
+Files saved to `Downloads/Ownkey` are not deleted with chats. Delete them separately with a file manager. Files you shared through the system menu are controlled by the app you sent them to.
 
 ## 7. Children
 

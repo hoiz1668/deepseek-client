@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:deepchat/l10n/app_strings.dart';
+import 'package:ownkey/l10n/app_strings.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

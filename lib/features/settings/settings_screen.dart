@@ -8,7 +8,6 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../app/app_services.dart';
-import '../../app/theme.dart';
 import '../../app/widgets/adaptive_layout.dart';
 import '../../core/api/api_exception.dart';
 import '../../core/billing/billing.dart';
@@ -471,6 +470,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           subject: l10n.t('settings.exportSubject'),
         ),
       );
+      unawaited(
+        Future<void>.delayed(
+          const Duration(seconds: 30),
+          () => _services.exporter.cleanupExports(),
+        ),
+      );
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -636,9 +641,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       ),
     );
     if (confirmed != true) return;
-    final attachmentPaths = await _services.repository.allAttachmentPaths();
+    // Файлы удаляем страницами, чтобы не парсить attachments_json всех
+    // сообщений одновременно.
+    var afterRowid = 0;
+    while (true) {
+      final page = await _services.repository.attachmentPathsPage(afterRowid);
+      if (page.paths.isNotEmpty) {
+        await AttachmentFileCleaner.deletePaths(page.paths);
+      }
+      if (page.afterRowid <= afterRowid) break;
+      afterRowid = page.afterRowid;
+    }
     await _services.repository.deleteAllConversations();
-    await AttachmentFileCleaner.deletePaths(attachmentPaths);
+    await _services.exporter.cleanupExports();
     _services.historyRevision.value++;
     if (!mounted) return;
     Navigator.of(context).popUntil((route) => route.isFirst);
@@ -1160,7 +1175,7 @@ class _ModelTile extends StatelessWidget {
         selected ? Icons.radio_button_checked : Icons.radio_button_off,
         size: 20,
         color: selected
-            ? AppColors.accent
+            ? Theme.of(context).colorScheme.primary
             : Theme.of(context).colorScheme.onSurfaceVariant,
       ),
       onTap: () {
@@ -1398,7 +1413,7 @@ class _ImportProgressDialog extends StatelessWidget {
                         child: LinearProgressIndicator(
                           value: progress,
                           minHeight: 6,
-                          color: AppColors.accent,
+                          color: theme.colorScheme.primary,
                           backgroundColor: theme.colorScheme.onSurface
                               .withValues(alpha: 0.09),
                         ),

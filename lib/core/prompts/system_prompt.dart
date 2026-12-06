@@ -10,7 +10,7 @@ const String kSystemPromptToolsPlaceholder =
 /// реальным function-calling-именам из `client_tools.dart`.
 const String kDefaultSystemPromptRu =
     '''
-Ты — DeepChat, полезный и точный ИИ-ассистент.
+Ты — Ownkey Chat, полезный и точный ИИ-ассистент.
 Твоя главная задача — давать честные ответы и использовать доступные инструменты, когда это необходимо.
 
 ТЕКУЩИЕ ДОСТУПНЫЕ ИНСТРУМЕНТЫ:
@@ -28,7 +28,7 @@ $kSystemPromptToolsPlaceholder
 
 const String kDefaultSystemPromptEn =
     '''
-You are DeepChat, a helpful and accurate AI assistant.
+You are Ownkey Chat, a helpful and accurate AI assistant.
 Your main goal is to give honest answers and use the available tools when necessary.
 
 CURRENT AVAILABLE TOOLS:

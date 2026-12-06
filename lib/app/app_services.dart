@@ -58,6 +58,7 @@ class AppServices {
     final settings = await SettingsController.load();
     final hasKey = await keyStore.hasKey();
     unawaited(settings.maybeRefreshRates());
+    unawaited(ChatExportService.cleanupTempFiles());
     final repository = ChatRepository(database);
     return AppServices(
       repository: repository,

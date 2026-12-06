@@ -171,7 +171,8 @@ class _ApiStatusIndicatorState extends State<ApiStatusIndicator>
 
   Color _colorFor(ApiHealth health) => switch (health) {
     ApiHealth.online => const Color(0xFF34C759),
-    ApiHealth.degraded => const Color(0xFFFFB020),
+    // Заметно краснее латунного акцента, чтобы статус не читался как бренд.
+    ApiHealth.degraded => const Color(0xFFFF9500),
     ApiHealth.offline => const Color(0xFFFF453A),
     ApiHealth.noNetwork => const Color(0xFF8E8E93),
     ApiHealth.unknown => const Color(0xFF636366),

@@ -75,6 +75,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   String? _currentId;
   bool _ready = false;
   String? _fatalError;
+  Future<void> _chatQueue = Future<void>.value();
 
   @override
   void initState() {
@@ -225,18 +226,46 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     await _bootstrap();
   }
 
+  /// Все переходы между чатами выполняются строго по одному. Раньше два
+  /// быстрых тапа могли одновременно вызвать `_closeEmptyDraft`, и второй
+  /// тап удалял ещё не дочитанный первый чат.
+  Future<T> _runExclusive<T>(Future<T> Function() action) {
+    final result = Completer<T>();
+    _chatQueue = _chatQueue
+        .then((_) async {
+          try {
+            result.complete(await action());
+          } catch (error, stack) {
+            result.completeError(error, stack);
+          }
+        })
+        .catchError((Object _) {});
+    return result.future;
+  }
+
   Future<void> _closeEmptyDraft() async {
     final chat = _chat;
     if (chat == null) return;
-    // Пустой черновик не оставляем в истории.
-    if (chat.messages.isEmpty && chat.conversation.titleAuto) {
-      await _chats.delete(chat.conversation.id);
+    // Удаляем только пустой черновик, созданный в этой сессии и уже
+    // успешно загруженный. `messages.isEmpty` само по себе означает и
+    // «ещё грузится», и «ошибка чтения» — в этих случаях удалять нельзя.
+    if (chat.canDiscardDraft) {
+      try {
+        await _chats.delete(chat.conversation.id);
+      } catch (_) {
+        // Не удалось удалить пустой черновик — не блокируем переход.
+      }
     }
     chat.dispose();
     _chat = null;
+    _currentId = null;
   }
 
-  Future<void> _open(String id) async {
+  Future<void> _open(String id, {bool draft = false}) {
+    return _runExclusive(() => _openChat(id, draft: draft));
+  }
+
+  Future<void> _openChat(String id, {required bool draft}) async {
     if (_currentId == id) return;
     try {
       await _closeEmptyDraft();
@@ -259,6 +288,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         settings: _services.settings,
         conversation: conversation,
         apiStatus: _services.apiStatus,
+        draft: draft,
         onConversationChanged: (updated) {
           _chats.upsertLocal(updated);
           if (mounted) setState(() {});
@@ -282,14 +312,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     }
   }
 
-  Future<void> _newChat() async {
+  Future<void> _newChat() {
     AppFeedback.selection();
     FocusManager.instance.primaryFocus?.unfocus();
+    return _runExclusive(_newChatInternal);
+  }
+
+  Future<void> _newChatInternal() async {
     try {
       await _closeEmptyDraft();
+      if (!mounted) return;
       final conversation = await _chats.create();
       if (!mounted) return;
-      await _open(conversation.id);
+      await _openChat(conversation.id, draft: true);
       _scaffoldKey.currentState?.closeDrawer();
     } catch (error) {
       if (!mounted) return;
@@ -314,7 +349,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     }
   }
 
-  Future<void> _delete(Conversation conversation) async {
+  Future<void> _delete(Conversation conversation) {
+    return _runExclusive(() => _deleteInternal(conversation));
+  }
+
+  Future<void> _deleteInternal(Conversation conversation) async {
     try {
       await _chats.delete(conversation.id);
     } catch (error) {
@@ -327,9 +366,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     _currentId = null;
     if (!mounted) return;
     if (_chats.conversations.isNotEmpty) {
-      await _open(_chats.conversations.first.id);
+      await _openChat(_chats.conversations.first.id, draft: false);
     } else {
-      await _newChat();
+      await _newChatInternal();
     }
   }
 
@@ -346,6 +385,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           subject: chat.conversation.title,
         ),
       );
+      unawaited(
+        Future<void>.delayed(
+          const Duration(seconds: 30),
+          () => _services.exporter.cleanupExports(),
+        ),
+      );
       AppFeedback.success();
     } catch (error) {
       if (!mounted) return;
@@ -359,13 +404,21 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     }
   }
 
-  void _showUsage(ChatController chat) {
+  Future<void> _showUsage(ChatController chat) async {
     AppFeedback.selection();
-    showModalBottomSheet<void>(
+    // Для панели расхода нужны только usage-поля, а не весь текст истории.
+    List<ChatMessage> messages;
+    try {
+      messages = await _services.repository.usageMessages(chat.conversation.id);
+    } catch (_) {
+      messages = chat.allMessages;
+    }
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
       context: context,
       builder: (context) => UsageSheet(
         conversation: chat.conversation,
-        messages: chat.allMessages,
+        messages: messages,
         settings: _services.settings,
       ),
     );

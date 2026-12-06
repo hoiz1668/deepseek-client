@@ -85,7 +85,7 @@ jobs:
         env:
           TAG: ${{ steps.tag.outputs.name }}
         run: |
-          mv build/app/outputs/flutter-apk/app-release.apk "deepchat-$TAG.apk"
+          mv build/app/outputs/flutter-apk/app-release.apk "ownkey-$TAG.apk"
 
       - name: Extract release notes
         env:
@@ -94,7 +94,7 @@ jobs:
           VERSION="${TAG#v}"
           NOTES_FILE="docs/release-notes/${VERSION}.md"
           {
-            echo "**DeepChat ${VERSION}** — неофициальный клиент DeepSeek."
+            echo "**Ownkey Chat ${VERSION}** — неофициальный клиент DeepSeek."
             echo
             if [ -f "$NOTES_FILE" ]; then
               cat "$NOTES_FILE"
@@ -124,7 +124,7 @@ jobs:
         with:
           name: release-assets
           path: |
-            deepchat-*.apk
+            ownkey-*.apk
             release-notes.md
           if-no-files-found: error
 
@@ -153,8 +153,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ steps.tag.outputs.name }}
         run: |
-          gh release create "$TAG" "deepchat-$TAG.apk" \
+          gh release create "$TAG" "ownkey-$TAG.apk" \
             -R "$GH_REPO" \
-            --title "DeepChat ${TAG#v}" \
+            --title "Ownkey Chat ${TAG#v}" \
             --latest \
             --notes-file release-notes.md

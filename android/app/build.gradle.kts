@@ -10,9 +10,18 @@ plugins {
 
 val keystoreProperties = Properties()
 val projectKeystorePropertiesFile = rootProject.file("key.properties")
+val legacySigningDir = File(System.getProperty("user.home"), ".deepchat-signing")
+val defaultSigningDir = File(System.getProperty("user.home"), ".ownkey-signing")
+// OWNKEY_SIGNING_DIR — новое имя. DEEPCHAT_SIGNING_DIR и ~/.deepchat-signing
+// продолжают работать, чтобы уже выпущенный release-ключ не пришлось переносить.
 val externalSigningDir = File(
-    System.getenv("DEEPCHAT_SIGNING_DIR")
-        ?: File(System.getProperty("user.home"), ".deepchat-signing").path,
+    System.getenv("OWNKEY_SIGNING_DIR")
+        ?: System.getenv("DEEPCHAT_SIGNING_DIR")
+        ?: (if (legacySigningDir.isDirectory && !defaultSigningDir.isDirectory) {
+            legacySigningDir
+        } else {
+            defaultSigningDir
+        }).path,
 )
 val externalKeystorePropertiesFile = File(externalSigningDir, "key.properties")
 val keystorePropertiesFile = when {
@@ -34,7 +43,7 @@ val resolveStoreFile: (String) -> File = { raw ->
 }
 
 android {
-    namespace = "ai.deepchat.app"
+    namespace = "io.github.hoiz1668.ownkey"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -44,7 +53,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "ai.deepchat.app"
+        applicationId = "io.github.hoiz1668.ownkey"
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
@@ -107,7 +116,7 @@ gradle.taskGraph.whenReady {
         throw GradleException(
             "Release signing is not configured. Create android/key.properties " +
                 "and android/app/release.jks, or put key.properties/release.jks " +
-                "into DEEPCHAT_SIGNING_DIR (default: ~/.deepchat-signing)."
+                "into OWNKEY_SIGNING_DIR (default: ~/.ownkey-signing)."
         )
     }
 }

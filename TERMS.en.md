@@ -1,4 +1,4 @@
-# DeepChat Terms of Use
+# Ownkey Chat Terms of Use
 
 > This document describes the terms of use for the ready-to-install app. It does not replace legal advice for specific situations.
 
@@ -6,7 +6,7 @@ _Effective December 6, 2026._
 
 ## 1. About the app
 
-DeepChat is an unofficial Android client for the DeepSeek API. It is not affiliated with DeepSeek, is not supported by DeepSeek and is not an official DeepSeek app. The DeepSeek and DeepSeek Chat names belong to their respective owners.
+Ownkey Chat is an unofficial Android client for the DeepSeek API. It is not affiliated with DeepSeek, is not supported by DeepSeek and is not an official DeepSeek app. The DeepSeek and DeepSeek Chat names belong to their respective owners.
 
 The app is distributed as an open-source project under the GNU GPL v3.0. The license governs use of the source code. These Terms govern use of the ready APK and do not limit the rights granted by GPL-3.0.
 
@@ -23,7 +23,7 @@ The app stores the key on your device and sends it only to `api.deepseek.com` to
 
 ## 3. Cost
 
-Requests use your DeepSeek account balance at DeepSeek's rates. DeepChat shows a cost estimate but is not a payment service and does not issue DeepSeek invoices. The final cost is determined by DeepSeek.
+Requests use your DeepSeek account balance at DeepSeek's rates. Ownkey Chat shows a cost estimate but is not a payment service and does not issue DeepSeek invoices. The final cost is determined by DeepSeek.
 
 ## 4. AI answers
 

@@ -1,4 +1,4 @@
-import 'package:deepchat/core/prompts/system_prompt.dart';
+import 'package:ownkey/core/prompts/system_prompt.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

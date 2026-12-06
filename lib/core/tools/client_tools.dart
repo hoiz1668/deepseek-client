@@ -57,7 +57,7 @@ const List<Map<String, dynamic>> kClientTools = [
     'function': {
       'name': 'save_file',
       'description':
-          'Сохраняет текст в файл в «Загрузки/DeepChat» на Android 10 и '
+          'Сохраняет текст в файл в «Загрузки/Ownkey» на Android 10 и '
           'новее или в папке приложения на Android 9 и ниже. '
           'Возвращает путь.',
       'parameters': {
@@ -129,7 +129,7 @@ const List<Map<String, dynamic>> kClientToolsEn = [
     'function': {
       'name': 'save_file',
       'description':
-          'Saves text to a file in Downloads/DeepChat on Android 10+ or in '
+          'Saves text to a file in Downloads/Ownkey on Android 10+ or in '
           'the app folder on Android 9 and below. Returns the path.',
       'parameters': {
         'type': 'object',
@@ -156,6 +156,8 @@ class ToolExecution {
 class ClientTools {
   static const int maxFileChars = 120000;
   static const int maxFileBytes = 512 * 1024;
+  static const int maxExpressionChars = 1000;
+  static const int maxExpressionDepth = 50;
 
   static Future<ToolExecution> execute(
     String name,
@@ -178,6 +180,12 @@ class ClientTools {
           return ToolExecution(
             false,
             AppStrings.current.t('tool.emptyExpression'),
+          );
+        }
+        if (expression.length > maxExpressionChars) {
+          return ToolExecution(
+            false,
+            AppStrings.current.t('tool.calculateSyntax'),
           );
         }
         try {
@@ -291,12 +299,16 @@ class _ExpressionParser {
 
   final String source;
   int _index = 0;
+  int _depth = 0;
 
   double parse() {
     final value = _expression();
     _skipSpaces();
     if (_index != source.length) {
       throw FormatException('лишние символы: ${source.substring(_index)}');
+    }
+    if (!value.isFinite) {
+      throw const FormatException('результат не является числом');
     }
     return value;
   }
@@ -326,7 +338,9 @@ class _ExpressionParser {
         if (divisor == 0) throw const FormatException('деление на ноль');
         value /= divisor;
       } else if (_consume('%')) {
-        value %= _factor();
+        final divisor = _factor();
+        if (divisor == 0) throw const FormatException('деление на ноль');
+        value %= divisor;
       } else {
         return value;
       }
@@ -335,15 +349,25 @@ class _ExpressionParser {
 
   double _factor() {
     _skipSpaces();
-    if (_consume('-')) return -_factor();
-    if (_consume('+')) return _factor();
-    if (_consume('(')) {
-      final value = _expression();
-      _skipSpaces();
-      if (!_consume(')')) throw const FormatException('нет закрывающей скобки');
-      return value;
+    if (_depth >= ClientTools.maxExpressionDepth) {
+      throw const FormatException('слишком глубокое выражение');
     }
-    return _number();
+    _depth++;
+    try {
+      if (_consume('-')) return -_factor();
+      if (_consume('+')) return _factor();
+      if (_consume('(')) {
+        final value = _expression();
+        _skipSpaces();
+        if (!_consume(')')) {
+          throw const FormatException('нет закрывающей скобки');
+        }
+        return value;
+      }
+      return _number();
+    } finally {
+      _depth--;
+    }
   }
 
   double _number() {

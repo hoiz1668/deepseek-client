@@ -1,5 +1,5 @@
-import 'package:deepchat/core/errors/friendly_error.dart';
-import 'package:deepchat/core/errors/import_exception.dart';
+import 'package:ownkey/core/errors/friendly_error.dart';
+import 'package:ownkey/core/errors/import_exception.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

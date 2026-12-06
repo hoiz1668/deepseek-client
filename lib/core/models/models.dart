@@ -401,12 +401,17 @@ class ChatMessage {
     bool clearError = false,
     List<Attachment>? attachments,
     String? blocksJson,
+    bool clearBlocksJson = false,
     String? citationsJson,
+    bool clearCitationsJson = false,
     TokenUsage? usage,
+    bool clearUsage = false,
     int? variant,
     bool? active,
     String? toolCallsJson,
+    bool clearToolCallsJson = false,
     String? toolResultsJson,
+    bool clearToolResultsJson = false,
     String? parentId,
     bool clearParentId = false,
   }) {
@@ -422,13 +427,19 @@ class ChatMessage {
       error: clearError ? null : (error ?? this.error),
       attachments: attachments ?? _explicitAttachments,
       attachmentsJson: attachments == null ? _attachmentsJson : null,
-      blocksJson: blocksJson ?? this.blocksJson,
-      citationsJson: citationsJson ?? this.citationsJson,
-      usage: usage ?? this.usage,
+      blocksJson: clearBlocksJson ? null : (blocksJson ?? this.blocksJson),
+      citationsJson: clearCitationsJson
+          ? null
+          : (citationsJson ?? this.citationsJson),
+      usage: clearUsage ? null : (usage ?? this.usage),
       variant: variant ?? this.variant,
       active: active ?? this.active,
-      toolCallsJson: toolCallsJson ?? this.toolCallsJson,
-      toolResultsJson: toolResultsJson ?? this.toolResultsJson,
+      toolCallsJson: clearToolCallsJson
+          ? null
+          : (toolCallsJson ?? this.toolCallsJson),
+      toolResultsJson: clearToolResultsJson
+          ? null
+          : (toolResultsJson ?? this.toolResultsJson),
       parentId: clearParentId ? null : (parentId ?? this.parentId),
     );
   }

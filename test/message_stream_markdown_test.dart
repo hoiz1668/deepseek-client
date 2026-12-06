@@ -1,5 +1,5 @@
-import 'package:deepchat/app/theme.dart';
-import 'package:deepchat/features/chat/widgets/message_view.dart';
+import 'package:ownkey/app/theme.dart';
+import 'package:ownkey/features/chat/widgets/message_view.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

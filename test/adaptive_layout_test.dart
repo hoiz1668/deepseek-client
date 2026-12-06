@@ -1,7 +1,7 @@
-import 'package:deepchat/app/widgets/adaptive_layout.dart';
-import 'package:deepchat/features/chat/widgets/composer.dart';
-import 'package:deepchat/features/onboarding/onboarding_screen.dart';
-import 'package:deepchat/l10n/app_strings.dart';
+import 'package:ownkey/app/widgets/adaptive_layout.dart';
+import 'package:ownkey/features/chat/widgets/composer.dart';
+import 'package:ownkey/features/onboarding/onboarding_screen.dart';
+import 'package:ownkey/l10n/app_strings.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';

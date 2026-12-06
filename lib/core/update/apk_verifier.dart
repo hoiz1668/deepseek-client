@@ -27,7 +27,7 @@ class ApkVerificationResult {
 /// и отсутствие downgrade. Это защищает от подмены файла обновления.
 class ApkVerifier {
   static const MethodChannel _channel = MethodChannel(
-    'ai.deepchat.app/storage',
+    'io.github.hoiz1668.ownkey/storage',
   );
 
   static Future<ApkVerificationResult> verify(String path) async {

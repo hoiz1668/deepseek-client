@@ -1,4 +1,4 @@
-﻿package ai.deepchat.app
+﻿package io.github.hoiz1668.ownkey
 
 import android.content.ContentValues
 import android.content.pm.PackageInfo
@@ -15,7 +15,7 @@ import java.security.MessageDigest
 import java.util.concurrent.Executors
 
 class MainActivity : FlutterActivity() {
-    private val channelName = "ai.deepchat.app/storage"
+    private val channelName = "io.github.hoiz1668.ownkey/storage"
     private val verifyExecutor = Executors.newSingleThreadExecutor()
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -168,7 +168,7 @@ class MainActivity : FlutterActivity() {
                 put(MediaStore.MediaColumns.MIME_TYPE, "text/plain")
                 put(
                     MediaStore.MediaColumns.RELATIVE_PATH,
-                    Environment.DIRECTORY_DOWNLOADS + "/DeepChat",
+                    Environment.DIRECTORY_DOWNLOADS + "/Ownkey",
                 )
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
@@ -184,13 +184,13 @@ class MainActivity : FlutterActivity() {
             values.put(MediaStore.MediaColumns.IS_PENDING, 0)
             resolver.update(uri, values, null, null)
 
-            return "Загрузки/DeepChat/$safeFilename"
+            return "Загрузки/Ownkey/$safeFilename"
         }
 
         // Android 9 и ниже: пишем в папку приложения на внешнем хранилище.
         val base = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
             ?: filesDir
-        val directory = File(base, "DeepChat")
+        val directory = File(base, "Ownkey")
         if (!directory.exists()) directory.mkdirs()
         val file = uniqueFile(directory, safeFilename)
         file.writeText(content, Charsets.UTF_8)

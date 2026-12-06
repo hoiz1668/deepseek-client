@@ -17,7 +17,7 @@ Future<void> main() async {
     runApp(
       ProviderScope(
         overrides: [appServicesProvider.overrideWithValue(services)],
-        child: const DeepChatApp(),
+        child: const OwnkeyApp(),
       ),
     );
   } catch (error) {
@@ -25,7 +25,7 @@ Future<void> main() async {
     // Сырые детали пишем только в debug-лог: в интерфейсе они могут
     // содержать пути, SQL и другую внутреннюю информацию.
     if (kDebugMode) {
-      debugPrint('DeepChat startup failure: $error');
+      debugPrint('Ownkey Chat startup failure: $error');
     }
     runApp(const _StartupErrorApp());
   }

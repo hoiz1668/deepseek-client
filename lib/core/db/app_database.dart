@@ -11,7 +11,7 @@ class AppDatabase {
 
   final Database db;
 
-  static const int schemaVersion = 9;
+  static const int schemaVersion = 10;
   static const List<String> _databaseSuffixes = [
     '',
     '-journal',
@@ -21,7 +21,7 @@ class AppDatabase {
 
   static Future<String> _databasePath() async {
     final dir = await getDatabasesPath();
-    return p.join(dir, 'deepchat.db');
+    return p.join(dir, 'ownkey.db');
   }
 
   /// true, если на диске уже лежит зашифрованная (не plaintext) база.
@@ -30,7 +30,7 @@ class AppDatabase {
   static Future<bool> hasEncryptedDatabase() async {
     final path = await _databasePath();
     final file = File(path);
-    final recovery = File(p.join(p.dirname(path), 'deepchat.recovery.db'));
+    final recovery = File(p.join(p.dirname(path), 'ownkey.recovery.db'));
     if (!await file.exists()) {
       // Recovery-файл всегда зашифрован и будет восстановлен при open().
       return await recovery.exists();
@@ -41,11 +41,11 @@ class AppDatabase {
   static Future<AppDatabase> open({required String password}) async {
     final dir = await getDatabasesPath();
     await Directory(dir).create(recursive: true);
-    final path = p.join(dir, 'deepchat.db');
+    final path = p.join(dir, 'ownkey.db');
     final file = File(path);
-    final backupPath = p.join(dir, 'deepchat.plaintext.db');
+    final backupPath = p.join(dir, 'ownkey.plaintext.db');
     final backupFile = File(backupPath);
-    final recoveryPath = p.join(dir, 'deepchat.recovery.db');
+    final recoveryPath = p.join(dir, 'ownkey.recovery.db');
     final recoveryFile = File(recoveryPath);
     final markerFile = File(_migrationMarkerPath(dir));
 
@@ -203,30 +203,28 @@ class AppDatabase {
         'ON conversations(pinned DESC, updated_at DESC)',
       );
     }
+    if (oldVersion < 10) {
+      // Убираем лишние переиндексации FTS при обновлении одного статуса.
+      await db.execute('DROP TRIGGER IF EXISTS messages_fts_ai');
+      await db.execute('DROP TRIGGER IF EXISTS messages_fts_au');
+      await _createFts(db);
+    }
   }
 
   /// Превращает старые линейные диалоги в дерево: каждое сообщение
   /// ссылается на предыдущее, текущая ветка — последнее активное.
   static Future<void> _migrateToTree(Database db) async {
     final conversations = await db.query('conversations');
-    // Один запрос вместо N+1: миграция большого архива не должна
-    // надолго блокировать запуск.
-    final allRows = await db.query(
-      'messages',
-      orderBy: 'conversation_id ASC, seq ASC, variant ASC',
-    );
-    final rowsByConversation = <String, List<Map<String, Object?>>>{};
-    for (final row in allRows) {
-      final conversationId = row['conversation_id'] as String?;
-      if (conversationId == null) continue;
-      (rowsByConversation[conversationId] ??= <Map<String, Object?>>[]).add(
-        row,
-      );
-    }
-
+    // Обрабатываем по одному диалогу: большой архив не должен целиком
+    // подниматься в память при миграции.
     for (final conversation in conversations) {
       final id = conversation['id'] as String;
-      final rows = rowsByConversation[id] ?? const <Map<String, Object?>>[];
+      final rows = await db.query(
+        'messages',
+        where: 'conversation_id = ?',
+        whereArgs: [id],
+        orderBy: 'seq ASC, variant ASC',
+      );
       if (rows.isEmpty) continue;
 
       // Старые данные линейны по seq, но на каждом seq может быть
@@ -308,7 +306,9 @@ class AppDatabase {
       ''');
       await db.execute('''
         CREATE TRIGGER IF NOT EXISTS messages_fts_ai
-        AFTER INSERT ON messages BEGIN
+        AFTER INSERT ON messages
+        WHEN new.status <> 'streaming'
+        BEGIN
           INSERT INTO messages_fts(rowid, content, conversation_id, message_id)
           VALUES (new.rowid, new.content, new.conversation_id, new.id);
         END
@@ -323,6 +323,10 @@ class AppDatabase {
         CREATE TRIGGER IF NOT EXISTS messages_fts_au
         AFTER UPDATE OF content, conversation_id, id, status ON messages
         WHEN new.status <> 'streaming'
+          AND (old.content IS NOT new.content
+            OR old.conversation_id IS NOT new.conversation_id
+            OR old.id IS NOT new.id
+            OR old.status IS NOT new.status)
         BEGIN
           DELETE FROM messages_fts WHERE rowid = old.rowid;
           INSERT INTO messages_fts(rowid, content, conversation_id, message_id)
@@ -346,7 +350,7 @@ class AppDatabase {
   }
 
   static String _migrationMarkerPath(String dir) =>
-      p.join(dir, 'deepchat.migrated');
+      p.join(dir, 'ownkey.migrated');
 
   static Future<void> _createConversationFts(Database db) async {
     try {
@@ -401,7 +405,7 @@ class AppDatabase {
     required String path,
     required String password,
   }) async {
-    final backupPath = p.join(dir, 'deepchat.plaintext.db');
+    final backupPath = p.join(dir, 'ownkey.plaintext.db');
     final markerFile = File(_migrationMarkerPath(dir));
     await _moveDatabaseFiles(path, backupPath);
 
@@ -494,7 +498,7 @@ class AppDatabase {
     required String backupPath,
     required String password,
   }) async {
-    final recoveryPath = p.join(dir, 'deepchat.recovery.db');
+    final recoveryPath = p.join(dir, 'ownkey.recovery.db');
     plain.Database? source;
     Database? target;
     try {
@@ -505,9 +509,6 @@ class AppDatabase {
         onUpgrade: _onUpgrade,
       );
       final conversations = await source.query('conversations');
-      final messages = await source.query('messages');
-      await source.close();
-      source = null;
 
       target = await openDatabase(
         recoveryPath,
@@ -520,10 +521,28 @@ class AppDatabase {
         for (final row in conversations) {
           await txn.insert('conversations', row);
         }
-        for (final row in messages) {
-          await txn.insert('messages', row);
-        }
       });
+
+      // Большой архив копируем страницами, а не одним query('messages').
+      const batchSize = 500;
+      var offset = 0;
+      while (true) {
+        final batch = await source.query(
+          'messages',
+          orderBy: 'rowid ASC',
+          limit: batchSize,
+          offset: offset,
+        );
+        if (batch.isEmpty) break;
+        await target.transaction((txn) async {
+          for (final row in batch) {
+            await txn.insert('messages', row);
+          }
+        });
+        offset += batch.length;
+      }
+      await source.close();
+      source = null;
       await target.close();
       target = null;
       await _deleteDatabaseFiles(backupPath);

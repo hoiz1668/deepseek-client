@@ -88,22 +88,24 @@ class _ThinkingPanelState extends State<ThinkingPanel> {
               ),
             ),
           ),
-          AnimatedCrossFade(
-            firstChild: const SizedBox(width: double.infinity),
-            secondChild: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-              child: Text(
-                widget.text.trim(),
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: muted,
-                  height: 1.5,
-                ),
-              ),
-            ),
-            crossFadeState: _expanded
-                ? CrossFadeState.showSecond
-                : CrossFadeState.showFirst,
+          AnimatedSize(
             duration: const Duration(milliseconds: 160),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.topCenter,
+            // Скрытый reasoning не должен строиться и раскладываться: у
+            // длинного DeepThink это само по себе дороже раскрытой панели.
+            child: _expanded
+                ? Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                    child: Text(
+                      widget.text.trim(),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: muted,
+                        height: 1.5,
+                      ),
+                    ),
+                  )
+                : const SizedBox(width: double.infinity),
           ),
         ],
       ),

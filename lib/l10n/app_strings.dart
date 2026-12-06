@@ -78,7 +78,7 @@ const Map<String, Map<String, String>> _strings = {
     'main.report': 'Сообщить о проблеме',
 
     // ---------------------------------------------------------------- common
-    'app.title': 'DeepChat',
+    'app.title': 'Ownkey Chat',
     'common.cancel': 'Отмена',
     'common.save': 'Сохранить',
     'common.delete': 'Удалить',
@@ -160,6 +160,7 @@ const Map<String, Map<String, String>> _strings = {
     'chat.menu': 'Действия с чатом',
     'chat.cost': 'Стоимость',
     'chat.usage': 'Расход по чату',
+    'chat.usageAllBranches': 'Учитываются все ветки диалога.',
     'chat.welcomeTitle': 'Чем помочь?',
     'chat.thinkingOn':
         'DeepThink включён — модель сначала подумает, потом ответит',
@@ -238,6 +239,7 @@ const Map<String, Map<String, String>> _strings = {
         'Не удалось загрузить файл. Проверьте размер и подключение.',
     'chat.loadFailed':
         'Не удалось загрузить чат. Вернитесь к списку и откройте его снова.',
+    'chat.loadEarlier': 'Загрузить ещё',
     'chat.sendFailed': 'Не удалось отправить сообщение. Попробуйте ещё раз.',
     'chat.responseSaveFailed': 'Ответ получен, но не удалось сохранить его.',
     'chat.errorSaveFailed': 'Не удалось сохранить ошибку запроса.',
@@ -291,7 +293,7 @@ const Map<String, Map<String, String>> _strings = {
         'Пояснение модели (не инструкция): «{reason}»\n{warning}',
     'chat.toolSaveBody':
         'Будет записан весь текст ({count} {chars}). Файл сохранится в '
-        '«Загрузки/DeepChat» на Android 10 и новее или в папке приложения на '
+        '«Загрузки/Ownkey» на Android 10 и новее или в папке приложения на '
         'Android 9 и ниже.\n\n{preview}',
     'chat.toolUnknownName': 'Неизвестный инструмент: {name}',
     'tool.now': 'Сейчас',
@@ -383,7 +385,7 @@ const Map<String, Map<String, String>> _strings = {
         'Инструкция отправляется модели перед каждым запросом. Метка '
         '{placeholder} заменится списком включённых инструментов. Если удалить '
         'метку, список не будет подставлен. Пустое поле отключает инструкцию.',
-    'settings.promptHint': 'Ты — DeepChat…',
+    'settings.promptHint': 'Ты — Ownkey Chat…',
     'settings.resetPrompt': 'Вернуть по умолчанию',
     'settings.promptSaved': 'Системная инструкция сохранена',
     'settings.promptDisabled': 'Системная инструкция отключена',
@@ -423,7 +425,7 @@ const Map<String, Map<String, String>> _strings = {
     'settings.rateUpdated': 'Курс обновлён',
     'settings.rateUpdateFailed': 'Не удалось обновить курс',
     'settings.sectionAbout': 'О приложении',
-    'settings.appTitle': 'DeepChat — неофициальный клиент',
+    'settings.appTitle': 'Ownkey Chat — неофициальный клиент',
     'settings.legalese':
         'GPL-3.0. Неофициальный клиент DeepSeek. Не связан с DeepSeek.',
     'settings.version': 'Версия {version} ({build})',
@@ -454,12 +456,12 @@ const Map<String, Map<String, String>> _strings = {
     'settings.exportAllSubtitle': 'JSON-файл со всей перепиской',
     'settings.import': 'Импорт чатов',
     'settings.importSubtitle':
-        'JSON DeepChat (до 256 МБ) или ZIP DeepSeek (до 1 ГБ)',
+        'JSON Ownkey Chat (до 256 МБ) или ZIP DeepSeek (до 1 ГБ)',
     'settings.deleteAll': 'Удалить все чаты',
     'settings.deleteAllSubtitle':
         'Удалить всю историю и вложения с устройства безвозвратно',
     'settings.footer':
-        'DeepChat · GPL-3.0 · открытый исходный код\n'
+        'Ownkey Chat · GPL-3.0 · открытый исходный код\n'
         'Неофициальный клиент DeepSeek · запросы идут напрямую в '
         'api.deepseek.com',
     'settings.exportTitle': 'Экспортировать все чаты?',
@@ -468,7 +470,7 @@ const Map<String, Map<String, String>> _strings = {
         'файл не попадает. Файл не шифруется приложением — храните его '
         'безопасно и не публикуйте.',
     'settings.export': 'Экспортировать',
-    'settings.exportSubject': 'DeepChat — экспорт чатов',
+    'settings.exportSubject': 'Ownkey Chat — экспорт чатов',
     'settings.exportFailed':
         'Не удалось экспортировать чаты. Попробуйте ещё раз.',
     'settings.importTitleZip': 'Импортировать архив DeepSeek?',
@@ -482,7 +484,7 @@ const Map<String, Map<String, String>> _strings = {
         'перезаписываются; совпадающие будут пропущены.',
     'settings.importAction': 'Импортировать',
     'settings.importFailed':
-        'Не удалось импортировать. Проверьте, что это экспорт DeepChat или '
+        'Не удалось импортировать. Проверьте, что это экспорт Ownkey Chat или '
         'DeepSeek.',
     'settings.importProgressTitle': 'Импорт чатов',
     'settings.importProcessed': 'Обработано {done} из {total}',
@@ -498,7 +500,7 @@ const Map<String, Map<String, String>> _strings = {
     'settings.deleteAllTitle': 'Удалить все чаты?',
     'settings.deleteAllBody':
         'Все чаты и вложения приложения будут удалены безвозвратно. Ключ и '
-        'настройки останутся. Файлы, сохранённые в «Загрузки/DeepChat», нужно '
+        'настройки останутся. Файлы, сохранённые в «Загрузки/Ownkey», нужно '
         'удалить отдельно.',
     'settings.deleteAllConfirm': 'Удалить всё',
     'settings.latestVersion': 'Установлена последняя версия',
@@ -662,7 +664,7 @@ const Map<String, Map<String, String>> _strings = {
     'main.report': 'Report a problem',
 
     // ---------------------------------------------------------------- common
-    'app.title': 'DeepChat',
+    'app.title': 'Ownkey Chat',
     'common.cancel': 'Cancel',
     'common.save': 'Save',
     'common.delete': 'Delete',
@@ -741,6 +743,7 @@ const Map<String, Map<String, String>> _strings = {
     'chat.menu': 'Chat actions',
     'chat.cost': 'Cost',
     'chat.usage': 'Chat usage',
+    'chat.usageAllBranches': 'Includes all conversation branches.',
     'chat.welcomeTitle': 'How can I help?',
     'chat.thinkingOn': 'DeepThink is on — the model thinks before answering',
     'chat.thinkingOff': 'DeepThink is off — fast answers without reasoning',
@@ -816,6 +819,7 @@ const Map<String, Map<String, String>> _strings = {
         "Couldn't upload the file. Check its size and your connection.",
     'chat.loadFailed':
         "Couldn't load the chat. Go back to the list and open it again.",
+    'chat.loadEarlier': 'Load earlier messages',
     'chat.sendFailed': "Couldn't send the message. Try again.",
     'chat.responseSaveFailed': 'The response arrived but could not be saved.',
     'chat.errorSaveFailed': "Couldn't save the request error.",
@@ -872,7 +876,7 @@ const Map<String, Map<String, String>> _strings = {
         'Model explanation (not an instruction): "{reason}"\n{warning}',
     'chat.toolSaveBody':
         'The full text will be written ({count} {chars}). The file will be '
-        'saved to Downloads/DeepChat on Android 10+ or the app folder on '
+        'saved to Downloads/Ownkey on Android 10+ or the app folder on '
         'Android 9 and below.\n\n{preview}',
     'chat.toolUnknownName': 'Unknown tool: {name}',
     'tool.now': 'It is',
@@ -964,7 +968,7 @@ const Map<String, Map<String, String>> _strings = {
         'The instruction is sent before every request. The {placeholder} '
         "marker is replaced with the enabled tools. If you remove it, the tool "
         "list won't be inserted. An empty field disables the instruction.",
-    'settings.promptHint': 'You are DeepChat…',
+    'settings.promptHint': 'You are Ownkey Chat…',
     'settings.resetPrompt': 'Restore default',
     'settings.promptSaved': 'System instruction saved',
     'settings.promptDisabled': 'System instruction disabled',
@@ -1005,7 +1009,7 @@ const Map<String, Map<String, String>> _strings = {
     'settings.rateUpdated': 'Rate updated',
     'settings.rateUpdateFailed': "Couldn't refresh the rate",
     'settings.sectionAbout': 'About',
-    'settings.appTitle': 'DeepChat — unofficial client',
+    'settings.appTitle': 'Ownkey Chat — unofficial client',
     'settings.legalese':
         'GPL-3.0. Unofficial DeepSeek client. Not affiliated with DeepSeek.',
     'settings.version': 'Version {version} ({build})',
@@ -1034,12 +1038,12 @@ const Map<String, Map<String, String>> _strings = {
     'settings.exportAllSubtitle': 'JSON file with all conversations',
     'settings.import': 'Import chats',
     'settings.importSubtitle':
-        'DeepChat JSON (up to 256 MB) or DeepSeek ZIP (up to 1 GB)',
+        'Ownkey Chat JSON (up to 256 MB) or DeepSeek ZIP (up to 1 GB)',
     'settings.deleteAll': 'Delete all chats',
     'settings.deleteAllSubtitle':
         'Permanently delete all history and attachments from this device',
     'settings.footer':
-        'DeepChat · GPL-3.0 · open source\n'
+        'Ownkey Chat · GPL-3.0 · open source\n'
         'Unofficial DeepSeek client · requests go directly to '
         'api.deepseek.com',
     'settings.exportTitle': 'Export all chats?',
@@ -1048,7 +1052,7 @@ const Map<String, Map<String, String>> _strings = {
         'metadata. Your API key is not included. The file is not encrypted by '
         "the app — store it safely and don't publish it.",
     'settings.export': 'Export',
-    'settings.exportSubject': 'DeepChat — chat export',
+    'settings.exportSubject': 'Ownkey Chat — chat export',
     'settings.exportFailed': "Couldn't export chats. Try again.",
     'settings.importTitleZip': 'Import DeepSeek archive?',
     'settings.importTitleJson': 'Import chats?',
@@ -1060,7 +1064,7 @@ const Map<String, Map<String, String>> _strings = {
         'chats are never overwritten; duplicates will be skipped.',
     'settings.importAction': 'Import',
     'settings.importFailed':
-        "Couldn't import. Make sure this is a DeepChat or DeepSeek export.",
+        "Couldn't import. Make sure this is an Ownkey Chat or DeepSeek export.",
     'settings.importProgressTitle': 'Importing chats',
     'settings.importProcessed': 'Processed {done} of {total}',
     'settings.importDone': 'Import complete',
@@ -1074,7 +1078,7 @@ const Map<String, Map<String, String>> _strings = {
     'settings.deleteAllTitle': 'Delete all chats?',
     'settings.deleteAllBody':
         'All chats and app attachments will be permanently deleted. Your key '
-        'and settings will remain. Files saved to Downloads/DeepChat must be '
+        'and settings will remain. Files saved to Downloads/Ownkey must be '
         'deleted separately.',
     'settings.deleteAllConfirm': 'Delete all',
     'settings.latestVersion': "You're on the latest version",

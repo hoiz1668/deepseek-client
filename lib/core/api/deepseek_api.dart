@@ -137,6 +137,7 @@ class DeepSeekApi {
   ChatSession startChat(ChatTurnRequest request) {
     final client = _httpClient();
     final controller = StreamController<ChatEvent>();
+    final abort = Completer<void>();
     StreamIterator<String>? iterator;
     var disposed = false;
 
@@ -147,6 +148,9 @@ class DeepSeekApi {
     Future<void> dispose() async {
       if (disposed) return;
       disposed = true;
+      // Обрываем запрос ещё до получения заголовков. Без этого Stop/уход
+      // из чата оставлял TCP-соединение жить до 30-секундного таймаута.
+      if (!abort.isCompleted) abort.complete();
       // Отменяем именно этот поток, а не общий HTTP-клиент: иначе
       // остановка одного чата ломала бы параллельные запросы.
       final active = iterator;
@@ -161,9 +165,10 @@ class DeepSeekApi {
 
     Future<void> run() async {
       try {
-        final httpRequest = http.Request(
+        final httpRequest = http.AbortableRequest(
           'POST',
           Uri.parse('$baseUrl/chat/completions'),
+          abortTrigger: abort.future,
         );
         httpRequest.headers.addAll({
           'Content-Type': 'application/json',

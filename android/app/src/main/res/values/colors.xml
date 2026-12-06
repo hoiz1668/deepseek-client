@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ic_launcher_background">#4D6BFE</color>
-    <color name="launch_background">#141518</color>
+    <!-- Латунная плитка: глиф в foreground тёмный, см. assets/icon. -->
+    <color name="ic_launcher_background">#E3A64B</color>
+    <color name="launch_background">#16130E</color>
 </resources>

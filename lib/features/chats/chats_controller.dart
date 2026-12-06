@@ -24,6 +24,12 @@ class ChatsController extends ChangeNotifier {
 
   String get query => _query;
 
+  /// Любая мутация списка должна отменить уже летящий поиск, иначе его
+  /// старый ответ может «воскресить» удалённый/переименованный чат.
+  void _invalidateSearch() {
+    _searchGeneration++;
+  }
+
   Future<void> load() async {
     final generation = ++_searchGeneration;
     final query = _query;
@@ -64,6 +70,7 @@ class ChatsController extends ChangeNotifier {
   }
 
   Future<Conversation> create() async {
+    _invalidateSearch();
     final now = DateTime.now();
     final conversation = Conversation(
       id: _uuid.v4(),
@@ -84,6 +91,7 @@ class ChatsController extends ChangeNotifier {
   Future<void> rename(String id, String title) async {
     final trimmed = title.trim();
     if (trimmed.isEmpty) return;
+    _invalidateSearch();
     await repository.touchConversation(id, title: trimmed, titleAuto: false);
     conversations = conversations
         .map(
@@ -100,6 +108,7 @@ class ChatsController extends ChangeNotifier {
   }
 
   Future<void> delete(String id) async {
+    _invalidateSearch();
     final attachmentPaths = await repository.attachmentPathsForConversation(id);
     await repository.deleteConversation(id);
     await AttachmentFileCleaner.deletePaths(attachmentPaths);
@@ -110,6 +119,7 @@ class ChatsController extends ChangeNotifier {
   Future<void> togglePin(String id) async {
     final index = conversations.indexWhere((c) => c.id == id);
     if (index == -1) return;
+    _invalidateSearch();
     final updated = conversations[index].copyWith(
       pinned: !conversations[index].pinned,
     );
@@ -125,6 +135,7 @@ class ChatsController extends ChangeNotifier {
   /// Обновляет карточку диалога в списке (после переименования из чата,
   /// нового превью или смены модели).
   void upsertLocal(Conversation conversation) {
+    _invalidateSearch();
     final index = conversations.indexWhere((c) => c.id == conversation.id);
     if (index == -1) {
       conversations = [conversation, ...conversations];

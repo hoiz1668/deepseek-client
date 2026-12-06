@@ -40,13 +40,13 @@ class DeepSeekImporter {
   /// Ограничения защищают от zip-бомб и переполнения диска, но допускают
   /// большие официальные экспорты DeepSeek с фотографиями.
   ///
-  /// ZIP до 1 ГБ, после распаковки — до 4 ГБ: текст и JSON сжимаются
-  /// в несколько раз, поэтому 1 ГБ архива может дать больше 1 ГБ на диске.
-  static const int maxArchiveBytes = 1024 * 1024 * 1024;
-  static const int maxUncompressedBytes = 4096 * 1024 * 1024;
+  /// Лимиты рассчитаны на мобильное устройство, а не на десктоп.
+  /// Фактический объём при распаковке дополнительно проверяется побайтно.
+  static const int maxArchiveBytes = 256 * 1024 * 1024;
+  static const int maxUncompressedBytes = 1024 * 1024 * 1024;
   static const int maxArchiveEntries = 50000;
-  static const int maxEntryBytes = 256 * 1024 * 1024;
-  static const int maxJsonBytes = 128 * 1024 * 1024;
+  static const int maxEntryBytes = 128 * 1024 * 1024;
+  static const int maxJsonBytes = 64 * 1024 * 1024;
 
   final ChatRepository repository;
 
@@ -66,7 +66,10 @@ class DeepSeekImporter {
     }
     // Читаем только центральный каталог ZIP: так размеры известны до
     // распаковки, а пользователь получает точную причину отказа.
-    _validateArchive(file);
+    final validationError = await compute(_validateArchiveWorker, file.path);
+    if (validationError != null) {
+      throw ImportTooLargeException(validationError);
+    }
 
     final temporary = await getTemporaryDirectory();
     final staging = Directory(
@@ -188,8 +191,8 @@ class DeepSeekImporter {
   }
 
   /// Проверяет размеры по центральному каталогу ZIP, не распаковывая файлы.
-  static void _validateArchive(File file) {
-    final input = InputFileStream(file.path);
+  static void _validateArchive(String path) {
+    final input = InputFileStream(path);
     try {
       final archive = ZipDecoder().decodeStream(input);
       if (archive.length > maxArchiveEntries) {
@@ -297,127 +300,140 @@ class DeepSeekImporter {
     final sessionDir = Directory(p.join(imageRoot.path, safeSessionId));
     if (!await sessionDir.exists()) await sessionDir.create(recursive: true);
 
-    var index = 0;
-    for (final raw in rawMessages) {
-      if (raw is! Map<String, dynamic>) continue;
-      final rawId = raw['id'];
-      if (rawId == null) continue;
+    try {
+      var index = 0;
+      for (final raw in rawMessages) {
+        if (raw is! Map<String, dynamic>) continue;
+        final rawId = raw['id'];
+        if (rawId == null) continue;
 
-      final fragments = (raw['fragments'] as List? ?? const [])
-          .whereType<Map<String, dynamic>>()
-          .toList();
+        final fragments = (raw['fragments'] as List? ?? const [])
+            .whereType<Map<String, dynamic>>()
+            .toList();
 
-      final isUser = (raw['role'] as String? ?? '') == 'USER';
-      final content = <String>[];
-      final reasoning = <String>[];
-      final attachments = <Attachment>[];
+        final isUser = (raw['role'] as String? ?? '') == 'USER';
+        final content = <String>[];
+        final reasoning = <String>[];
+        final attachments = <Attachment>[];
 
-      for (final fragment in fragments) {
-        final type = fragment['type'] as String? ?? '';
-        switch (type) {
-          case 'REQUEST':
-          case 'RESPONSE':
-          case 'TEMPLATE_RESPONSE':
-            final value = (fragment['content'] as String? ?? '').trim();
-            if (value.isNotEmpty) content.add(value);
-          case 'THINK':
-            final value = (fragment['content'] as String? ?? '').trim();
-            if (value.isNotEmpty) reasoning.add(value);
-          case 'FILE':
-            final files = fragment['files'];
-            if (files is! List) break;
-            for (final item in files) {
-              if (item is! Map<String, dynamic>) continue;
-              final attachment = await _attachment(item, entries, sessionDir);
-              if (attachment == null) continue;
-              if (attachment.isImage) images++;
-              attachments.add(attachment);
-            }
+        for (final fragment in fragments) {
+          final type = fragment['type'] as String? ?? '';
+          switch (type) {
+            case 'REQUEST':
+            case 'RESPONSE':
+            case 'TEMPLATE_RESPONSE':
+              final value = (fragment['content'] as String? ?? '').trim();
+              if (value.isNotEmpty) content.add(value);
+            case 'THINK':
+              final value = (fragment['content'] as String? ?? '').trim();
+              if (value.isNotEmpty) reasoning.add(value);
+            case 'FILE':
+              final files = fragment['files'];
+              if (files is! List) break;
+              for (final item in files) {
+                if (item is! Map<String, dynamic>) continue;
+                final attachment = await _attachment(item, entries, sessionDir);
+                if (attachment == null) continue;
+                if (attachment.isImage) images++;
+                attachments.add(attachment);
+              }
+          }
+        }
+
+        final status = _status(raw['status'] as String? ?? 'FINISHED');
+        final parentId = raw['parent_id'];
+        final message = ChatMessage(
+          id: 'imp_${sessionId}_$rawId',
+          conversationId: 'imp_$sessionId',
+          seq: index++,
+          role: isUser ? MessageRole.user : MessageRole.assistant,
+          content: content.join('\n\n'),
+          reasoning: reasoning.join('\n\n'),
+          attachments: attachments,
+          blocksJson: isUser ? null : _toolBlocks(fragments, '$rawId'),
+          status: status,
+          error: status == MessageStatus.error
+              ? AppStrings.current.t('import.importedError')
+              : null,
+          parentId: parentId == null ? null : 'imp_${sessionId}_$parentId',
+          createdAt: _parseDate(raw['inserted_at']) ?? now,
+        );
+        imported.add(message);
+      }
+
+      final sanitized = sanitizeMessageTree(imported);
+      imported
+        ..clear()
+        ..addAll(sanitized);
+
+      if (imported.isEmpty) {
+        throw FormatException(AppStrings.current.t('import.emptyDialog'));
+      }
+
+      final currentRaw = session['current_message_id'];
+      var currentId = currentRaw == null
+          ? null
+          : 'imp_${sessionId}_$currentRaw';
+      if (currentId == null || imported.every((m) => m.id != currentId)) {
+        currentId = imported.last.id;
+      }
+
+      Map<String, dynamic> rawLast = const {};
+      for (final raw in rawMessages) {
+        if (raw is Map<String, dynamic> && raw['role'] == 'ASSISTANT') {
+          rawLast = raw;
         }
       }
 
-      final status = _status(raw['status'] as String? ?? 'FINISHED');
-      final parentId = raw['parent_id'];
-      final message = ChatMessage(
-        id: 'imp_${sessionId}_$rawId',
-        conversationId: 'imp_$sessionId',
-        seq: index++,
-        role: isUser ? MessageRole.user : MessageRole.assistant,
-        content: content.join('\n\n'),
-        reasoning: reasoning.join('\n\n'),
-        attachments: attachments,
-        blocksJson: isUser ? null : _toolBlocks(fragments, '$rawId'),
-        status: status,
-        error: status == MessageStatus.error
-            ? AppStrings.current.t('import.importedError')
-            : null,
-        parentId: parentId == null ? null : 'imp_${sessionId}_$parentId',
-        createdAt: _parseDate(raw['inserted_at']) ?? now,
-      );
-      imported.add(message);
-    }
-
-    final sanitized = sanitizeMessageTree(imported);
-    imported
-      ..clear()
-      ..addAll(sanitized);
-
-    if (imported.isEmpty) {
-      throw FormatException(AppStrings.current.t('import.emptyDialog'));
-    }
-
-    final currentRaw = session['current_message_id'];
-    var currentId = currentRaw == null ? null : 'imp_${sessionId}_$currentRaw';
-    if (currentId == null || imported.every((m) => m.id != currentId)) {
-      currentId = imported.last.id;
-    }
-
-    Map<String, dynamic> rawLast = const {};
-    for (final raw in rawMessages) {
-      if (raw is Map<String, dynamic> && raw['role'] == 'ASSISTANT') {
-        rawLast = raw;
+      final byId = {for (final message in imported) message.id: message};
+      final path = <ChatMessage>[];
+      final seen = <String>{};
+      var cursor = currentId as String?;
+      while (cursor != null && seen.add(cursor)) {
+        final message = byId[cursor];
+        if (message == null) break;
+        path.add(message);
+        cursor = message.parentId;
       }
+      final previewMessage = path.lastWhere(
+        (m) => m.content.trim().isNotEmpty,
+        orElse: () => imported.last,
+      );
+
+      final conversation = Conversation(
+        id: 'imp_$sessionId',
+        title: (session['title'] as String?)?.trim().isNotEmpty == true
+            ? (session['title'] as String).trim()
+            : AppStrings.current.t('import.importedChat'),
+        titleAuto: false,
+        model: 'deepseek-flash',
+        thinking: rawLast['thinking_enabled'] == true,
+        effort: 'high',
+        webSearch: rawLast['search_enabled'] == true,
+        pinned: session['pinned'] == true,
+        preview: _preview(previewMessage.content),
+        currentMessageId: currentId,
+        createdAt: inserted,
+        updatedAt: updated,
+      );
+
+      final stored = await repository.importConversationIfAbsent(
+        conversation,
+        imported,
+      );
+      if (!stored) {
+        await sessionDir.delete(recursive: true);
+        return (messages: 0, images: 0);
+      }
+
+      return (messages: imported.length, images: images);
+    } catch (_) {
+      // Не оставляем скопированные изображения после неудачного импорта.
+      try {
+        await sessionDir.delete(recursive: true);
+      } catch (_) {}
+      rethrow;
     }
-
-    final byId = {for (final message in imported) message.id: message};
-    final path = <ChatMessage>[];
-    var cursor = currentId as String?;
-    var guard = 0;
-    while (cursor != null && guard++ < 5000) {
-      final message = byId[cursor];
-      if (message == null) break;
-      path.add(message);
-      cursor = message.parentId;
-    }
-    final previewMessage = path.lastWhere(
-      (m) => m.content.trim().isNotEmpty,
-      orElse: () => imported.last,
-    );
-
-    final conversation = Conversation(
-      id: 'imp_$sessionId',
-      title: (session['title'] as String?)?.trim().isNotEmpty == true
-          ? (session['title'] as String).trim()
-          : AppStrings.current.t('import.importedChat'),
-      titleAuto: false,
-      model: 'deepseek-flash',
-      thinking: rawLast['thinking_enabled'] == true,
-      effort: 'high',
-      webSearch: rawLast['search_enabled'] == true,
-      pinned: session['pinned'] == true,
-      preview: _preview(previewMessage.content),
-      currentMessageId: currentId,
-      createdAt: inserted,
-      updatedAt: updated,
-    );
-
-    final stored = await repository.importConversationIfAbsent(
-      conversation,
-      imported,
-    );
-    if (!stored) return (messages: 0, images: 0);
-
-    return (messages: imported.length, images: images);
   }
 
   Future<Attachment?> _attachment(
@@ -600,6 +616,16 @@ class DeepSeekImporter {
 /// блокировал UI-поток.
 Object? _readJsonFile(String path) => jsonDecode(File(path).readAsStringSync());
 
+/// Возвращает null при успехе или локализованный текст ошибки.
+String? _validateArchiveWorker(String path) {
+  try {
+    DeepSeekImporter._validateArchive(path);
+    return null;
+  } on ImportTooLargeException catch (error) {
+    return error.message;
+  }
+}
+
 /// Выполняется в фоновом изоляте. Возвращает только имена и пути уже
 /// распакованных файлов, не передавая байты обратно через isolate boundary.
 List<Map<String, Object?>> _extractArchive(Map<String, Object?> args) {
@@ -609,6 +635,7 @@ List<Map<String, Object?>> _extractArchive(Map<String, Object?> args) {
   try {
     final archive = ZipDecoder().decodeStream(input, verify: true);
     var index = 0;
+    var written = 0;
     final result = <Map<String, Object?>>[];
     for (final entry in archive) {
       if (!entry.isFile) continue;
@@ -620,6 +647,15 @@ List<Map<String, Object?>> _extractArchive(Map<String, Object?> args) {
         entry.writeContent(output, freeMemory: true);
       } finally {
         output.closeSync();
+      }
+      final actual = File(outputPath).lengthSync();
+      written += actual;
+      if (actual > DeepSeekImporter.maxEntryBytes ||
+          written > DeepSeekImporter.maxUncompressedBytes) {
+        try {
+          File(outputPath).deleteSync();
+        } catch (_) {}
+        throw const FormatException('Архив слишком большой после распаковки');
       }
       result.add({'name': entry.name, 'path': outputPath});
     }

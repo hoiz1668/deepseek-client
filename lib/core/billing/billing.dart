@@ -105,7 +105,8 @@ double estimateCostUsd({
   // API декларирует prompt_tokens = cache_hit + cache_miss, но совместимые
   // прокси иногда отдают только часть детализации. Считаем весь вход ровно
   // один раз: остаток после cache-hit тарифицируется как cache-miss.
-  final miss = input - hit;
+  final explicitMiss = cacheMissTokens < 0 ? 0 : cacheMissTokens;
+  final miss = input > hit ? input - hit : explicitMiss;
 
   final completion = completionTokens < 0 ? 0 : completionTokens;
 
@@ -175,6 +176,7 @@ String formatCost({
   required Map<String, double> rates,
 }) {
   final value = usd * rateFor(code, rates);
+  if (value == 0) return '0 ${symbolFor(code)}';
   if (value >= 100) return '${formatNumber(value, 1)} ${symbolFor(code)}';
   if (value >= 1) return '${formatNumber(value, 2)} ${symbolFor(code)}';
   if (value >= 0.01) return '${formatNumber(value, 4)} ${symbolFor(code)}';

@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:open_filex/open_filex.dart';
 
-import '../../app/theme.dart';
 import '../../core/errors/friendly_error.dart';
 import '../../core/network/safe_link_launcher.dart';
 import '../../core/update/apk_verifier.dart';
@@ -181,8 +180,8 @@ class _UpdateDialogState extends State<UpdateDialog> {
                       h2: theme.textTheme.titleSmall,
                       h3: theme.textTheme.bodyMedium,
                       listBullet: theme.textTheme.bodySmall,
-                      a: const TextStyle(
-                        color: AppColors.accent,
+                      a: TextStyle(
+                        color: theme.colorScheme.primary,
                         decoration: TextDecoration.none,
                       ),
                       codeblockDecoration: BoxDecoration(

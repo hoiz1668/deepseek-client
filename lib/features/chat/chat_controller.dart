@@ -55,7 +55,8 @@ class ChatController extends ChangeNotifier {
     required this.conversation,
     this.onConversationChanged,
     this.apiStatus,
-  });
+    bool draft = false,
+  }) : _isDraft = draft;
 
   final ChatRepository repository;
   final DeepSeekApi api;
@@ -66,13 +67,30 @@ class ChatController extends ChangeNotifier {
 
   static const _uuid = Uuid();
 
+  /// Сколько последних сообщений держим в памяти при открытии чата.
+  /// Полная ветка при необходимости подгружается из БД только на время
+  /// формирования запроса к API.
+  static const int _initialWindow = 400;
+  static const int _olderPageSize = 300;
+
+  /// Верхняя граница контекста, который отправляем в API.
+  /// 1.5M UTF-16 code units — это заметно меньше 1M токенов DeepSeek,
+  /// но уже не даёт одному запросу съесть сотни мегабайт памяти.
+  static const int _maxRequestChars = 1500000;
+
+  /// Не пишем в SQLCipher каждый тик: минимальный прирост текста.
+  static const int _draftMinChars = 256;
+
   Conversation conversation;
 
-  /// Сообщения текущей ветки (от корня до листа).
+  /// Сообщения текущей ветки в загруженном окне (от самого старого
+  /// загруженного предка до листа).
   List<ChatMessage> messages = [];
   bool loading = true;
   bool streaming = false;
   bool uploading = false;
+  bool hasOlderMessages = false;
+  bool loadingOlder = false;
   String? conversationError;
 
   List<Attachment> pendingAttachments = [];
@@ -83,14 +101,20 @@ class ChatController extends ChangeNotifier {
   Map<String, int> _allIndex = {};
   Map<String, ChatMessage> _byId = {};
   Map<String?, List<ChatMessage>> _children = {};
-  double? _totalCostCache;
-  int? _totalTokensCache;
+  double _totalCostCache = 0;
+  int _totalTokensCache = 0;
+  bool _usageTotalsLoaded = false;
+  bool _isDraft;
+  bool _loaded = false;
 
   ChatSession? _session;
   Timer? _notifyTimer;
   Timer? _liveTimer;
   Timer? _draftTimer;
   Future<void> _draftQueue = Future<void>.value();
+  bool _draftWriteInFlight = false;
+  int _lastDraftContentLength = 0;
+  int _lastDraftReasoningLength = 0;
   String? _liveMessageId;
   StringBuffer? _liveContent;
   StringBuffer? _liveReasoning;
@@ -110,12 +134,24 @@ class ChatController extends ChangeNotifier {
 
   bool get _toolsActive => settings.tools && !conversation.webSearch;
 
+  /// true только для пустого черновика, созданного этой сессией. Именно
+  /// это, а не `messages.isEmpty`, даёт право удалить разговор при переходе
+  /// на другой чат.
+  bool get canDiscardDraft =>
+      _isDraft &&
+      _loaded &&
+      !loading &&
+      conversationError == null &&
+      messages.isEmpty &&
+      _all.isEmpty;
+
   // ---------------------------------------------------------------- загрузка
 
   Future<void> load() async {
     try {
       await _load();
     } catch (error) {
+      if (_disposed) return;
       loading = false;
       conversationError = friendlyError(
         error,
@@ -126,20 +162,24 @@ class ChatController extends ChangeNotifier {
   }
 
   Future<void> _load() async {
-    final all = await repository.allMessages(conversation.id);
-    _applyAll(all);
+    final maxSeq = await repository.maxSeq(conversation.id);
+    if (_disposed) return;
+    final anchorSeq = conversation.currentMessageId == null
+        ? maxSeq
+        : await repository.seqOf(conversation.currentMessageId!) ?? maxSeq;
+    if (_disposed) return;
+    final anchor = anchorSeq ?? maxSeq;
+    final rawMin = anchor == null ? null : anchor - _initialWindow + 1;
+    final minSeq = rawMin == null ? null : (rawMin < 0 ? 0 : rawMin);
+    final all = await repository.allMessages(conversation.id, minSeq: minSeq);
+    if (_disposed) return;
+    _applyAll(all, hasOlder: minSeq != null && minSeq > 0);
 
     // После краха во время стрима могли остаться незавершённые сообщения
-    // не только в текущей ветке, но и в соседних. Нормализуем все.
-    final staleStreaming = _all
-        .where((message) => message.status == MessageStatus.streaming)
-        .toList(growable: false);
-    for (final stale in staleStreaming) {
-      final cancelled = stale.copyWith(status: MessageStatus.cancelled);
-      _trackMessage(cancelled);
-      await repository.saveMessage(cancelled);
-    }
-    if (staleStreaming.isNotEmpty) _rebuildPath();
+    // не только в текущей ветке, но и в соседних. Нормализуем загруженное
+    // окно; более старые ветки нормализуются при подгрузке.
+    await _normalizeStale(_all);
+    if (_disposed) return;
     if (messages.isNotEmpty &&
         conversation.currentMessageId != messages.last.id) {
       conversation = conversation.copyWith(currentMessageId: messages.last.id);
@@ -148,16 +188,90 @@ class ChatController extends ChangeNotifier {
         currentMessageId: messages.last.id,
       );
     }
+    if (_disposed) return;
+    await _refreshUsageTotals();
+    if (_disposed) return;
+    _loaded = true;
+    _isDraft = _isDraft && messages.isEmpty;
     loading = false;
     _safeNotify();
   }
 
-  void _applyAll(List<ChatMessage> all) {
+  Future<void> _normalizeStale(Iterable<ChatMessage> source) async {
+    final staleStreaming = source
+        .where((message) => message.status == MessageStatus.streaming)
+        .toList(growable: false);
+    for (final stale in staleStreaming) {
+      if (_disposed) return;
+      final cancelled = stale.copyWith(status: MessageStatus.cancelled);
+      _trackMessage(cancelled);
+      await repository.saveMessage(cancelled);
+    }
+    if (staleStreaming.isNotEmpty && !_disposed) _rebuildPath();
+  }
+
+  Future<void> _refreshUsageTotals() async {
+    try {
+      final usage = await repository.usageTotals(conversation.id);
+      _totalTokensCache = usage.tokens;
+      _totalCostCache = usage.cost;
+      _usageTotalsLoaded = true;
+    } catch (_) {
+      // Счётчик в шапке не должен ломать открытие чата.
+    }
+  }
+
+  Future<void> loadOlder() async {
+    // Индексы активного стрима привязаны к текущему окну; подгрузка старых
+    // сообщений во время генерации сдвинула бы их.
+    if (_disposed ||
+        streaming ||
+        _finalizing ||
+        loadingOlder ||
+        !hasOlderMessages) {
+      return;
+    }
+    loadingOlder = true;
+    _safeNotify();
+    try {
+      final oldest = _all.isEmpty
+          ? null
+          : _all.map((message) => message.seq).reduce((a, b) => a < b ? a : b);
+      if (oldest == null || oldest <= 0) {
+        hasOlderMessages = false;
+        return;
+      }
+      final older = await repository.messagesBefore(
+        conversation.id,
+        oldest,
+        limit: _olderPageSize,
+      );
+      if (_disposed) return;
+      if (older.isEmpty) {
+        hasOlderMessages = false;
+        return;
+      }
+      _applyAll([...older, ..._all], hasOlder: older.length >= _olderPageSize);
+      await _normalizeStale(_all);
+      if (_disposed) return;
+    } catch (error) {
+      if (!_disposed) {
+        conversationError = friendlyError(
+          error,
+          fallback: AppStrings.current.t('chat.loadFailed'),
+        );
+      }
+    } finally {
+      loadingOlder = false;
+      if (!_disposed) _safeNotify();
+    }
+  }
+
+  void _applyAll(List<ChatMessage> all, {bool hasOlder = false}) {
     _all = all;
     _allIndex = {for (var i = 0; i < all.length; i++) all[i].id: i};
-    _totalCostCache = null;
-    _totalTokensCache = null;
     _byId = {for (final message in all) message.id: message};
+    hasOlderMessages = hasOlder;
 
     final children = <String?, List<ChatMessage>>{};
     for (final message in all) {
@@ -177,8 +291,8 @@ class ChatController extends ChangeNotifier {
     }
 
     final path = <ChatMessage>[];
-    var guard = 0;
-    while (current != null && guard++ < 5000) {
+    final seen = <String>{};
+    while (current != null && seen.add(current)) {
       final message = _byId[current];
       if (message == null) break;
       path.add(message);
@@ -189,10 +303,27 @@ class ChatController extends ChangeNotifier {
 
   String? _deepestLeafId() {
     final roots = _children[null];
-    if (roots == null || roots.isEmpty) return null;
-    var node = roots.last;
-    var guard = 0;
-    while (guard++ < 5000) {
+    String? start;
+    if (roots != null && roots.isNotEmpty) {
+      start = roots.last.id;
+    } else {
+      // Окно может не содержать корень диалога. Берём самый поздний
+      // загруженный лист, иначе чат выглядел бы пустым.
+      final leaves = _all
+          .where((message) => (_children[message.id]?.isEmpty ?? true))
+          .toList(growable: false);
+      if (leaves.isNotEmpty) {
+        leaves.sort(_compareMessages);
+        start = leaves.last.id;
+      } else if (_all.isNotEmpty) {
+        start = _all.last.id;
+      }
+    }
+    if (start == null) return null;
+
+    var node = _byId[start]!;
+    final seen = <String>{};
+    while (seen.add(node.id)) {
       final kids = _children[node.id];
       if (kids == null || kids.isEmpty) return node.id;
       node = kids.last;
@@ -201,8 +332,7 @@ class ChatController extends ChangeNotifier {
   }
 
   void _trackMessage(ChatMessage message) {
-    _totalCostCache = null;
-    _totalTokensCache = null;
+    if (_disposed) return;
     _byId[message.id] = message;
     final index = _allIndex[message.id] ?? -1;
     if (index == -1) {
@@ -221,6 +351,39 @@ class ChatController extends ChangeNotifier {
     }
     siblings.sort(_compareMessages);
     _children[message.parentId] = siblings;
+  }
+
+  /// Обновление промежуточного черновика без сортировки siblings и сброса
+  /// кэшей: это происходит раз в несколько секунд и не должно быть дороже
+  /// самого ответа.
+  void _replaceDraftMessage(int index, ChatMessage message) {
+    if (_disposed) return;
+    if (index >= 0 && index < messages.length) {
+      messages[index] = message;
+    }
+    final allIndex = _allIndex[message.id];
+    if (allIndex != null) _all[allIndex] = message;
+    _byId[message.id] = message;
+    final siblings = _children[message.parentId];
+    if (siblings != null) {
+      final siblingIndex = siblings.indexWhere((m) => m.id == message.id);
+      if (siblingIndex != -1) siblings[siblingIndex] = message;
+    }
+  }
+
+  void _replaceMessageInMemory(ChatMessage message) {
+    if (_disposed) return;
+    final allIndex = _allIndex[message.id];
+    if (allIndex == null) return; // сообщение вне загруженного окна
+    _all[allIndex] = message;
+    _byId[message.id] = message;
+    final pathIndex = messages.indexWhere((m) => m.id == message.id);
+    if (pathIndex != -1) messages[pathIndex] = message;
+    final siblings = _children[message.parentId];
+    if (siblings != null) {
+      final siblingIndex = siblings.indexWhere((m) => m.id == message.id);
+      if (siblingIndex != -1) siblings[siblingIndex] = message;
+    }
   }
 
   static int _compareMessages(ChatMessage a, ChatMessage b) {
@@ -260,8 +423,8 @@ class ChatController extends ChangeNotifier {
     final next = siblings[(index + delta + siblings.length) % siblings.length];
 
     var leaf = next;
-    var guard = 0;
-    while (guard++ < 5000) {
+    final seen = <String>{};
+    while (seen.add(leaf.id)) {
       final kids = _children[leaf.id];
       if (kids == null || kids.isEmpty) break;
       leaf = kids.last;
@@ -346,9 +509,16 @@ class ChatController extends ChangeNotifier {
 
   /// Импортированные картинки лежат локально — отправляем их при первой
   /// необходимости и запоминаем полученный `file_id`.
-  Future<void> _ensureImagesUploaded(String apiKey) async {
-    for (var i = 0; i < messages.length; i++) {
-      final message = messages[i];
+  ///
+  /// [path] — именно тот путь, который уйдёт в API (может быть шире окна
+  /// UI). Благодаря этому мы не сканируем и не держим лишние сообщения.
+  Future<void> _ensureImagesUploaded(
+    String apiKey,
+    List<ChatMessage> path,
+  ) async {
+    for (var i = 0; i < path.length; i++) {
+      if (_disposed) return;
+      final message = path[i];
       if (message.attachments.isEmpty) continue;
 
       var changed = false;
@@ -410,6 +580,7 @@ class ChatController extends ChangeNotifier {
               }
             }),
           );
+          if (_disposed) return;
           for (final result in results) {
             updated[result.key] = result.value;
             if (result.value.fileId.isNotEmpty) changed = true;
@@ -419,9 +590,9 @@ class ChatController extends ChangeNotifier {
       }
 
       if (changed) {
-        messages[i] = message.copyWith(attachments: updated);
-        _trackMessage(messages[i]);
-        await repository.saveMessage(messages[i]);
+        path[i] = message.copyWith(attachments: updated);
+        _replaceMessageInMemory(path[i]);
+        await repository.saveMessage(path[i]);
       }
     }
   }
@@ -466,12 +637,14 @@ class ChatController extends ChangeNotifier {
       conversationError = null;
       _transportRetries = 0;
       final now = DateTime.now();
+      final baseSeq = await repository.nextSeq(conversation.id);
+      if (_disposed) return false;
 
       final parentId = conversation.currentMessageId ?? _deepestLeafId();
       final userMessage = ChatMessage(
         id: _uuid.v4(),
         conversationId: conversation.id,
-        seq: messages.length,
+        seq: baseSeq,
         role: MessageRole.user,
         content: trimmed,
         attachments: files,
@@ -479,13 +652,14 @@ class ChatController extends ChangeNotifier {
         createdAt: now,
       );
       await repository.saveMessage(userMessage);
+      _isDraft = false;
       _trackMessage(userMessage);
       if (_disposed) return false;
 
       final assistant = ChatMessage(
         id: _uuid.v4(),
         conversationId: conversation.id,
-        seq: messages.length + 1,
+        seq: baseSeq + 1,
         role: MessageRole.assistant,
         status: MessageStatus.streaming,
         parentId: userMessage.id,
@@ -571,6 +745,11 @@ class ChatController extends ChangeNotifier {
   }
 
   Future<void> regenerate() async {
+    if (messages.any((m) => m.status == MessageStatus.awaitingTool)) {
+      conversationError = AppStrings.current.t('chat.resolveToolFirst');
+      _safeNotify();
+      return;
+    }
     if (!_beginOperation()) return;
 
     try {
@@ -695,7 +874,11 @@ class ChatController extends ChangeNotifier {
   }
 
   Future<void> applyLocalTitle(String title) async {
-    conversation = conversation.copyWith(title: title, titleAuto: false);
+    conversation = conversation.copyWith(
+      title: title,
+      titleAuto: false,
+      updatedAt: DateTime.now(),
+    );
     await repository.touchConversation(
       conversation.id,
       title: title,
@@ -738,6 +921,68 @@ class ChatController extends ChangeNotifier {
 
   // -------------------------------------------------------------- стриминг
 
+  /// Полная ветка нужна API, но не должна постоянно жить в памяти UI.
+  Future<List<ChatMessage>> _loadRequestPath() async {
+    final leafId =
+        conversation.currentMessageId ??
+        (messages.isEmpty ? null : messages.last.id);
+    if (leafId != null) {
+      try {
+        final path = await repository.messagePath(
+          conversation.id,
+          leafId,
+          maxChars: _maxRequestChars,
+        );
+        if (path.isNotEmpty) return path;
+      } catch (_) {
+        // Повреждённое дерево не должно блокировать отправку: ниже
+        // используем загруженное окно.
+      }
+    }
+    return List<ChatMessage>.from(messages);
+  }
+
+  /// Оставляет последние сообщения, укладывающиеся в разумный бюджет.
+  /// Начинаем с user-сообщения, чтобы не отправить «висячий» tool result.
+  List<ChatMessage> _trimPathForRequest(
+    List<ChatMessage> path,
+    String? placeholderId,
+  ) {
+    final candidates = <ChatMessage>[];
+    for (final message in path) {
+      if (message.id == placeholderId) continue;
+      if (message.role == MessageRole.system) continue;
+      if (message.content.trim().isEmpty &&
+          message.attachments.isEmpty &&
+          message.functionCalls.isEmpty) {
+        continue;
+      }
+      candidates.add(message);
+    }
+
+    var total = 0;
+    final kept = <ChatMessage>[];
+    for (var i = candidates.length - 1; i >= 0; i--) {
+      final message = candidates[i];
+      final size =
+          message.content.length +
+          message.reasoning.length +
+          (message.blocksJson?.length ?? 0) +
+          (message.toolCallsJson?.length ?? 0) +
+          (message.toolResultsJson?.length ?? 0) +
+          256;
+      if (kept.isNotEmpty && total + size > _maxRequestChars) break;
+      kept.add(message);
+      total += size;
+    }
+
+    final result = kept.reversed.toList();
+    while (result.length > 1 && result.first.role != MessageRole.user) {
+      result.removeAt(0);
+    }
+    return result;
+  }
+
   Future<void> _startStream(String apiKey) async {
     if (_disposed) return;
 
@@ -756,7 +1001,19 @@ class ChatController extends ChangeNotifier {
     _safeNotify();
 
     try {
-      await _ensureImagesUploaded(apiKey);
+      final placeholderId = conversation.currentMessageId;
+      final requestPath = _trimPathForRequest(
+        await _loadRequestPath(),
+        placeholderId,
+      );
+      if (_disposed) return;
+      if (generation != _streamGeneration || _cancelPending) {
+        streaming = false;
+        await _persistLastAssistant(MessageStatus.cancelled);
+        _safeNotify();
+        return;
+      }
+      await _ensureImagesUploaded(apiKey, requestPath);
 
       // Пока грузились вложения, пользователь мог нажать Stop или уйти в
       // другой чат. В этом случае запрос уже не нужен.
@@ -768,7 +1025,6 @@ class ChatController extends ChangeNotifier {
         return;
       }
 
-      final placeholderId = conversation.currentMessageId;
       ChatMessage? currentUser;
       for (final message in messages.reversed) {
         if (message.role == MessageRole.user) {
@@ -786,14 +1042,7 @@ class ChatController extends ChangeNotifier {
           : conversation.model;
 
       final payload = <Map<String, dynamic>>[];
-      for (final message in messages) {
-        if (message.id == placeholderId) continue;
-        if (message.role == MessageRole.system) continue;
-        if (message.content.trim().isEmpty &&
-            message.attachments.isEmpty &&
-            message.functionCalls.isEmpty) {
-          continue;
-        }
+      for (final message in requestPath) {
         payload.addAll(
           _toApiMessages(
             message,
@@ -1196,15 +1445,19 @@ class ChatController extends ChangeNotifier {
 
   Future<void> _continueAfterTools(String parentId) async {
     final apiKey = await keyStore.read();
+    if (_disposed) return;
     if (apiKey == null) {
       conversationError = AppStrings.current.t('chat.keyMissing');
       _safeNotify();
       return;
     }
+    _transportRetries = 0;
+    final nextSeq = await repository.nextSeq(conversation.id);
+    if (_disposed) return;
     final assistant = ChatMessage(
       id: _uuid.v4(),
       conversationId: conversation.id,
-      seq: messages.length,
+      seq: nextSeq,
       role: MessageRole.assistant,
       status: MessageStatus.streaming,
       parentId: parentId,
@@ -1237,13 +1490,20 @@ class ChatController extends ChangeNotifier {
       status: status,
       error: error,
       blocksJson: blocksJson,
+      clearBlocksJson: blocksJson == null,
       citationsJson: citationsJson,
+      clearCitationsJson: citationsJson == null,
       usage: usage,
+      clearUsage: usage == null,
       toolCallsJson: toolCallsJson,
+      clearToolCallsJson: toolCallsJson == null,
     );
     messages[index] = message;
     _trackMessage(message);
     await repository.saveMessage(message);
+    if (_disposed) return;
+    await _refreshUsageTotals();
+    if (_disposed) return;
     await repository.touchConversation(
       conversation.id,
       preview: content.isEmpty ? null : _previewFor(content),
@@ -1260,7 +1520,10 @@ class ChatController extends ChangeNotifier {
   void _setLocalPreview(String text) {
     final preview = _previewFor(text);
     if (preview.isEmpty || preview == conversation.preview) return;
-    conversation = conversation.copyWith(preview: preview);
+    conversation = conversation.copyWith(
+      preview: preview,
+      updatedAt: DateTime.now(),
+    );
     onConversationChanged?.call(conversation);
   }
 
@@ -1299,8 +1562,16 @@ class ChatController extends ChangeNotifier {
     if (title.length > 48) title = '${title.substring(0, 48)}…';
     if (title.isEmpty) return;
 
-    conversation = conversation.copyWith(title: title);
-    await repository.touchConversation(conversation.id, title: title);
+    conversation = conversation.copyWith(
+      title: title,
+      titleAuto: false,
+      updatedAt: DateTime.now(),
+    );
+    await repository.touchConversation(
+      conversation.id,
+      title: title,
+      titleAuto: false,
+    );
     onConversationChanged?.call(conversation);
   }
 
@@ -1309,23 +1580,21 @@ class ChatController extends ChangeNotifier {
   List<ChatMessage> get allMessages => List.unmodifiable(_all);
 
   double get totalCostUsd {
-    final cached = _totalCostCache;
-    if (cached != null) return cached;
+    if (_usageTotalsLoaded) return _totalCostCache;
     var total = 0.0;
     for (final message in _all) {
       total += message.usage?.costUsd ?? 0;
     }
-    return _totalCostCache = total;
+    return total;
   }
 
   int get totalTokens {
-    final cached = _totalTokensCache;
-    if (cached != null) return cached;
+    if (_usageTotalsLoaded) return _totalTokensCache;
     var total = 0;
     for (final message in _all) {
       total += message.usage?.totalTokens ?? 0;
     }
-    return _totalTokensCache = total;
+    return total;
   }
 
   TokenUsage? _priceUsage(TokenUsage? usage, int index, {String? model}) {
@@ -1363,8 +1632,48 @@ class ChatController extends ChangeNotifier {
     int generation,
   ) {
     _draftTimer?.cancel();
-    _draftTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+    _draftWriteInFlight = false;
+    _lastDraftContentLength = 0;
+    _lastDraftReasoningLength = 0;
+    _scheduleDraftCheckpoint(index, content, reasoning, generation);
+  }
+
+  void _scheduleDraftCheckpoint(
+    int index,
+    StringBuffer content,
+    StringBuffer reasoning,
+    int generation,
+  ) {
+    if (_disposed || generation != _streamGeneration || !streaming) return;
+    _draftTimer?.cancel();
+    final length = content.length > reasoning.length
+        ? content.length
+        : reasoning.length;
+    // Чем длиннее ответ, тем дороже полная перезапись в SQLCipher.
+    final delay = length > 32000
+        ? const Duration(seconds: 6)
+        : length > 12000
+        ? const Duration(seconds: 4)
+        : const Duration(seconds: 2);
+    _draftTimer = Timer(delay, () {
+      _draftTimer = null;
       if (_disposed || generation != _streamGeneration || !streaming) return;
+      final contentLength = content.length;
+      final reasoningLength = reasoning.length;
+      final delta =
+          (contentLength - _lastDraftContentLength).abs() +
+          (reasoningLength - _lastDraftReasoningLength).abs();
+      if (delta < _draftMinChars) {
+        _scheduleDraftCheckpoint(index, content, reasoning, generation);
+        return;
+      }
+      if (_draftWriteInFlight) {
+        _scheduleDraftCheckpoint(index, content, reasoning, generation);
+        return;
+      }
+      _lastDraftContentLength = contentLength;
+      _lastDraftReasoningLength = reasoningLength;
+      _draftWriteInFlight = true;
       _draftQueue = _draftQueue
           .then(
             (_) => _writeDraft(
@@ -1374,7 +1683,13 @@ class ChatController extends ChangeNotifier {
               generation,
             ),
           )
-          .catchError((Object _) {});
+          .catchError((Object _) {})
+          .whenComplete(() {
+            _draftWriteInFlight = false;
+            if (!_disposed && generation == _streamGeneration && streaming) {
+              _scheduleDraftCheckpoint(index, content, reasoning, generation);
+            }
+          });
     });
   }
 
@@ -1390,8 +1705,7 @@ class ChatController extends ChangeNotifier {
       content: content,
       reasoning: reasoning,
     );
-    messages[index] = message;
-    _trackMessage(message);
+    _replaceDraftMessage(index, message);
     await repository.saveMessage(message);
   }
 
@@ -1399,6 +1713,7 @@ class ChatController extends ChangeNotifier {
     _draftTimer?.cancel();
     _draftTimer = null;
     await _draftQueue;
+    _draftWriteInFlight = false;
   }
 
   void _scheduleNotify() {
@@ -1470,13 +1785,22 @@ class ChatController extends ChangeNotifier {
     // Не вызываем liveDraft.dispose(): виджет активного сообщения может
     // ещё снимать listener при собственном dispose. ValueNotifier не держит
     // нативных ресурсов и будет собран вместе с контроллером.
+    if (!_liveDraftDisposed) liveDraft.value = null;
     _liveDraftDisposed = true;
     _liveTimer?.cancel();
     _liveMessageId = null;
     _liveContent = null;
     _liveReasoning = null;
-    _session?.stop();
+    // Немедленно отпускаем ссылки на историю: Home уже мог открыть другой
+    // большой чат, а старый HTTP-запрос доигрывал в фоне.
+    messages = const [];
+    _all = const [];
+    _allIndex = const {};
+    _byId = const {};
+    _children = const {};
+    final session = _session;
     _session = null;
+    if (session != null) unawaited(session.stop());
     super.dispose();
   }
 }

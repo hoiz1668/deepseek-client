@@ -1,4 +1,4 @@
-# DeepChat
+# Ownkey Chat
 
 **Unofficial Android client for the DeepSeek API — bring your own key.**
 
@@ -48,13 +48,13 @@ A Flutter client that talks to `api.deepseek.com` directly. No account with us, 
   with the full message tree, branches and images. Progress shows
   “processed X of Y” and the current chat title.
 - **Tools (function calling)**: time, calculator, reading a text file and saving
-  a file to `Downloads/DeepChat` on Android 10+, or to the app folder on Android 9
+  a file to `Downloads/Ownkey` on Android 10+, or to the app folder on Android 9
   and below — every call requires explicit confirmation.
 - **Over-the-air updates** via GitHub Releases.
 
 ## Install
 
-1. Download the latest `deepchat-*.apk` from [Releases](https://github.com/hoiz1668/deepseek-client/releases/latest).
+1. Download the latest `ownkey-*.apk` from [Releases](https://github.com/hoiz1668/deepseek-client/releases/latest).
 2. Allow installing from unknown sources for your file manager.
 3. Open the app, paste your DeepSeek API key and tap **Validate and start**. The UI follows the system language: Russian or English.
 
@@ -62,7 +62,7 @@ The key is validated with `GET /models` before it is stored. It is stored on you
 
 Updates are delivered in-app: at most once every 24 hours the client checks the latest GitHub release and offers to install a newer APK.
 
-DeepChat is distributed via GitHub Releases. If you plan to publish it on Google Play, review the self-update and `REQUEST_INSTALL_PACKAGES` policy plus the AI-content requirements; see [docs/STORE_LISTING.md](docs/STORE_LISTING.md).
+Ownkey Chat is distributed via GitHub Releases. If you plan to publish it on Google Play, review the self-update and `REQUEST_INSTALL_PACKAGES` policy plus the AI-content requirements; see [docs/STORE_LISTING.md](docs/STORE_LISTING.md).
 
 ## Build from source
 
@@ -85,7 +85,7 @@ The output is `build/app/outputs/flutter-apk/app-release.apk`.
 
 ### Signing
 
-Release builds are signed with `android/key.properties` + `android/app/release.jks`, both git-ignored. To keep signing material out of the project tree, the build also looks for `key.properties` + `release.jks` in `DEEPCHAT_SIGNING_DIR` (default: `~/.deepchat-signing`). There is **no fallback to the debug signature**: `flutter build apk --release` fails if the release keystore is not configured. Debug builds (`flutter build apk --debug`) work without it.
+Release builds are signed with `android/key.properties` + `android/app/release.jks`, both git-ignored. To keep signing material out of the project tree, the build also looks for `key.properties` + `release.jks` in `OWNKEY_SIGNING_DIR` (default: `~/.ownkey-signing`). There is **no fallback to the debug signature**: `flutter build apk --release` fails if the release keystore is not configured. Debug builds (`flutter build apk --debug`) work without it.
 
 The release workflow derives `versionCode` as `1000 + github.run_number`, so every published APK has a monotonically increasing build number and can update the previous one.
 
@@ -96,15 +96,15 @@ The release workflow expects these repository secrets:
 | `KEYSTORE_BASE64` | Base64 of `release.jks` |
 | `KEYSTORE_PASSWORD` | Keystore password |
 | `KEY_PASSWORD` | Key password |
-| `KEY_ALIAS` | Key alias (`deepchat`) |
+| `KEY_ALIAS` | Key alias (`deepchat`, не переименовывается — так называется ключ в уже выпущенном keystore) |
 
 ### Verifying a release APK
 
 Every release is built by GitHub Actions and signed with the same release certificate. The certificate SHA-256 fingerprint is `31e73eb58536b1440284e44121116647600812e6260525e916652af9c249042f`. See [docs/SIGNING.md](docs/SIGNING.md) for the full verification steps and safety rules.
 
 ```bash
-apksigner verify --print-certs deepchat-v2.1.0.apk
-sha256sum deepchat-v2.1.0.apk
+apksigner verify --print-certs ownkey-v2.1.0.apk
+sha256sum ownkey-v2.1.0.apk
 ```
 
 Download APKs only from [GitHub Releases](https://github.com/hoiz1668/deepseek-client/releases/latest). Do not install builds from mirrors or file-sharing sites.

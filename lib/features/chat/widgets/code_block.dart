@@ -101,7 +101,7 @@ class CodeBlockBuilder extends MarkdownElementBuilder {
       // намеренно не задан, иначе flutter_markdown_plus добавит вторую
       // рамку вокруг `pre`.
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF111317) : const Color(0xFFF4F6F9),
+        color: isDark ? const Color(0xFF17130F) : const Color(0xFFF6F1E9),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: theme.dividerColor),
       ),

@@ -1,5 +1,5 @@
-import 'package:deepchat/core/export/message_tree_sanitizer.dart';
-import 'package:deepchat/core/models/models.dart';
+import 'package:ownkey/core/export/message_tree_sanitizer.dart';
+import 'package:ownkey/core/models/models.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 ChatMessage _message(String id, {String? parentId}) {

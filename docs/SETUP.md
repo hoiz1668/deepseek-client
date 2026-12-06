@@ -43,13 +43,13 @@ flutter config --jdk-dir "C:\Users\afkho\dev\tools\jdk-17"
 cd "C:\Users\afkho\Desktop\miene project\deepseek_api_app"
 flutter pub get
 flutter build apk --debug                          # debug APK
-flutter build apk --release                        # release (key.properties в android/ или DEEPCHAT_SIGNING_DIR)
+flutter build apk --release                        # release (key.properties в android/ или OWNKEY_SIGNING_DIR)
 flutter build appbundle --release                  # AAB для Google Play
 ```
 
 Готовый файл: `build\app\outputs\flutter-apk\app-debug.apk`.
 
-Проверено на этой машине: `flutter build apk --debug` → `√ Built`, пакет `ai.deepchat.app`, minSdk 24, targetSdk 36. Первая сборка ~7 минут (Gradle скачивает зависимости), последующие — секунды.
+Проверено на этой машине: `flutter build apk --debug` → `√ Built`, пакет `io.github.hoiz1668.ownkey`, minSdk 24, targetSdk 36. Первая сборка ~7 минут (Gradle скачивает зависимости), последующие — секунды.
 
 Debug-APK весит ~150 МБ, потому что содержит все ABI и отладочные символы. Release-сборка с `--split-per-abi` — около 20 МБ на архитектуру.
 

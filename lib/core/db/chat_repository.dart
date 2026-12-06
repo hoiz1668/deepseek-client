@@ -109,6 +109,21 @@ class ChatRepository {
     return _attachmentPaths(rows);
   }
 
+  /// Страница путей вложений для удаления всей истории без загрузки
+  /// attachments_json всех сообщений сразу.
+  Future<({int afterRowid, List<String> paths})> attachmentPathsPage(
+    int afterRowid, {
+    int limit = 500,
+  }) async {
+    final rows = await _db.db.rawQuery(
+      'SELECT rowid AS rowid, attachments_json FROM messages '
+      'WHERE rowid > ? ORDER BY rowid ASC LIMIT ?',
+      [afterRowid, limit],
+    );
+    final next = rows.isEmpty ? afterRowid : rows.last['rowid'] as int;
+    return (afterRowid: next, paths: _attachmentPaths(rows));
+  }
+
   List<String> _attachmentPaths(List<Map<String, Object?>> rows) {
     final paths = <String>{};
     for (final row in rows) {
@@ -143,9 +158,154 @@ class ChatRepository {
   }
 
   /// Все сообщения, включая неактивные ветки.
-  Future<List<ChatMessage>> allMessages(String conversationId) async {
+  ///
+  /// [minSeq] позволяет загрузить только хвост диалога: это основной способ
+  /// не держать в памяти всю историю большого чата.
+  Future<List<ChatMessage>> allMessages(
+    String conversationId, {
+    int? minSeq,
+  }) async {
     final rows = await _db.db.query(
       'messages',
+      where: minSeq == null
+          ? 'conversation_id = ?'
+          : 'conversation_id = ? AND seq >= ?',
+      whereArgs: minSeq == null ? [conversationId] : [conversationId, minSeq],
+      orderBy: 'seq ASC, variant ASC',
+    );
+    return rows.map(ChatMessage.fromDb).toList();
+  }
+
+  /// Сообщения старше [seq] — для кнопки «загрузить ещё» в длинном чате.
+  Future<List<ChatMessage>> messagesBefore(
+    String conversationId,
+    int seq, {
+    int limit = 300,
+  }) async {
+    final rows = await _db.db.query(
+      'messages',
+      where: 'conversation_id = ? AND seq < ?',
+      whereArgs: [conversationId, seq],
+      orderBy: 'seq DESC, variant DESC',
+      limit: limit,
+    );
+    return rows.reversed.map(ChatMessage.fromDb).toList();
+  }
+
+  Future<int?> maxSeq(String conversationId) async {
+    final rows = await _db.db.rawQuery(
+      'SELECT MAX(seq) AS max_seq FROM messages WHERE conversation_id = ?',
+      [conversationId],
+    );
+    return rows.first['max_seq'] as int?;
+  }
+
+  Future<int?> seqOf(String messageId) async {
+    final rows = await _db.db.query(
+      'messages',
+      columns: ['seq'],
+      where: 'id = ?',
+      whereArgs: [messageId],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : rows.first['seq'] as int?;
+  }
+
+  /// Полный путь от листа до корня через `parent_id`.
+  ///
+  /// Нужен только на момент формирования запроса к API: UI хранит лишь
+  /// последнее окно сообщений, а API должен получить контекст всей ветки.
+  /// `UNION` вместо `UNION ALL` защищает от зацикленного `parent_id`.
+  Future<List<ChatMessage>> messagePath(
+    String conversationId,
+    String leafId, {
+    int? maxChars,
+  }) async {
+    final budget = maxChars ?? (1 << 60);
+    final rows = await _db.db.rawQuery(
+      '''
+      WITH RECURSIVE path(
+        id, conversation_id, seq, role, content, reasoning, status, error,
+        attachments_json, blocks_json, citations_json, usage_json, variant,
+        active, tool_calls_json, tool_results_json, parent_id, created_at,
+        depth, chars
+      ) AS (
+        SELECT
+          id, conversation_id, seq, role, content, reasoning, status, error,
+          attachments_json, blocks_json, citations_json, usage_json, variant,
+          active, tool_calls_json, tool_results_json, parent_id, created_at,
+          0,
+          length(COALESCE(content, '')) + length(COALESCE(reasoning, '')) +
+          length(COALESCE(blocks_json, '')) +
+          length(COALESCE(tool_calls_json, '')) +
+          length(COALESCE(tool_results_json, ''))
+        FROM messages
+        WHERE id = ? AND conversation_id = ?
+        UNION ALL
+        SELECT
+          m.id, m.conversation_id, m.seq, m.role, m.content, m.reasoning,
+          m.status, m.error, m.attachments_json, m.blocks_json,
+          m.citations_json, m.usage_json, m.variant, m.active,
+          m.tool_calls_json, m.tool_results_json, m.parent_id, m.created_at,
+          p.depth + 1,
+          p.chars + length(COALESCE(m.content, '')) +
+          length(COALESCE(m.reasoning, '')) +
+          length(COALESCE(m.blocks_json, '')) +
+          length(COALESCE(m.tool_calls_json, '')) +
+          length(COALESCE(m.tool_results_json, ''))
+        FROM messages m
+        JOIN path p ON m.id = p.parent_id
+        WHERE m.conversation_id = ? AND p.depth < 5000
+          AND p.chars < ?
+      )
+      SELECT
+        id, conversation_id, seq, role, content, reasoning, status, error,
+        attachments_json, blocks_json, citations_json, usage_json, variant,
+        active, tool_calls_json, tool_results_json, parent_id, created_at
+      FROM path ORDER BY seq ASC
+      ''',
+      [leafId, conversationId, conversationId, budget],
+    );
+    return rows.map(ChatMessage.fromDb).toList();
+  }
+
+  /// Суммарный расход без создания объектов на каждое сообщение.
+  Future<({int tokens, double cost})> usageTotals(String conversationId) async {
+    final rows = await _db.db.query(
+      'messages',
+      columns: ['usage_json'],
+      where: 'conversation_id = ?',
+      whereArgs: [conversationId],
+    );
+    var tokens = 0;
+    var cost = 0.0;
+    for (final row in rows) {
+      final raw = row['usage_json'] as String?;
+      if (raw == null || raw.isEmpty) continue;
+      try {
+        final usage = TokenUsage.tryParse(jsonDecode(raw));
+        if (usage == null) continue;
+        tokens += usage.totalTokens;
+        cost += usage.costUsd;
+      } catch (_) {
+        // Повреждённая строка не должна ломать счётчик.
+      }
+    }
+    return (tokens: tokens, cost: cost);
+  }
+
+  /// Только usage-поля без тяжёлого содержимого — для панели расхода.
+  Future<List<ChatMessage>> usageMessages(String conversationId) async {
+    final rows = await _db.db.query(
+      'messages',
+      columns: [
+        'id',
+        'conversation_id',
+        'seq',
+        'role',
+        'created_at',
+        'usage_json',
+      ],
       where: 'conversation_id = ?',
       whereArgs: [conversationId],
       orderBy: 'seq ASC, variant ASC',
@@ -197,7 +357,8 @@ class ChatRepository {
           'SELECT conversation_id FROM conversations_fts '
           'WHERE conversations_fts MATCH ?'
           ') '
-          'ORDER BY c.pinned DESC, c.updated_at DESC',
+          'ORDER BY c.pinned DESC, c.updated_at DESC '
+          'LIMIT 200',
           [like, like, match, match],
         );
         if (rows.isNotEmpty) {
@@ -214,7 +375,8 @@ class ChatRepository {
       "WHERE c.title LIKE ? ESCAPE '\\' "
       "OR c.preview LIKE ? ESCAPE '\\' "
       "OR m.content LIKE ? ESCAPE '\\' "
-      'ORDER BY c.pinned DESC, c.updated_at DESC',
+      'ORDER BY c.pinned DESC, c.updated_at DESC '
+      'LIMIT 200',
       [like, like, like],
     );
     return rows.map(Conversation.fromDb).toList();
@@ -275,15 +437,19 @@ class ChatRepository {
       );
       if (existingConversation.isNotEmpty) return false;
 
-      for (final message in messages) {
-        final existingMessage = await txn.query(
-          'messages',
-          columns: ['id'],
-          where: 'id = ?',
-          whereArgs: [message.id],
-          limit: 1,
+      // Проверяем занятые ID пачками, а не отдельным SELECT на сообщение.
+      const chunkSize = 500;
+      for (var start = 0; start < messages.length; start += chunkSize) {
+        final end = start + chunkSize < messages.length
+            ? start + chunkSize
+            : messages.length;
+        final ids = [for (var i = start; i < end; i++) messages[i].id];
+        final placeholders = List.filled(ids.length, '?').join(',');
+        final existing = await txn.rawQuery(
+          'SELECT id FROM messages WHERE id IN ($placeholders)',
+          ids,
         );
-        if (existingMessage.isNotEmpty) return false;
+        if (existing.isNotEmpty) return false;
       }
 
       await txn.insert('conversations', conversation.toDb());

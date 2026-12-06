@@ -88,7 +88,7 @@ class _MathBundle {
     var text = input.replaceAllMapped(
       RegExp(r'```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]*`'),
       (match) {
-        final token = '\u0000deepchat_code_${codeIndex++}\u0000';
+        final token = '\u0000ownkey_code_${codeIndex++}\u0000';
         code[token] = match.group(0)!;
         return token;
       },

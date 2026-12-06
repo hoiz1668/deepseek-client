@@ -1,11 +1,12 @@
-import 'package:deepchat/core/export/deepseek_importer.dart';
+import 'package:ownkey/core/export/deepseek_importer.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('ZIP до 1 ГБ поддерживается', () {
+  test('ZIP ограничен безопасным мобильным размером', () {
+    expect(DeepSeekImporter.maxArchiveBytes, greaterThan(0));
     expect(
       DeepSeekImporter.maxArchiveBytes,
-      greaterThanOrEqualTo(1024 * 1024 * 1024),
+      lessThanOrEqualTo(512 * 1024 * 1024),
     );
   });
 

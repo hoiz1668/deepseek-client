@@ -38,24 +38,26 @@ class ToolRequestCard extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(14),
-        color: AppColors.accent.withValues(alpha: 0.08),
-        border: Border.all(color: AppColors.accent.withValues(alpha: 0.35)),
+        color: theme.colorScheme.primary.withValues(alpha: 0.08),
+        border: Border.all(
+          color: theme.colorScheme.primary.withValues(alpha: 0.35),
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Icon(
+              Icon(
                 Icons.build_circle_outlined,
                 size: 16,
-                color: AppColors.accent,
+                color: theme.colorScheme.primary,
               ),
               const SizedBox(width: 6),
               Text(
                 call != null ? l10n.t('chat.toolRequest') : l10n.t('chat.tool'),
                 style: theme.textTheme.bodySmall?.copyWith(
-                  color: AppColors.accent,
+                  color: theme.colorScheme.primary,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -101,7 +103,7 @@ class ToolRequestCard extends StatelessWidget {
                   style: FilledButton.styleFrom(
                     minimumSize: const Size(0, 34),
                     padding: const EdgeInsets.symmetric(horizontal: 14),
-                    backgroundColor: AppColors.accent,
+                    backgroundColor: theme.colorScheme.primary,
                   ),
                   child: Text(l10n.t('common.allow')),
                 ),
@@ -134,7 +136,9 @@ class ToolRequestCard extends StatelessWidget {
                         : Icons.cancel_outlined,
                     size: 14,
                     color: result['ok'] == true
-                        ? AppColors.success
+                        ? (theme.brightness == Brightness.dark
+                              ? AppColors.success
+                              : AppColors.successLight)
                         : theme.colorScheme.error,
                   ),
                   const SizedBox(width: 6),

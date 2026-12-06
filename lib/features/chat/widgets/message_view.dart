@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 
-import '../../../app/theme.dart';
 import '../../../core/billing/billing.dart';
 import '../../../core/feedback/app_feedback.dart';
 import '../../../core/network/safe_link_launcher.dart';
@@ -511,7 +510,7 @@ class _ArrowButton extends StatelessWidget {
   }
 }
 
-class AssistantMarkdown extends StatelessWidget {
+class AssistantMarkdown extends StatefulWidget {
   const AssistantMarkdown({
     super.key,
     required this.text,
@@ -524,26 +523,52 @@ class AssistantMarkdown extends StatelessWidget {
   final bool streaming;
 
   @override
+  State<AssistantMarkdown> createState() => _AssistantMarkdownState();
+}
+
+class _AssistantMarkdownState extends State<AssistantMarkdown> {
+  String? _cachedText;
+  List<Citation>? _cachedCitations;
+  bool? _cachedStreaming;
+  ThemeData? _cachedTheme;
+  Widget? _cachedWidget;
+
+  @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    // Виджет исторического сообщения переживает rebuild'ы списка. Без этого
+    // кэша markdown/LaTeX/цитаты парсятся заново на каждую перестройку.
+    if (_cachedWidget != null &&
+        identical(_cachedText, widget.text) &&
+        identical(_cachedCitations, widget.citations) &&
+        _cachedStreaming == widget.streaming &&
+        identical(_cachedTheme, theme)) {
+      return _cachedWidget!;
+    }
+
     // Markdown рендерится и во время стрима: иначе пользователь видит
     // сырые `**звёздочки**` до самого конца ответа. Контроллер обновляет
     // живой текст не чаще 10 раз в секунду, поэтому парсинг не лагает.
     final styleSheet = buildChatMarkdownStyleSheet(context);
-
-    // Очень длинный живой ответ рендерим простым текстом: полный
-    // markdown-парсинг растущей строки на каждом тике даёт O(n²) и jank.
-    // После завершения стрима показываем полноценный markdown.
-    if (streaming && text.length > 16000) {
-      return Text(text, style: styleSheet.p);
+    Widget result;
+    if (widget.streaming && widget.text.length > 16000) {
+      result = Text(widget.text, style: styleSheet.p);
+    } else {
+      result = MarkdownWithMath(
+        data: _withCitationMarkers(widget.text, widget.citations),
+        styleSheet: styleSheet,
+        selectable: !widget.streaming,
+        // На длинном живом ответе math-разбор отключаем до финализации.
+        mathEnabled: !widget.streaming || widget.text.length <= 12000,
+      );
     }
 
-    return MarkdownWithMath(
-      data: _withCitationMarkers(text, citations),
-      styleSheet: styleSheet,
-      selectable: !streaming,
-      // На длинном живом ответе math-разбор отключаем до финализации.
-      mathEnabled: !streaming || text.length <= 12000,
-    );
+    _cachedText = widget.text;
+    _cachedCitations = widget.citations;
+    _cachedStreaming = widget.streaming;
+    _cachedTheme = theme;
+    _cachedWidget = result;
+    return result;
   }
 
   /// Вставляет номера источников в текст по индексам из `annotations`.
@@ -602,8 +627,22 @@ class AssistantMarkdown extends StatelessWidget {
 ///
 /// Вынесен из виджета, чтобы тест мог проверить отсутствие
 /// `codeblockDecoration` (двойной рамки вокруг блока кода).
+final Expando<MarkdownStyleSheet> _markdownStyleCache =
+    Expando<MarkdownStyleSheet>('chatMarkdownStyle');
+
 MarkdownStyleSheet buildChatMarkdownStyleSheet(BuildContext context) {
   final theme = Theme.of(context);
+  final cached = _markdownStyleCache[theme];
+  if (cached != null) return cached;
+  final result = _buildChatMarkdownStyleSheet(context, theme);
+  _markdownStyleCache[theme] = result;
+  return result;
+}
+
+MarkdownStyleSheet _buildChatMarkdownStyleSheet(
+  BuildContext context,
+  ThemeData theme,
+) {
   final isDark = theme.brightness == Brightness.dark;
   final muted = theme.colorScheme.onSurfaceVariant;
 
@@ -612,7 +651,7 @@ MarkdownStyleSheet buildChatMarkdownStyleSheet(BuildContext context) {
     h1: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
     h2: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
     h3: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
-    a: const TextStyle(color: AppColors.accent),
+    a: TextStyle(color: theme.colorScheme.primary),
     em: const TextStyle(fontStyle: FontStyle.italic),
     strong: const TextStyle(fontWeight: FontWeight.w700),
     blockSpacing: 10,
@@ -622,7 +661,7 @@ MarkdownStyleSheet buildChatMarkdownStyleSheet(BuildContext context) {
     blockquoteDecoration: BoxDecoration(
       border: Border(
         left: BorderSide(
-          color: AppColors.accent.withValues(alpha: 0.6),
+          color: theme.colorScheme.primary.withValues(alpha: 0.6),
           width: 3,
         ),
       ),
@@ -692,7 +731,7 @@ class _Sources extends StatelessWidget {
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodySmall?.copyWith(
-                    color: AppColors.accent,
+                    color: theme.colorScheme.primary,
                     fontSize: 12.5,
                   ),
                 ),
@@ -843,7 +882,9 @@ class _Actions extends StatelessWidget {
               tooltip: l10n.t(
                 tts.isSpeaking(messageId) ? 'chat.stopSpeaking' : 'chat.speak',
               ),
-              color: tts.isSpeaking(messageId) ? AppColors.accent : muted,
+              color: tts.isSpeaking(messageId)
+                  ? Theme.of(context).colorScheme.primary
+                  : muted,
               onTap: () {
                 AppFeedback.selection();
                 tts.toggle(messageId, content);

@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../../app/theme.dart';
+import '../../app/widgets/keyhole_logo.dart';
 import '../../core/feedback/app_feedback.dart';
 import '../../core/models/models.dart';
 import '../../l10n/app_strings.dart';
@@ -200,26 +200,10 @@ class _ChatsDrawerState extends State<ChatsDrawer> {
             padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
             child: Row(
               children: [
-                Container(
-                  width: 32,
-                  height: 32,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(10),
-                    gradient: const LinearGradient(
-                      colors: [Color(0xFF4D6BFE), Color(0xFF7A5CFF)],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                  ),
-                  child: const Icon(
-                    Icons.auto_awesome,
-                    color: Colors.white,
-                    size: 18,
-                  ),
-                ),
+                const KeyholeLogo(size: 32),
                 const SizedBox(width: 10),
                 Text(
-                  'DeepChat',
+                  'Ownkey Chat',
                   style: theme.textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.w700,
                   ),
@@ -280,10 +264,83 @@ class _ChatsDrawerState extends State<ChatsDrawer> {
                       final conversation = chats.conversations[index];
                       final selected = conversation.id == currentId;
                       final deleting = _deleting.contains(conversation.id);
+
+                      Widget buildTile() {
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 1),
+                          child: ListTile(
+                            // На планшете панель шире, а палец дальше:
+                            // обычная высота плитки удобнее.
+                            dense: !widget.embedded,
+                            selected: selected,
+                            selectedTileColor: theme.colorScheme.primary
+                                .withValues(alpha: 0.12),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            contentPadding: const EdgeInsets.only(
+                              left: 12,
+                              right: 4,
+                            ),
+                            title: Row(
+                              children: [
+                                if (conversation.pinned) ...[
+                                  Icon(Icons.push_pin, size: 12, color: muted),
+                                  const SizedBox(width: 4),
+                                ],
+                                Expanded(
+                                  child: Text(
+                                    conversation.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.bodyMedium?.copyWith(
+                                      fontSize: 14,
+                                      fontWeight: selected
+                                          ? FontWeight.w600
+                                          : FontWeight.w400,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            subtitle: conversation.preview.isEmpty
+                                ? null
+                                : Text(
+                                    conversation.preview,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      color: muted,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                            onTap: () => onSelect(conversation.id),
+                            onLongPress: () =>
+                                _showActions(context, conversation),
+                            trailing: IconButton(
+                              iconSize: 18,
+                              visualDensity: VisualDensity.compact,
+                              tooltip: l10n.t('chats.actions'),
+                              onPressed: () =>
+                                  _showActions(context, conversation),
+                              icon: Icon(Icons.more_vert, color: muted),
+                            ),
+                          ),
+                        );
+                      }
+
+                      // Анимацию создаём только для реально удаляемой
+                      // строки, а не для каждой видимой карточки списка.
+                      if (!deleting) {
+                        return KeyedSubtree(
+                          key: ValueKey(conversation.id),
+                          child: buildTile(),
+                        );
+                      }
                       return KeyedSubtree(
                         key: ValueKey(conversation.id),
                         child: TweenAnimationBuilder<double>(
-                          tween: Tween<double>(begin: 1, end: deleting ? 0 : 1),
+                          tween: Tween<double>(begin: 1, end: 0),
                           duration: const Duration(milliseconds: 300),
                           curve: Curves.easeInCubic,
                           builder: (context, value, child) {
@@ -298,74 +355,7 @@ class _ChatsDrawerState extends State<ChatsDrawer> {
                               ),
                             );
                           },
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 1),
-                            child: ListTile(
-                              // На планшете панель шире, а палец дальше:
-                              // обычная высота плитки удобнее.
-                              dense: !widget.embedded,
-                              selected: selected,
-                              selectedTileColor: AppColors.accent.withValues(
-                                alpha: 0.12,
-                              ),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              contentPadding: const EdgeInsets.only(
-                                left: 12,
-                                right: 4,
-                              ),
-                              title: Row(
-                                children: [
-                                  if (conversation.pinned) ...[
-                                    Icon(
-                                      Icons.push_pin,
-                                      size: 12,
-                                      color: muted,
-                                    ),
-                                    const SizedBox(width: 4),
-                                  ],
-                                  Expanded(
-                                    child: Text(
-                                      conversation.title,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: theme.textTheme.bodyMedium
-                                          ?.copyWith(
-                                            fontSize: 14,
-                                            fontWeight: selected
-                                                ? FontWeight.w600
-                                                : FontWeight.w400,
-                                          ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              subtitle: conversation.preview.isEmpty
-                                  ? null
-                                  : Text(
-                                      conversation.preview,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: theme.textTheme.bodySmall
-                                          ?.copyWith(
-                                            color: muted,
-                                            fontSize: 12,
-                                          ),
-                                    ),
-                              onTap: () => onSelect(conversation.id),
-                              onLongPress: () =>
-                                  _showActions(context, conversation),
-                              trailing: IconButton(
-                                iconSize: 18,
-                                visualDensity: VisualDensity.compact,
-                                tooltip: l10n.t('chats.actions'),
-                                onPressed: () =>
-                                    _showActions(context, conversation),
-                                icon: Icon(Icons.more_vert, color: muted),
-                              ),
-                            ),
-                          ),
+                          child: buildTile(),
                         ),
                       );
                     },
@@ -470,7 +460,7 @@ class _SearchFieldState extends State<_SearchField> {
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
           borderSide: BorderSide(
-            color: AppColors.accent.withValues(alpha: 0.6),
+            color: theme.colorScheme.primary.withValues(alpha: 0.6),
           ),
         ),
       ),

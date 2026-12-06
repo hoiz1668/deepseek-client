@@ -23,27 +23,30 @@ List<ChatMessage> sanitizeMessageTree(Iterable<ChatMessage> input) {
     }
   }
 
-  // 2. Разрываем циклы. Достаточно убрать parent у узла, чья цепочка
-  // возвращается к уже посещённому сообщению.
+  // 2. Разрываем циклы одним линейным обходом. Для каждого ещё не
+  // обработанного узла идём вверх по родителям и помечаем путь; повторная
+  // встреча означает цикл — у начального узла цикла убираем parent.
+  final state = <String, int>{}; // 1 — в текущем пути, 2 — готово
   for (final id in order) {
-    var message = byId[id]!;
-    if (message.parentId == null) continue;
-
-    final seen = <String>{message.id};
-    String? cursor = message.parentId;
-    var cycle = false;
+    if (state[id] == 2) continue;
+    final path = <String>[];
+    String? cursor = id;
     while (cursor != null) {
-      if (!seen.add(cursor)) {
-        cycle = true;
+      if (state[cursor] == 2) break;
+      if (state[cursor] == 1) {
+        final cycleStart = path.indexOf(cursor);
+        if (cycleStart != -1) {
+          final cycleNode = byId[path[cycleStart]]!;
+          byId[cycleNode.id] = cycleNode.copyWith(clearParentId: true);
+        }
         break;
       }
-      final parent = byId[cursor];
-      if (parent == null) break;
-      cursor = parent.parentId;
+      state[cursor] = 1;
+      path.add(cursor);
+      cursor = byId[cursor]?.parentId;
     }
-    if (cycle) {
-      message = message.copyWith(clearParentId: true);
-      byId[id] = message;
+    for (final visited in path) {
+      state[visited] = 2;
     }
   }
 
