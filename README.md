@@ -140,7 +140,7 @@ Local environment setup: [`docs/SETUP.md`](docs/SETUP.md) (Russian).
 
 - The API key is stored on your device in encrypted storage backed by the Android Keystore through `flutter_secure_storage`. It is sent only to `api.deepseek.com` in the `Authorization` header.
 - Conversations and attachments metadata live in a local SQLCipher-encrypted SQLite database; the database key is stored separately in the Android Keystore.
-- Network calls are made to `api.deepseek.com` (your requests), `open.er-api.com` (daily FX rates), and `api.github.com` plus GitHub download hosts such as `objects.githubusercontent.com` (update checks and APK download). Voice input uses the system speech recognition service, which may process audio in the cloud depending on the device. External links open in your browser, and sharing opens the app you choose.
+- Network calls are made to `api.deepseek.com` (your requests), `open.er-api.com` and currency-rate mirrors (`latest.currency-api.pages.dev`, jsDelivr, the Bank of Russia daily feed) for daily FX rates, and `api.github.com` plus GitHub download hosts such as `objects.githubusercontent.com` (update checks and APK download). Voice input uses the system speech recognition service, which may process audio in the cloud depending on the device. External links open in your browser, and sharing opens the app you choose.
 - No analytics, no crash reporting, no advertising SDKs. The app uses open-source Flutter libraries only.
 - Full policy: [PRIVACY.md](PRIVACY.md). It describes local storage, data sent to DeepSeek, retention, deletion and contacts.
 

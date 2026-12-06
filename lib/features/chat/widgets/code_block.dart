@@ -66,9 +66,9 @@ class CodeBlock extends StatelessWidget {
               onPressed: () async {
                 await Clipboard.setData(ClipboardData(text: code));
                 if (!context.mounted) return;
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Код скопирован')),
-                );
+                ScaffoldMessenger.of(
+                  context,
+                ).showSnackBar(const SnackBar(content: Text('Код скопирован')));
               },
             ),
           ),
@@ -85,14 +85,28 @@ class CodeBlockBuilder extends MarkdownElementBuilder {
   final MarkdownStyleSheet styleSheet;
 
   @override
-  Widget? visitElementAfter(md.Element element, TextStyle? preferredStyle) {
+  Widget? visitElementAfterWithContext(
+    BuildContext context,
+    md.Element element,
+    TextStyle? preferredStyle,
+    TextStyle? parentStyle,
+  ) {
     final text = element.textContent;
     if (text.trim().isEmpty) return const SizedBox.shrink();
 
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
     final base = styleSheet.code ?? const TextStyle();
     return CodeBlock(
       code: text.replaceFirst(RegExp(r'\n$'), ''),
-      decoration: styleSheet.codeblockDecoration,
+      // Единственная рамка блока: styleSheet.codeblockDecoration
+      // намеренно не задан, иначе flutter_markdown_plus добавит вторую
+      // рамку вокруг `pre`.
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF111317) : const Color(0xFFF4F6F9),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: theme.dividerColor),
+      ),
       textStyle: base.copyWith(
         backgroundColor: Colors.transparent,
         height: 1.45,

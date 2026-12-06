@@ -6,6 +6,7 @@ import '../../../app/theme.dart';
 import '../../../app/widgets/press_scale.dart';
 import '../../../core/feedback/app_feedback.dart';
 import '../../../core/models/models.dart';
+import '../chat_controller.dart';
 
 class Composer extends StatefulWidget {
   const Composer({
@@ -17,6 +18,7 @@ class Composer extends StatefulWidget {
     required this.streaming,
     required this.uploading,
     required this.attachments,
+    required this.uploads,
     required this.onSend,
     required this.onStop,
     required this.onThinkingChanged,
@@ -37,6 +39,7 @@ class Composer extends StatefulWidget {
   final bool streaming;
   final bool uploading;
   final List<Attachment> attachments;
+  final List<PendingUpload> uploads;
   final void Function(String text) onSend;
   final VoidCallback onStop;
   final ValueChanged<bool> onThinkingChanged;
@@ -118,7 +121,10 @@ class _ComposerState extends State<Composer> {
         ? AppColors.darkMuted
         : AppColors.lightMuted;
 
-    final hasAttachments = widget.attachments.isNotEmpty || widget.uploading;
+    final hasAttachments =
+        widget.attachments.isNotEmpty ||
+        widget.uploads.isNotEmpty ||
+        widget.uploading;
     final isDark = theme.brightness == Brightness.dark;
     final glassTop = theme.colorScheme.surfaceContainerHighest.withValues(
       alpha: isDark ? 0.82 : 0.9,
@@ -151,30 +157,30 @@ class _ComposerState extends State<Composer> {
       ),
       child: Column(
         children: [
-          if (hasAttachments)
-            SizedBox(
-              height: 76,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.fromLTRB(12, 10, 12, 2),
-                children: [
-                  for (final attachment in widget.attachments)
-                    _AttachmentChip(
-                      attachment: attachment,
-                      onRemove: () => widget.onRemoveAttachment(attachment),
+          AnimatedSize(
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.topCenter,
+            child: hasAttachments
+                ? SizedBox(
+                    height: 76,
+                    child: ListView(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.fromLTRB(12, 10, 12, 2),
+                      children: [
+                        for (final attachment in widget.attachments)
+                          _AttachmentChip(
+                            attachment: attachment,
+                            onRemove: () =>
+                                widget.onRemoveAttachment(attachment),
+                          ),
+                        for (final upload in widget.uploads)
+                          _UploadingChip(upload: upload),
+                      ],
                     ),
-                  if (widget.uploading)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 10),
-                      child: SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      ),
-                    ),
-                ],
-              ),
-            ),
+                  )
+                : const SizedBox(width: double.infinity),
+          ),
           if (widget.attachments.any((a) => a.isImage) &&
               widget.model != 'deepseek-flash')
             Padding(
@@ -385,6 +391,79 @@ class _AttachmentChip extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _UploadingChip extends StatelessWidget {
+  const _UploadingChip({required this.upload});
+
+  final PendingUpload upload;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final hasPreview = upload.isImage && upload.path.isNotEmpty;
+
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: SizedBox(
+        width: 62,
+        height: 62,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(12),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              Container(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: theme.dividerColor),
+                  color: theme.colorScheme.surface,
+                ),
+                child: hasPreview
+                    ? Image.file(
+                        File(upload.path),
+                        fit: BoxFit.cover,
+                        cacheWidth: 124,
+                        cacheHeight: 124,
+                        errorBuilder: (_, __, ___) =>
+                            const Icon(Icons.broken_image_outlined, size: 18),
+                      )
+                    : const Padding(
+                        padding: EdgeInsets.all(6),
+                        child: Center(
+                          child: Icon(Icons.description_outlined, size: 16),
+                        ),
+                      ),
+              ),
+              Container(color: Colors.black.withValues(alpha: 0.3)),
+              Center(
+                child: SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white.withValues(alpha: 0.92),
+                  ),
+                ),
+              ),
+              Positioned(
+                left: 5,
+                right: 5,
+                bottom: 4,
+                child: Text(
+                  upload.filename,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 8, color: Colors.white),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

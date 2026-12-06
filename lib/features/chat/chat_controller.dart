@@ -11,6 +11,7 @@ import '../../core/billing/billing.dart';
 import '../../core/db/chat_repository.dart';
 import '../../core/errors/friendly_error.dart';
 import '../../core/models/models.dart';
+import '../../core/prompts/system_prompt.dart';
 import '../../core/storage/key_store.dart';
 import '../../core/storage/local_file_policy.dart';
 import '../../core/storage/settings_controller.dart';
@@ -26,6 +27,22 @@ class StreamingDraft {
   final String messageId;
   final String content;
   final String reasoning;
+}
+
+/// Файл, который сейчас загружается в Files API. Показывается в композере
+/// сразу, ещё до получения `file_id`, чтобы пользователь видел прогресс.
+class PendingUpload {
+  const PendingUpload({
+    required this.id,
+    required this.path,
+    required this.filename,
+    required this.isImage,
+  });
+
+  final String id;
+  final String path;
+  final String filename;
+  final bool isImage;
 }
 
 class ChatController extends ChangeNotifier {
@@ -58,6 +75,7 @@ class ChatController extends ChangeNotifier {
   String? conversationError;
 
   List<Attachment> pendingAttachments = [];
+  List<PendingUpload> pendingUploads = [];
   List<Map<String, dynamic>> liveToolCalls = [];
 
   List<ChatMessage> _all = [];
@@ -275,6 +293,16 @@ class ChatController extends ChangeNotifier {
       return;
     }
 
+    final uploadId = _uuid.v4();
+    pendingUploads = [
+      ...pendingUploads,
+      PendingUpload(
+        id: uploadId,
+        path: path,
+        filename: filename,
+        isImage: isImage,
+      ),
+    ];
     uploading = true;
     conversationError = null;
     _safeNotify();
@@ -293,7 +321,10 @@ class ChatController extends ChangeNotifier {
         fallback: 'Не удалось загрузить файл. Проверьте размер и подключение.',
       );
     } finally {
-      uploading = false;
+      pendingUploads = pendingUploads
+          .where((upload) => upload.id != uploadId)
+          .toList();
+      uploading = pendingUploads.isNotEmpty;
       _safeNotify();
     }
   }
@@ -559,6 +590,90 @@ class ChatController extends ChangeNotifier {
 
   // --------------------------------------------------- настройки диалога
 
+  /// Редактирует сообщение пользователя, создавая новую ветку.
+  /// Старая ветка остаётся доступной через переключатель вариантов.
+  Future<void> editMessage(String messageId, String text) async {
+    final original = _byId[messageId];
+    final trimmed = text.trim();
+    if (original == null || original.role != MessageRole.user) return;
+    if (trimmed.isEmpty && original.attachments.isEmpty) {
+      conversationError = 'Сообщение не может быть пустым.';
+      _safeNotify();
+      return;
+    }
+    if (streaming) return;
+    if (messages.any((m) => m.status == MessageStatus.awaitingTool)) {
+      conversationError = 'Сначала разрешите или отклоните запрос инструмента.';
+      _safeNotify();
+      return;
+    }
+    if (!_beginOperation()) return;
+
+    try {
+      final apiKey = await keyStore.read();
+      if (_disposed) return;
+      if (apiKey == null) {
+        conversationError =
+            'API-ключ не задан. Откройте настройки и добавьте ключ.';
+        _safeNotify();
+        return;
+      }
+
+      if (original.attachments.any((a) => a.isImage) &&
+          conversation.model != 'deepseek-flash') {
+        await setModel('deepseek-flash');
+        if (_disposed) return;
+      }
+
+      conversationError = null;
+      _transportRetries = 0;
+      final now = DateTime.now();
+      final variant =
+          await repository.maxVariant(conversation.id, original.seq) + 1;
+
+      final userMessage = ChatMessage(
+        id: _uuid.v4(),
+        conversationId: conversation.id,
+        seq: original.seq,
+        role: MessageRole.user,
+        content: trimmed,
+        attachments: original.attachments,
+        parentId: original.parentId,
+        variant: variant,
+        createdAt: now,
+      );
+      await repository.saveMessage(userMessage);
+      _trackMessage(userMessage);
+      if (_disposed) return;
+
+      final assistant = ChatMessage(
+        id: _uuid.v4(),
+        conversationId: conversation.id,
+        seq: original.seq + 1,
+        role: MessageRole.assistant,
+        status: MessageStatus.streaming,
+        parentId: userMessage.id,
+        createdAt: now,
+      );
+      await repository.saveMessage(assistant);
+      _trackMessage(assistant);
+      if (_disposed) return;
+
+      await _setCurrent(assistant.id);
+      await repository.touchConversation(
+        conversation.id,
+        preview: trimmed.isEmpty
+            ? original.attachments.first.filename
+            : trimmed,
+      );
+      _safeNotify();
+
+      await _startStream(apiKey);
+    } finally {
+      _busy = false;
+    }
+  }
+
   void applyLocalTitle(String title) {
     conversation = conversation.copyWith(title: title, titleAuto: false);
     _safeNotify();
@@ -638,6 +753,18 @@ class ChatController extends ChangeNotifier {
         continue;
       }
       payload.addAll(_toApiMessages(message));
+    }
+
+    // Системный промт отправляется в каждом запросе: API не помнит
+    // предыдущих раундов. Список инструментов подставляется по текущим
+    // настройкам и режиму веб-поиска.
+    final systemPrompt = renderSystemPrompt(
+      template: settings.systemPrompt,
+      localTools: _toolsActive,
+      webSearch: conversation.webSearch,
+    );
+    if (systemPrompt.isNotEmpty) {
+      payload.insert(0, {'role': 'system', 'content': systemPrompt});
     }
 
     final content = StringBuffer();
@@ -1143,7 +1270,15 @@ class ChatController extends ChangeNotifier {
     if (_liveTimer != null) return;
     // Материализуем строку не чаще 10 раз в секунду и только для
     // активного сообщения. Остальной список не перестраивается.
-    _liveTimer = Timer(const Duration(milliseconds: 100), () {
+    // Для длинных ответов немного снижаем частоту: markdown-парсинг
+    // растущего текста дороже, а визуально разница незаметна.
+    final length = _liveContent?.length ?? 0;
+    final delay = length > 12000
+        ? 220
+        : length > 4000
+        ? 150
+        : 90;
+    _liveTimer = Timer(Duration(milliseconds: delay), () {
       _liveTimer = null;
       _publishLive();
     });

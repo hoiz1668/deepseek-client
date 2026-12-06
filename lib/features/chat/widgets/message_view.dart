@@ -31,6 +31,7 @@ class MessageView extends StatelessWidget {
     this.onSwitchVariant,
     this.onResolveTool,
     this.onShareText,
+    this.onEdit,
   });
 
   final ChatMessage message;
@@ -44,6 +45,7 @@ class MessageView extends StatelessWidget {
   final void Function(int delta)? onSwitchVariant;
   final void Function(Map<String, dynamic> call, bool allow)? onResolveTool;
   final void Function(String text)? onShareText;
+  final VoidCallback? onEdit;
 
   @override
   Widget build(BuildContext context) {
@@ -53,6 +55,7 @@ class MessageView extends StatelessWidget {
         variantCount: variantCount,
         variantIndex: variantIndex,
         onSwitchVariant: onSwitchVariant,
+        onEdit: onEdit,
       );
     }
     return _AssistantMessage(
@@ -77,70 +80,128 @@ class _UserBubble extends StatelessWidget {
     this.variantCount = 1,
     this.variantIndex = 0,
     this.onSwitchVariant,
+    this.onEdit,
   });
 
   final ChatMessage message;
   final int variantCount;
   final int variantIndex;
   final void Function(int delta)? onSwitchVariant;
+  final VoidCallback? onEdit;
+
+  bool get _hasText => message.content.trim().isNotEmpty;
+
+  Future<void> _showActions(BuildContext context) async {
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: Theme.of(context).colorScheme.surfaceContainerHighest,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (onEdit != null)
+              ListTile(
+                leading: const Icon(Icons.edit_outlined),
+                title: const Text('Редактировать'),
+                onTap: () => Navigator.pop(context, 'edit'),
+              ),
+            if (_hasText)
+              ListTile(
+                leading: const Icon(Icons.copy_rounded),
+                title: const Text('Копировать'),
+                onTap: () => Navigator.pop(context, 'copy'),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (!context.mounted) return;
+    if (action == 'edit') {
+      AppFeedback.selection();
+      onEdit?.call();
+    } else if (action == 'copy') {
+      await Clipboard.setData(ClipboardData(text: message.content));
+      AppFeedback.light();
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Скопировано')));
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final images = message.attachments.where((a) => a.isImage).toList();
     final files = message.attachments.where((a) => !a.isImage).toList();
-    final hasText = message.content.trim().isNotEmpty;
+    final hasText = _hasText;
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          Align(
-            alignment: Alignment.centerRight,
-            child: Container(
-              constraints: BoxConstraints(
-                maxWidth: MediaQuery.sizeOf(context).width * 0.84,
-              ),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-              decoration: BoxDecoration(
-                color: theme.colorScheme.surfaceContainerHighest,
-                borderRadius: const BorderRadius.only(
-                  topLeft: Radius.circular(18),
-                  topRight: Radius.circular(18),
-                  bottomLeft: Radius.circular(18),
-                  bottomRight: Radius.circular(6),
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onLongPress: onEdit == null && !hasText
+                ? null
+                : () {
+                    AppFeedback.selection();
+                    _showActions(context);
+                  },
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: Container(
+                constraints: BoxConstraints(
+                  maxWidth: MediaQuery.sizeOf(context).width * 0.84,
                 ),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (images.isNotEmpty)
-                    Padding(
-                      padding: EdgeInsets.only(
-                        bottom: hasText || files.isNotEmpty ? 8 : 0,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 11,
+                ),
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.surfaceContainerHighest,
+                  borderRadius: const BorderRadius.only(
+                    topLeft: Radius.circular(18),
+                    topRight: Radius.circular(18),
+                    bottomLeft: Radius.circular(18),
+                    bottomRight: Radius.circular(6),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (images.isNotEmpty)
+                      Padding(
+                        padding: EdgeInsets.only(
+                          bottom: hasText || files.isNotEmpty ? 8 : 0,
+                        ),
+                        child: Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            for (final image in images.take(4))
+                              _ImageThumb(image: image),
+                          ],
+                        ),
                       ),
-                      child: Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: [
-                          for (final image in images.take(4))
-                            _ImageThumb(image: image),
-                        ],
+                    for (final file in files)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: _FileChip(attachment: file),
                       ),
-                    ),
-                  for (final file in files)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 6),
-                      child: _FileChip(attachment: file),
-                    ),
-                  if (hasText)
-                    SelectableText(
-                      message.content,
-                      style: theme.textTheme.bodyMedium?.copyWith(fontSize: 15),
-                    ),
-                ],
+                    if (hasText)
+                      SelectableText(
+                        message.content,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          fontSize: 15,
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -152,6 +213,41 @@ class _UserBubble extends StatelessWidget {
                   ? AppColors.darkMuted
                   : AppColors.lightMuted,
               onSwitch: onSwitchVariant,
+            ),
+          if (onEdit != null)
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (hasText)
+                  _IconAction(
+                    icon: Icons.copy_rounded,
+                    tooltip: 'Копировать',
+                    color: theme.brightness == Brightness.dark
+                        ? AppColors.darkMuted
+                        : AppColors.lightMuted,
+                    onTap: () async {
+                      await Clipboard.setData(
+                        ClipboardData(text: message.content),
+                      );
+                      AppFeedback.light();
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Скопировано')),
+                      );
+                    },
+                  ),
+                _IconAction(
+                  icon: Icons.edit_outlined,
+                  tooltip: 'Редактировать',
+                  color: theme.brightness == Brightness.dark
+                      ? AppColors.darkMuted
+                      : AppColors.lightMuted,
+                  onTap: () {
+                    AppFeedback.selection();
+                    onEdit!();
+                  },
+                ),
+              ],
             ),
         ],
       ),
@@ -289,7 +385,7 @@ class _AssistantMessage extends StatelessWidget {
           if (message.status == MessageStatus.error)
             _ErrorBlock(message: message, onRegenerate: onRegenerate)
           else if (hasContent)
-            _Markdown(
+            AssistantMarkdown(
               text: message.content,
               citations: message.citations,
               streaming: isStreamingThis,
@@ -411,8 +507,9 @@ class _ArrowButton extends StatelessWidget {
   }
 }
 
-class _Markdown extends StatelessWidget {
-  const _Markdown({
+class AssistantMarkdown extends StatelessWidget {
+  const AssistantMarkdown({
+    super.key,
     required this.text,
     required this.citations,
     required this.streaming,
@@ -424,21 +521,13 @@ class _Markdown extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
-    if (streaming) {
-      // Пока идёт стрим, не парсим markdown на каждом тике: это самая
-      // дорогая операция для длинных ответов. Markdown отрендерится один
-      // раз после завершения (status done).
-      return SelectableText(
-        text,
-        style: theme.textTheme.bodyMedium?.copyWith(fontSize: 15, height: 1.5),
-      );
-    }
-
+    // Markdown рендерится и во время стрима: иначе пользователь видит
+    // сырые `**звёздочки**` до самого конца ответа. Контроллер обновляет
+    // живой текст не чаще 10 раз в секунду, поэтому парсинг не лагает.
     return MarkdownWithMath(
       data: _withCitationMarkers(text, citations),
-      styleSheet: _styleSheet(context),
+      styleSheet: buildChatMarkdownStyleSheet(context),
+      selectable: !streaming,
     );
   }
 
@@ -492,50 +581,52 @@ class _Markdown extends StatelessWidget {
     if (number >= 0 && number <= 9) return digits[number];
     return number.toString();
   }
+}
 
-  MarkdownStyleSheet _styleSheet(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final muted = isDark ? AppColors.darkMuted : AppColors.lightMuted;
+/// Стиль markdown для ответов ассистента.
+///
+/// Вынесен из виджета, чтобы тест мог проверить отсутствие
+/// `codeblockDecoration` (двойной рамки вокруг блока кода).
+MarkdownStyleSheet buildChatMarkdownStyleSheet(BuildContext context) {
+  final theme = Theme.of(context);
+  final isDark = theme.brightness == Brightness.dark;
+  final muted = isDark ? AppColors.darkMuted : AppColors.lightMuted;
 
-    return MarkdownStyleSheet(
-      p: theme.textTheme.bodyMedium?.copyWith(fontSize: 15, height: 1.5),
-      h1: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
-      h2: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
-      h3: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
-      a: const TextStyle(color: AppColors.accent),
-      em: const TextStyle(fontStyle: FontStyle.italic),
-      strong: const TextStyle(fontWeight: FontWeight.w700),
-      blockSpacing: 10,
-      listIndent: 22,
-      listBullet: theme.textTheme.bodyMedium,
-      blockquote: theme.textTheme.bodyMedium?.copyWith(color: muted),
-      blockquoteDecoration: BoxDecoration(
-        border: Border(
-          left: BorderSide(
-            color: AppColors.accent.withValues(alpha: 0.6),
-            width: 3,
-          ),
+  return MarkdownStyleSheet(
+    p: theme.textTheme.bodyMedium?.copyWith(fontSize: 15, height: 1.5),
+    h1: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
+    h2: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+    h3: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+    a: const TextStyle(color: AppColors.accent),
+    em: const TextStyle(fontStyle: FontStyle.italic),
+    strong: const TextStyle(fontWeight: FontWeight.w700),
+    blockSpacing: 10,
+    listIndent: 22,
+    listBullet: theme.textTheme.bodyMedium,
+    blockquote: theme.textTheme.bodyMedium?.copyWith(color: muted),
+    blockquoteDecoration: BoxDecoration(
+      border: Border(
+        left: BorderSide(
+          color: AppColors.accent.withValues(alpha: 0.6),
+          width: 3,
         ),
       ),
-      blockquotePadding: const EdgeInsets.only(left: 12, top: 2, bottom: 2),
-      code: TextStyle(
-        fontFamily: 'monospace',
-        fontSize: 13.5,
-        backgroundColor: theme.colorScheme.surfaceContainerHighest,
-        color: isDark ? const Color(0xFFE6D9A2) : const Color(0xFF8A3B00),
-      ),
-      codeblockDecoration: BoxDecoration(
-        color: isDark ? const Color(0xFF111317) : const Color(0xFFF4F6F9),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: theme.dividerColor),
-      ),
-      codeblockPadding: const EdgeInsets.all(12),
-      horizontalRuleDecoration: BoxDecoration(
-        border: Border(top: BorderSide(color: theme.dividerColor)),
-      ),
-    );
-  }
+    ),
+    blockquotePadding: const EdgeInsets.only(left: 12, top: 2, bottom: 2),
+    code: TextStyle(
+      fontFamily: 'monospace',
+      fontSize: 13.5,
+      backgroundColor: theme.colorScheme.surfaceContainerHighest,
+      color: isDark ? const Color(0xFFE6D9A2) : const Color(0xFF8A3B00),
+    ),
+    // Рамку и фон блока кода рисует CodeBlockBuilder из code_block.dart.
+    // Если оставить decoration и здесь, flutter_markdown_plus обернёт
+    // `pre` ещё одним Container — получится двойная рамка.
+    codeblockPadding: const EdgeInsets.all(12),
+    horizontalRuleDecoration: BoxDecoration(
+      border: Border(top: BorderSide(color: theme.dividerColor)),
+    ),
+  );
 }
 
 class _Sources extends StatelessWidget {

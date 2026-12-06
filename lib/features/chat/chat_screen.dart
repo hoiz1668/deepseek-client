@@ -30,17 +30,129 @@ class ChatScreen extends StatefulWidget {
   State<ChatScreen> createState() => _ChatScreenState();
 }
 
-class _ChatScreenState extends State<ChatScreen> {
+class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   final _textController = TextEditingController();
+  final _scroll = ScrollController();
   bool _listening = false;
   bool _micRationaleShown = false;
   String _baseText = '';
 
+  /// Пользователь находится у нижней кромки — новые токены можно
+  /// докручивать. Если он ушёл читать историю, автоскролл выключается.
+  bool _follow = true;
+  bool _autoScrolling = false;
+  int _autoScrollGeneration = 0;
+  bool _scrollScheduled = false;
+  bool _initialScrollDone = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    widget.controller.addListener(_onContentChanged);
+    widget.controller.liveDraft.addListener(_onContentChanged);
+    _scroll.addListener(_onScroll);
+    _scheduleScrollSync();
+  }
+
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    widget.controller.removeListener(_onContentChanged);
+    widget.controller.liveDraft.removeListener(_onContentChanged);
+    _scroll.removeListener(_onScroll);
+    _scroll.dispose();
     widget.services.voice.stop();
     _textController.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeMetrics() {
+    // Клавиатура меняет высоту вьюпорта: если пользователь был внизу,
+    // остаёмся внизу, а не оставляем его посреди истории.
+    _scheduleScrollSync();
+  }
+
+  void _onContentChanged() => _scheduleScrollSync();
+
+  void _scheduleScrollSync() {
+    if (_scrollScheduled || !mounted) return;
+    _scrollScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _scrollScheduled = false;
+      if (mounted) _syncToBottom();
+    });
+  }
+
+  void _onScroll() {
+    if (!_scroll.hasClients || _autoScrolling) return;
+    final position = _scroll.position;
+    final atBottom = position.maxScrollExtent - position.pixels <= 32;
+    if (atBottom == _follow) return;
+    setState(() => _follow = atBottom);
+  }
+
+  void _syncToBottom({bool animate = true}) {
+    if (!_scroll.hasClients) return;
+    final position = _scroll.position;
+    final max = position.maxScrollExtent;
+
+    if (!_initialScrollDone) {
+      if (max <= 0) return;
+      _initialScrollDone = true;
+      _scroll.jumpTo(max);
+      return;
+    }
+    if (!_follow) return;
+    final delta = (max - position.pixels).abs();
+    if (delta < 0.5) return;
+
+    final generation = ++_autoScrollGeneration;
+    _autoScrolling = true;
+    if (!animate) {
+      _autoScrolling = false;
+      _scroll.jumpTo(max);
+      return;
+    }
+    _scroll
+        .animateTo(
+          max,
+          // Большие скачки (раскрылась панель размышлений) прокручиваем
+          // плавнее, чем добавление пары строк.
+          duration: Duration(milliseconds: (delta / 4).clamp(140, 400).round()),
+          curve: Curves.easeOutCubic,
+        )
+        .whenComplete(() {
+          if (generation != _autoScrollGeneration) return;
+          _autoScrolling = false;
+        });
+  }
+
+  void _scrollToBottom() {
+    setState(() => _follow = true);
+    if (!_scroll.hasClients) return;
+    final generation = ++_autoScrollGeneration;
+    _autoScrolling = true;
+    _scroll
+        .animateTo(
+          _scroll.position.maxScrollExtent,
+          duration: const Duration(milliseconds: 260),
+          curve: Curves.easeOutCubic,
+        )
+        .whenComplete(() {
+          if (generation != _autoScrollGeneration) return;
+          _autoScrolling = false;
+        });
+  }
+
+  bool _onScrollStart(ScrollStartNotification notification) {
+    // Пользователь начал тянуть список вверх — прекращаем автоскролл.
+    if (notification.dragDetails == null) return false;
+    _autoScrollGeneration++;
+    _autoScrolling = false;
+    if (_follow) setState(() => _follow = false);
+    return false;
   }
 
   Future<void> _toggleMic() async {
@@ -108,6 +220,49 @@ class _ChatScreenState extends State<ChatScreen> {
     }
     _baseText = _textController.text.trim();
     setState(() => _listening = true);
+  }
+
+  void _handleSend(String text) {
+    _follow = true;
+    widget.controller.send(text);
+    _scheduleScrollSync();
+  }
+
+  Future<void> _editMessage(ChatMessage message) async {
+    final controller = TextEditingController(text: message.content);
+    final result = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Редактировать сообщение'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          minLines: 1,
+          maxLines: 8,
+          textCapitalization: TextCapitalization.sentences,
+          keyboardType: TextInputType.multiline,
+          decoration: const InputDecoration(
+            hintText: 'Текст сообщения',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Отмена'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, controller.text),
+            child: const Text('Отправить'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (result == null || !mounted) return;
+    _follow = true;
+    await widget.controller.editMessage(message.id, result);
+    _scheduleScrollSync();
   }
 
   Future<void> _resolveTool(
@@ -314,71 +469,106 @@ class _ChatScreenState extends State<ChatScreen> {
             Expanded(
               child: messages.isEmpty
                   ? _Welcome(
-                      onPick: controller.send,
+                      onPick: _handleSend,
                       thinking: controller.conversation.thinking,
                     )
-                  : ListView.builder(
-                      reverse: true,
-                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-                      itemCount: messages.length,
-                      itemBuilder: (context, index) {
-                        final message = messages[messages.length - 1 - index];
-                        final isLast = index == 0;
-                        final variants = controller.branchCount(message.id);
+                  : Stack(
+                      children: [
+                        NotificationListener<ScrollStartNotification>(
+                          onNotification: _onScrollStart,
+                          child: ListView.builder(
+                            controller: _scroll,
+                            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                            keyboardDismissBehavior:
+                                ScrollViewKeyboardDismissBehavior.onDrag,
+                            itemCount: messages.length,
+                            itemBuilder: (context, index) {
+                              final message = messages[index];
+                              final isLast = index == messages.length - 1;
+                              final variants = controller.branchCount(
+                                message.id,
+                              );
 
-                        Widget buildMessageView(ChatMessage current) {
-                          return MessageView(
-                            message: current,
-                            streaming: controller.streaming,
-                            settings: controller.settings,
-                            tts: widget.services.tts,
-                            liveToolCalls: controller.liveToolCalls,
-                            variantCount: variants,
-                            variantIndex: variants > 1
-                                ? controller.branchIndex(current.id)
-                                : 0,
-                            onSwitchVariant: variants > 1
-                                ? (delta) =>
-                                      controller.switchBranch(current.id, delta)
-                                : null,
-                            onResolveTool: (call, allow) =>
-                                _resolveTool(current, call, allow),
-                            onShareText: (text) => SharePlus.instance.share(
-                              ShareParams(text: text),
-                            ),
-                            onRegenerate:
-                                isLast &&
-                                    current.role == MessageRole.assistant &&
-                                    !controller.streaming
-                                ? controller.regenerate
-                                : null,
-                          );
-                        }
+                              Widget buildMessageView(ChatMessage current) {
+                                return MessageView(
+                                  message: current,
+                                  streaming: controller.streaming,
+                                  settings: controller.settings,
+                                  tts: widget.services.tts,
+                                  liveToolCalls: controller.liveToolCalls,
+                                  variantCount: variants,
+                                  variantIndex: variants > 1
+                                      ? controller.branchIndex(current.id)
+                                      : 0,
+                                  onSwitchVariant: variants > 1
+                                      ? (delta) {
+                                          setState(() => _follow = true);
+                                          controller.switchBranch(
+                                            current.id,
+                                            delta,
+                                          );
+                                          _scheduleScrollSync();
+                                        }
+                                      : null,
+                                  onEdit:
+                                      current.role == MessageRole.user &&
+                                          !controller.streaming
+                                      ? () => _editMessage(current)
+                                      : null,
+                                  onResolveTool: (call, allow) =>
+                                      _resolveTool(current, call, allow),
+                                  onShareText: (text) => SharePlus.instance
+                                      .share(ShareParams(text: text)),
+                                  onRegenerate:
+                                      isLast &&
+                                          current.role ==
+                                              MessageRole.assistant &&
+                                          !controller.streaming
+                                      ? () {
+                                          setState(() => _follow = true);
+                                          controller.regenerate();
+                                          _scheduleScrollSync();
+                                        }
+                                      : null,
+                                );
+                              }
 
-                        if (message.status == MessageStatus.streaming) {
-                          // Перестраивается только активный пузырь, а не
-                          // весь список и исторические markdown-сообщения.
-                          return ValueListenableBuilder<StreamingDraft?>(
-                            key: ValueKey(message.id),
-                            valueListenable: controller.liveDraft,
-                            builder: (context, draft, _) {
-                              final current =
-                                  draft != null && draft.messageId == message.id
-                                  ? message.copyWith(
-                                      content: draft.content,
-                                      reasoning: draft.reasoning,
-                                    )
-                                  : message;
-                              return buildMessageView(current);
+                              if (message.status == MessageStatus.streaming) {
+                                // Перестраивается только активный пузырь, а
+                                // не весь список и исторические сообщения.
+                                return ValueListenableBuilder<StreamingDraft?>(
+                                  key: ValueKey(message.id),
+                                  valueListenable: controller.liveDraft,
+                                  builder: (context, draft, _) {
+                                    final current =
+                                        draft != null &&
+                                            draft.messageId == message.id
+                                        ? message.copyWith(
+                                            content: draft.content,
+                                            reasoning: draft.reasoning,
+                                          )
+                                        : message;
+                                    return buildMessageView(current);
+                                  },
+                                );
+                              }
+
+                              return KeyedSubtree(
+                                key: ValueKey(message.id),
+                                child: buildMessageView(message),
+                              );
                             },
-                          );
-                        }
-
-                        return KeyedSubtree(
-                          key: ValueKey(message.id),
-                          child: buildMessageView(message),
-                        );
-                      },
+                          ),
+                        ),
+                        if (!_follow && messages.isNotEmpty)
+                          Positioned(
+                            right: 8,
+                            bottom: 6,
+                            child: _ScrollToBottomButton(
+                              onTap: _scrollToBottom,
+                            ),
+                          ),
+                      ],
                     ),
             ),
             if (streamingIndex == -1 && controller.conversationError != null)
@@ -407,10 +597,11 @@ class _ChatScreenState extends State<ChatScreen> {
               streaming: controller.streaming,
               uploading: controller.uploading,
               attachments: controller.pendingAttachments,
+              uploads: controller.pendingUploads,
               controller: _textController,
               listening: _listening,
               onMicTap: _toggleMic,
-              onSend: controller.send,
+              onSend: _handleSend,
               onStop: controller.stop,
               onThinkingChanged: controller.setThinking,
               onModelChanged: controller.setModel,
@@ -532,6 +723,33 @@ class _Suggestion extends StatelessWidget {
             ),
           ),
           child: Text(text, style: theme.textTheme.bodySmall),
+        ),
+      ),
+    );
+  }
+}
+
+class _ScrollToBottomButton extends StatelessWidget {
+  const _ScrollToBottomButton({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Material(
+      color: theme.colorScheme.surfaceContainerHighest,
+      shape: CircleBorder(side: BorderSide(color: theme.dividerColor)),
+      elevation: 2,
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: () {
+          AppFeedback.light();
+          onTap();
+        },
+        child: const Padding(
+          padding: EdgeInsets.all(8),
+          child: Icon(Icons.arrow_downward_rounded, size: 20),
         ),
       ),
     );

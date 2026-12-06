@@ -4,6 +4,34 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.0] — 2026-12-06
+
+### Added
+
+- Editing your own messages: long-press a user bubble or tap the pencil icon.
+  The edited message becomes a new branch, so the previous version stays
+  available through the variant switcher.
+- Editable system prompt in Settings with a tools placeholder, a "restore
+  default" action and an option to disable it completely. The prompt is sent
+  before every request and describes only the tools that are actually enabled.
+- Currency rate mirrors: `open.er-api.com`, two `currency-api` mirrors
+  (Cloudflare Pages and jsDelivr) and the Bank of Russia daily rates. The
+  Sources line in Settings shows which provider was used.
+
+### Fixed
+
+- Code blocks no longer have a double border: `flutter_markdown_plus` added its
+  own `pre` decoration on top of the custom code block.
+- The chat no longer jumps to the bottom when an answer starts. The list now
+  follows new tokens smoothly only while you are near the bottom; scrolling up
+  stops the auto-follow and shows a "jump to latest" button.
+- Markdown is rendered during streaming as well, so `**bold**` and other markup
+  appear formatted immediately instead of staying raw until the answer ends.
+- Attachment uploads show a properly sized thumbnail chip with a small progress
+  spinner instead of an oversized spinner next to an empty strip.
+- The system prompt now nudges the model to call tools for time, maths and
+  real-time data instead of inventing answers.
+
 ## [2.1.0] — 2026-12-06
 
 ### Added

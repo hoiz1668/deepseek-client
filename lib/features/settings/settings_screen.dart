@@ -14,6 +14,7 @@ import '../../core/errors/friendly_error.dart';
 import '../../core/feedback/app_feedback.dart';
 import '../../core/legal/legal_links.dart';
 import '../../core/network/safe_link_launcher.dart';
+import '../../core/prompts/system_prompt.dart';
 import '../../core/storage/attachment_file_cleaner.dart';
 import '../../core/storage/settings_controller.dart';
 import '../../core/text/plural.dart';
@@ -223,6 +224,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     }
   }
 
+  String _systemPromptPreview(SettingsController settings) {
+    final prompt = settings.systemPrompt.trim();
+    if (prompt.isEmpty) return 'Отключён — модель не получает инструкций';
+    final compact = prompt.replaceAll(RegExp(r'\s+'), ' ');
+    final suffix = settings.systemPromptIsDefault ? ' · по умолчанию' : '';
+    if (compact.length <= 120) return '$compact$suffix';
+    return '${compact.substring(0, 120)}…$suffix';
+  }
+
   String _rateLine(SettingsController settings) {
     if (settings.currency == 'USD') return 'Курсы валют';
     final rate = rateFor(settings.currency, settings.rates);
@@ -237,6 +247,95 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     if (diff.inHours < 1) return 'Обновлено ${diff.inMinutes} мин назад';
     if (diff.inDays < 1) return 'Обновлено ${diff.inHours} ч назад';
     return 'Обновлено ${diff.inDays} дн назад';
+  }
+
+  Future<void> _editSystemPrompt() async {
+    final settings = _services.settings;
+    final controller = TextEditingController(text: settings.systemPrompt);
+    final messenger = ScaffoldMessenger.of(context);
+    final result = await showDialog<String>(
+      context: context,
+      builder: (context) {
+        final theme = Theme.of(context);
+        final height = (MediaQuery.sizeOf(context).height * 0.42)
+            .clamp(180.0, 360.0)
+            .toDouble();
+        return AlertDialog(
+          title: const Text('Системный промт'),
+          content: SizedBox(
+            width: 420,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Инструкция отправляется модели перед каждым запросом. '
+                  'Плейсхолдер $kSystemPromptToolsPlaceholder заменится '
+                  'списком включённых инструментов. Пустое поле отключает '
+                  'системный промт.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurface.withValues(alpha: 0.65),
+                    height: 1.4,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  height: height,
+                  child: TextField(
+                    controller: controller,
+                    expands: true,
+                    maxLines: null,
+                    minLines: null,
+                    textAlignVertical: TextAlignVertical.top,
+                    keyboardType: TextInputType.multiline,
+                    style: const TextStyle(fontSize: 13, height: 1.4),
+                    decoration: const InputDecoration(
+                      alignLabelWithHint: true,
+                      hintText: 'Ты — DeepChat…',
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Отмена'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(context, kDefaultSystemPrompt),
+              child: const Text('Исходный'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, controller.text),
+              child: const Text('Сохранить'),
+            ),
+          ],
+        );
+      },
+    );
+    controller.dispose();
+    if (result == null || !mounted) return;
+    await settings.setSystemPrompt(result.trim());
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          result.trim().isEmpty
+              ? 'Системный промт отключён'
+              : 'Системный промт сохранён',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _resetSystemPrompt() async {
+    final settings = _services.settings;
+    await settings.resetSystemPrompt();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Системный промт восстановлен')),
+    );
   }
 
   Future<void> _refreshRates() async {
@@ -599,6 +698,52 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ),
             ),
             const SizedBox(height: 20),
+            const _SectionTitle('Системный промт'),
+            _Card(
+              child: Column(
+                children: [
+                  ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.terminal, size: 20),
+                    title: const Text('Инструкция для модели'),
+                    subtitle: Text(
+                      _systemPromptPreview(settings),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    trailing: const Icon(Icons.chevron_right, size: 20),
+                    onTap: () {
+                      AppFeedback.selection();
+                      _editSystemPrompt();
+                    },
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                    child: Row(
+                      children: [
+                        TextButton(
+                          onPressed: () {
+                            AppFeedback.selection();
+                            _editSystemPrompt();
+                          },
+                          child: const Text('Изменить'),
+                        ),
+                        TextButton(
+                          onPressed: settings.systemPromptIsDefault
+                              ? null
+                              : () {
+                                  AppFeedback.selection();
+                                  _resetSystemPrompt();
+                                },
+                          child: const Text('Вернуть исходный'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 20),
             const _SectionTitle('Оформление'),
             _Card(
               child: Padding(
@@ -692,7 +837,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     dense: true,
                     leading: const Icon(Icons.currency_exchange, size: 20),
                     title: Text(_rateLine(settings)),
-                    subtitle: Text(_ratesSubtitle(settings)),
+                    subtitle: Text(
+                      settings.ratesSource == null
+                          ? _ratesSubtitle(settings)
+                          : '${_ratesSubtitle(settings)}\n'
+                                'Источник: ${settings.ratesSource}',
+                    ),
+                    isThreeLine: settings.ratesSource != null,
                     trailing: IconButton(
                       icon: const Icon(Icons.refresh, size: 18),
                       tooltip: 'Обновить курс',
