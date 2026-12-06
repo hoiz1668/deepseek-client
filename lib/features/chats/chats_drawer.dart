@@ -266,6 +266,14 @@ class _ChatsDrawerState extends State<ChatsDrawer> {
                       final conversation = chats.conversations[index];
                       final selected = conversation.id == currentId;
                       final deleting = _deleting.contains(conversation.id);
+                      // У чата без сообщений показываем черновик: он уже
+                      // виден в истории, но иначе строка выглядела бы пустой.
+                      final preview = conversation.preview.isNotEmpty
+                          ? conversation.preview
+                          : conversation.draft.isNotEmpty
+                          ? '${l10n.t('chats.draft')}: '
+                                '${conversation.draft.replaceAll('\n', ' ')}'
+                          : '';
 
                       Widget buildTile() {
                         return Padding(
@@ -296,7 +304,6 @@ class _ChatsDrawerState extends State<ChatsDrawer> {
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: theme.textTheme.bodyMedium?.copyWith(
-                                      fontSize: 14,
                                       fontWeight: selected
                                           ? FontWeight.w600
                                           : FontWeight.w400,
@@ -305,15 +312,14 @@ class _ChatsDrawerState extends State<ChatsDrawer> {
                                 ),
                               ],
                             ),
-                            subtitle: conversation.preview.isEmpty
+                            subtitle: preview.isEmpty
                                 ? null
                                 : Text(
-                                    conversation.preview,
+                                    preview,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: theme.textTheme.bodySmall?.copyWith(
                                       color: muted,
-                                      fontSize: 12,
                                     ),
                                   ),
                             onTap: () => onSelect(conversation.id),
@@ -437,11 +443,11 @@ class _SearchFieldState extends State<_SearchField> {
     return TextField(
       controller: _controller,
       onChanged: _onChanged,
-      style: theme.textTheme.bodySmall?.copyWith(fontSize: 13.5),
+      style: theme.textTheme.bodyMedium,
       decoration: InputDecoration(
         isDense: true,
         hintText: l10n.t('chats.searchHint'),
-        hintStyle: TextStyle(color: muted, fontSize: 13.5),
+        hintStyle: theme.textTheme.bodyMedium?.copyWith(color: muted),
         prefixIcon: Icon(Icons.search, size: 18, color: muted),
         prefixIconConstraints: const BoxConstraints(minWidth: 34),
         suffixIcon: _controller.text.isEmpty

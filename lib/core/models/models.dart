@@ -167,6 +167,7 @@ class Conversation {
     this.webSearch = false,
     this.pinned = false,
     this.preview = '',
+    this.draft = '',
     this.currentMessageId,
   });
 
@@ -182,6 +183,9 @@ class Conversation {
   final bool pinned;
   final String preview;
 
+  /// Неотправленный текст. Нужен для превью в истории до первого сообщения.
+  final String draft;
+
   /// Последнее сообщение текущей ветки.
   final String? currentMessageId;
 
@@ -195,6 +199,7 @@ class Conversation {
     DateTime? updatedAt,
     bool? pinned,
     String? preview,
+    String? draft,
     String? currentMessageId,
   }) {
     return Conversation(
@@ -209,6 +214,7 @@ class Conversation {
       updatedAt: updatedAt ?? this.updatedAt,
       pinned: pinned ?? this.pinned,
       preview: preview ?? this.preview,
+      draft: draft ?? this.draft,
       currentMessageId: currentMessageId ?? this.currentMessageId,
     );
   }
@@ -238,6 +244,7 @@ class Conversation {
     webSearch: (row['web_search'] as int? ?? 0) == 1,
     pinned: (row['pinned'] as int? ?? 0) == 1,
     preview: row['preview'] as String? ?? '',
+    draft: row['draft_text'] as String? ?? '',
     currentMessageId: row['current_message_id'] as String?,
     createdAt: DateTime.fromMillisecondsSinceEpoch(
       row['created_at'] as int? ?? 0,
@@ -263,14 +270,17 @@ class ChatMessage {
     String? attachmentsJson,
     this.blocksJson,
     this.citationsJson,
-    this.usage,
+    TokenUsage? usage,
+    String? usageJson,
     this.variant = 0,
     this.active = true,
     this.toolCallsJson,
     this.toolResultsJson,
     this.parentId,
   }) : _explicitAttachments = attachments,
-       _attachmentsJson = attachmentsJson;
+       _attachmentsJson = attachmentsJson,
+       _explicitUsage = usage,
+       _usageJson = usageJson;
 
   final String id;
   final String conversationId;
@@ -285,6 +295,11 @@ class ChatMessage {
   final List<Attachment>? _explicitAttachments;
   final String? _attachmentsJson;
   List<Attachment>? _attachmentsCache;
+
+  final TokenUsage? _explicitUsage;
+  final String? _usageJson;
+  TokenUsage? _usageCache;
+  bool _usageParsed = false;
 
   /// Вложения, отправленные вместе с этим сообщением. Для сообщений из БД
   /// JSON разбирается лениво: открытие длинного чата не парсит вложения всех
@@ -316,7 +331,16 @@ class ChatMessage {
   final String? citationsJson;
 
   /// Токены и стоимость этого ответа.
-  final TokenUsage? usage;
+  ///
+  /// Как и остальные JSON-поля, разбор откладывается до первого обращения:
+  /// открытие большого чата не должно декодировать `usage_json` у сотен
+  /// исторических ответов.
+  TokenUsage? get usage {
+    if (_usageParsed) return _usageCache;
+    _usageParsed = true;
+    _usageCache = _explicitUsage ?? _parseUsage(_usageJson);
+    return _usageCache;
+  }
 
   /// Номер варианта ответа на этот шаг. 0 — первый.
   final int variant;
@@ -431,7 +455,10 @@ class ChatMessage {
       citationsJson: clearCitationsJson
           ? null
           : (citationsJson ?? this.citationsJson),
-      usage: clearUsage ? null : (usage ?? this.usage),
+      usage: clearUsage ? null : (usage ?? _explicitUsage),
+      usageJson: clearUsage || usage != null || _explicitUsage != null
+          ? null
+          : _usageJson,
       variant: variant ?? this.variant,
       active: active ?? this.active,
       toolCallsJson: clearToolCallsJson
@@ -545,7 +572,7 @@ class ChatMessage {
       attachmentsJson: row['attachments_json'] as String?,
       blocksJson: row['blocks_json'] as String?,
       citationsJson: row['citations_json'] as String?,
-      usage: _parseUsage(row['usage_json'] as String?),
+      usageJson: row['usage_json'] as String?,
       variant: row['variant'] as int? ?? 0,
       active: (row['active'] as int? ?? 1) == 1,
       toolCallsJson: row['tool_calls_json'] as String?,

@@ -13,14 +13,14 @@ class ChatRepository {
   // --- conversations ---
 
   Future<List<Conversation>> conversations() async {
-    // Пустые черновики не показываем в истории: запись остаётся в БД
-    // (нужна для сохранения первого сообщения), но появляется в списке
-    // только вместе с хотя бы одним сообщением.
+    // Пустые черновики без текста не показываем в истории: запись остаётся
+    // в БД (нужна для сохранения первого сообщения), но появляется в
+    // списке вместе с первым сообщением или непустым черновиком.
     final rows = await _db.db.rawQuery(
       'SELECT c.* FROM conversations c '
       'WHERE EXISTS ('
       'SELECT 1 FROM messages m WHERE m.conversation_id = c.id'
-      ') '
+      ') OR COALESCE(c.draft_text, \'\') <> \'\' '
       'ORDER BY c.pinned DESC, c.updated_at DESC',
     );
     return rows.map(Conversation.fromDb).toList();
@@ -33,7 +33,7 @@ class ChatRepository {
       where:
           'NOT EXISTS ('
           'SELECT 1 FROM messages m WHERE m.conversation_id = conversations.id'
-          ')',
+          ') AND COALESCE(draft_text, \'\') = \'\'',
     );
   }
 
@@ -46,6 +46,42 @@ class ChatRepository {
     );
     if (rows.isEmpty) return null;
     return Conversation.fromDb(rows.first);
+  }
+
+  /// Сохраняет неотправленный текст. Не трогает `updated_at`, чтобы
+  /// история не переставлялась при каждом нажатии клавиши.
+  Future<void> saveDraft(String conversationId, String text) async {
+    await _db.db.update(
+      'conversations',
+      {'draft_text': text},
+      where: 'id = ?',
+      whereArgs: [conversationId],
+    );
+  }
+
+  Future<String?> draft(String conversationId) async {
+    final rows = await _db.db.query(
+      'conversations',
+      columns: ['draft_text'],
+      where: 'id = ?',
+      whereArgs: [conversationId],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return rows.first['draft_text'] as String? ?? '';
+  }
+
+  /// Все непустые черновики — для восстановления после перезапуска.
+  Future<Map<String, String>> allDrafts() async {
+    final rows = await _db.db.query(
+      'conversations',
+      columns: ['id', 'draft_text'],
+      where: "COALESCE(draft_text, '') <> ''",
+    );
+    return {
+      for (final row in rows)
+        row['id'] as String: row['draft_text'] as String? ?? '',
+    };
   }
 
   Future<void> saveConversation(Conversation conversation) async {
@@ -376,11 +412,12 @@ class ChatRepository {
       if (match != null) {
         final rows = await _db.db.rawQuery(
           'SELECT DISTINCT c.* FROM conversations c '
-          "WHERE EXISTS ("
+          'WHERE (EXISTS ('
           'SELECT 1 FROM messages m WHERE m.conversation_id = c.id'
-          ') AND ('
+          ") OR COALESCE(c.draft_text, '') <> '') AND ("
           "c.title LIKE ? ESCAPE '\\' "
           "OR c.preview LIKE ? ESCAPE '\\' "
+          "OR c.draft_text LIKE ? ESCAPE '\\' "
           'OR c.id IN ('
           'SELECT conversation_id FROM messages_fts '
           'WHERE messages_fts MATCH ?'
@@ -392,7 +429,7 @@ class ChatRepository {
           ') '
           'ORDER BY c.pinned DESC, c.updated_at DESC '
           'LIMIT 200',
-          [like, like, match, match],
+          [like, like, like, match, match],
         );
         if (rows.isNotEmpty) {
           return rows.map(Conversation.fromDb).toList();
@@ -405,16 +442,17 @@ class ChatRepository {
     final rows = await _db.db.rawQuery(
       "SELECT DISTINCT c.* FROM conversations c "
       'LEFT JOIN messages m ON m.conversation_id = c.id '
-      'WHERE EXISTS ('
+      'WHERE (EXISTS ('
       'SELECT 1 FROM messages e WHERE e.conversation_id = c.id'
-      ') AND ('
+      ") OR COALESCE(c.draft_text, '') <> '') AND ("
       "c.title LIKE ? ESCAPE '\\' "
       "OR c.preview LIKE ? ESCAPE '\\' "
+      "OR c.draft_text LIKE ? ESCAPE '\\' "
       "OR m.content LIKE ? ESCAPE '\\'"
       ') '
       'ORDER BY c.pinned DESC, c.updated_at DESC '
       'LIMIT 200',
-      [like, like, like],
+      [like, like, like, like],
     );
     return rows.map(Conversation.fromDb).toList();
   }

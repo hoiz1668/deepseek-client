@@ -25,6 +25,12 @@ abstract final class AppBreakpoints {
 
   static bool isTablet(Size size) => size.shortestSide >= tabletShortestSide;
 
+  /// В горизонтальном телефоне с открытой клавиатурой (особенно SwiftKey)
+  /// на шапку не остаётся места: composer либо уезжает под клавиатуру, либо
+  /// прячет поле ввода. Пока пользователь печатает, шапку убираем.
+  static bool hideAppBarForKeyboard(Size size, {required bool keyboardOpen}) =>
+      keyboardOpen && !isTablet(size) && size.height < 520;
+
   static bool isExpanded(Size size) => size.width >= expanded;
 
   /// Боковая панель не должна занимать больше ~трети планшета.

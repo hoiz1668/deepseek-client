@@ -29,16 +29,17 @@ A Flutter client that talks to `api.deepseek.com` directly. No account with us, 
 ## Features
 
 - **Streaming chat** with the DeepSeek Chat Completions API (`deepseek-flash`, `deepseek-v4-pro`).
+- **Large chats**: paginated history, “load earlier” keeps your place, instant jump to the latest message, and unsent drafts survive a restart.
 - **Live API health indicator**: green/yellow/red/grey dot driven by real request latency and HTTP status, with a cached `GET /models` probe and network-vs-API distinction.
 - **DeepThink** — `reasoning_content` streamed into a collapsible reasoning panel, with `low` / `high` / `max` effort.
 - **Tactile and sound feedback** with independent switches, Liquid Glass-style press animations, and animated chat deletion.
-- **Adaptive phone and tablet layout**: on tablets the chat list stays visible in a two-pane layout, while the message feed, composer and settings keep a readable width. Phones keep the familiar drawer navigation, and the layout adapts to rotation and large system fonts.
+- **Adaptive phone and tablet layout**: on tablets the chat list stays visible in a two-pane layout, while the message feed, composer and settings keep a readable width. Phones keep the familiar drawer navigation, and the layout adapts to rotation and large system fonts. In phone landscape the app bar steps aside while the keyboard is open, so the input field, tools and send button stay visible even with SwiftKey.
 - **Web search** with citations: server-side `deepseek_web_search` and `deepseek_read_url`, query cards, source list, inline citation links.
-- **Files and photos**: PDF, Word, PowerPoint via layout recognition; text, spreadsheets and ebooks as plain data; images through vision.
+- **Files and photos**: PDF, Word, PowerPoint via layout recognition; text, spreadsheets and ebooks as plain data; images through vision. Files are checked on the device before upload against the DeepSeek size, type and filename limits.
 - **Rich rendering**: markdown, tables, code blocks with a copy button, and native LaTeX formulas.
 - **Token usage and cost** for every reply, estimated from the DeepSeek tariff table of 2026-12-05 with peak/off-peak hours, shown in RUB, USD, CNY or EUR.
 - **Voice input** through the system speech recognition service (depending on the device, audio may be processed in the cloud by that service) and **read aloud** via system TTS.
-- **Local history** in SQLCipher-encrypted SQLite: search by text, rename, pin, animated delete, restore after restart.
+- **Local history** in SQLCipher-encrypted SQLite: search by text, rename, pin, animated delete, restore after restart; unsent drafts are stored in the same encrypted database and survive force-stop.
 - **Message branches**: regenerate keeps previous answers, switch with ‹ 1/2 ›.
 - **Export / import**: a chat as Markdown, the whole history as JSON.
 - **DeepSeek export import**: `deepseek_data-*.zip` up to 1 GB, streamed to disk,
@@ -55,7 +56,7 @@ A Flutter client that talks to `api.deepseek.com` directly. No account with us, 
 2. Allow installing from unknown sources for your file manager.
 3. Open the app, paste your DeepSeek API key and tap **Validate and start**. The UI follows the system language: Russian or English.
 
-> **Upgrading from DeepChat 2.x?** Ownkey Chat 3.0.0 uses a new package id
+> **Upgrading from DeepChat 2.x?** Ownkey Chat 3.x uses a new package id
 > (`io.github.hoiz1668.ownkey`) and does not update the old app automatically.
 > Export history in DeepChat (**Settings → Export to JSON**), then import it in
 > Ownkey Chat (**Settings → Import**). The API key has to be entered again.
@@ -85,6 +86,23 @@ flutter build apk --release
 
 The output is `build/app/outputs/flutter-apk/app-release.apk`.
 
+Debug builds use the `io.github.hoiz1668.ownkey.debug` application id, so they
+can be installed alongside a release build without replacing its data.
+
+### Tests
+
+```bash
+flutter analyze --no-fatal-infos
+flutter test
+```
+
+Device test for large chats (seeds 5 000 messages into the real SQLCipher
+database and checks pagination, scroll anchoring and the long jump):
+
+```bash
+flutter test integration_test/large_chat_seed_test.dart -d <device-id>
+```
+
 ### Signing
 
 Release builds are signed with `android/key.properties` + `android/app/release.jks`, both git-ignored. To keep signing material out of the project tree, the build also looks for `key.properties` + `release.jks` in `OWNKEY_SIGNING_DIR` (default: `~/.ownkey-signing`). There is **no fallback to the debug signature**: `flutter build apk --release` fails if the release keystore is not configured. Debug builds (`flutter build apk --debug`) work without it.
@@ -105,8 +123,8 @@ The release workflow expects these repository secrets:
 Every release is built by GitHub Actions and signed with the same release certificate. The certificate SHA-256 fingerprint is `31e73eb58536b1440284e44121116647600812e6260525e916652af9c249042f`. See [docs/SIGNING.md](docs/SIGNING.md) for the full verification steps and safety rules.
 
 ```bash
-apksigner verify --print-certs ownkey-v3.0.0.apk
-sha256sum ownkey-v3.0.0.apk
+apksigner verify --print-certs ownkey-v3.0.1.apk
+sha256sum ownkey-v3.0.1.apk
 ```
 
 Download APKs only from [GitHub Releases](https://github.com/hoiz1668/deepseek-client/releases/latest). Do not install builds from mirrors or file-sharing sites.

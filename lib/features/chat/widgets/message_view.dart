@@ -563,15 +563,27 @@ class AssistantMarkdown extends StatefulWidget {
 /// сообщения не запускает парсер: это главная причина рывков при прокрутке
 /// длинных чатов.
 final Map<int, Widget> _renderedMarkdown = <int, Widget>{};
-const int _markdownCacheLimit = 12;
-const int _markdownCacheMaxLength = 8000;
+final Map<int, int> _renderedMarkdownChars = <int, int>{};
+int _renderedMarkdownTotalChars = 0;
+const int _markdownCacheLimit = 40;
+const int _markdownCacheMaxLength = 12000;
+const int _markdownCacheMaxTotalChars = 240000;
 
-Widget _rememberMarkdown(int key, Widget widget) {
+Widget _rememberMarkdown(int key, Widget widget, int chars) {
   // Перезапись сдвигает запись в конец: так вытесняется самый старый.
-  _renderedMarkdown.remove(key);
+  final previous = _renderedMarkdown.remove(key);
+  if (previous != null) {
+    _renderedMarkdownTotalChars -= _renderedMarkdownChars.remove(key) ?? 0;
+  }
   _renderedMarkdown[key] = widget;
-  if (_renderedMarkdown.length > _markdownCacheLimit) {
-    _renderedMarkdown.remove(_renderedMarkdown.keys.first);
+  _renderedMarkdownChars[key] = chars;
+  _renderedMarkdownTotalChars += chars;
+  while (_renderedMarkdown.length > _markdownCacheLimit ||
+      _renderedMarkdownTotalChars > _markdownCacheMaxTotalChars) {
+    final oldest = _renderedMarkdown.keys.first;
+    _renderedMarkdown.remove(oldest);
+    _renderedMarkdownTotalChars -= _renderedMarkdownChars.remove(oldest) ?? 0;
+    if (_renderedMarkdown.isEmpty) break;
   }
   return widget;
 }
@@ -605,8 +617,10 @@ class _AssistantMarkdownState extends State<AssistantMarkdown> {
       identityHashCode(theme),
     );
     if (!widget.streaming) {
-      final shared = _renderedMarkdown[cacheKey];
+      final shared = _renderedMarkdown.remove(cacheKey);
       if (shared != null) {
+        // Возвращаем запись в конец, чтобы её не вытеснили следующей.
+        _renderedMarkdown[cacheKey] = shared;
         _cachedText = widget.text;
         _cachedCitations = widget.citations;
         _cachedStreaming = widget.streaming;
@@ -646,7 +660,7 @@ class _AssistantMarkdownState extends State<AssistantMarkdown> {
     // тик, а очень длинные виджеты занимали бы слишком много памяти.
     _cachedWidget =
         !widget.streaming && widget.text.length <= _markdownCacheMaxLength
-        ? _rememberMarkdown(cacheKey, result)
+        ? _rememberMarkdown(cacheKey, result, widget.text.length)
         : result;
     return _cachedWidget!;
   }

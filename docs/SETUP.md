@@ -44,6 +44,23 @@ flutter build appbundle --release                  # AAB для Google Play
 
 Готовый debug-файл: `build\app\outputs\flutter-apk\app-debug.apk`.
 
+Debug-сборка использует `applicationId` `io.github.hoiz1668.ownkey.debug`, поэтому
+ставится рядом с release-версией и не заменяет её данные.
+
+## Тесты
+
+```powershell
+flutter analyze --no-fatal-infos
+flutter test
+```
+
+Device-тест большого чата (5 000 сообщений в реальной SQLCipher-базе, подгрузка,
+сохранение позиции и дальний переход):
+
+```powershell
+flutter test integration_test/large_chat_seed_test.dart -d <id-устройства>
+```
+
 Первая сборка занимает несколько минут: Gradle скачивает зависимости.
 Debug-APK содержит все ABI и отладочные символы, поэтому весит заметно
 больше release-сборки; для распространения используйте `--split-per-abi`

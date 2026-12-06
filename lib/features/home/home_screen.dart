@@ -11,6 +11,7 @@ import '../../core/billing/billing.dart';
 import '../../core/errors/friendly_error.dart';
 import '../../core/feedback/app_feedback.dart';
 import '../../core/models/models.dart';
+import '../../core/storage/draft_autosave.dart';
 import '../../l10n/app_strings.dart';
 import '../chat/chat_controller.dart';
 import '../chat/chat_screen.dart';
@@ -78,9 +79,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   String? _fatalError;
   Future<void> _chatQueue = Future<void>.value();
 
-  /// Неотправленный текст по id чата. Переживает переключение чатов в
-  /// рамках сессии, но не сохраняется на диск.
+  /// Неотправленный текст по id чата. Загружается из зашифрованной БД при
+  /// старте и сохраняется с дебаунсом, поэтому переживает force-stop.
   final Map<String, String> _drafts = {};
+  late final DraftAutosave _draftAutosave;
 
   @override
   void initState() {
@@ -89,6 +91,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     _chats = ChatsController(
       repository: _services.repository,
       settings: _services.settings,
+    );
+    _draftAutosave = DraftAutosave(
+      save: _services.repository.saveDraft,
+      // Короткая пауза перед записью: при force-stop успевает сохраниться
+      // почти всё, но набор текста не превращается в запись на каждый символ.
+      debounce: const Duration(milliseconds: 300),
+      onSaved: (id) {
+        // Черновик пустого чата делает его видимым в истории только после
+        // записи в БД. Обновляем список, если такого чата ещё нет.
+        if (!mounted || _chats.byId(id) != null) return;
+        unawaited(_chats.load());
+      },
     );
     _services.historyRevision.addListener(_onHistoryChanged);
     WidgetsBinding.instance.addObserver(this);
@@ -104,6 +118,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     WidgetsBinding.instance.removeObserver(this);
     _statusTimer?.cancel();
     _services.historyRevision.removeListener(_onHistoryChanged);
+    unawaited(_draftAutosave.dispose());
     _chat?.dispose();
     _chats.dispose();
     super.dispose();
@@ -133,8 +148,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       return;
     }
     if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.detached) {
+        state == AppLifecycleState.detached ||
+        state == AppLifecycleState.inactive) {
       _statusTimer?.cancel();
+      // force-stop не пришлёт paused, но при обычном сворачивании успеваем
+      // сохранить введённый текст.
+      unawaited(_draftAutosave.flush());
     }
   }
 
@@ -190,6 +209,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
   Future<void> _bootstrap() async {
     try {
+      // Черновики поднимаем до уборки и загрузки истории: чат без сообщений
+      // с непустым черновиком не должен удаляться при старте.
+      try {
+        _drafts.addAll(await _services.repository.allDrafts());
+      } catch (_) {}
+      if (!mounted) return;
       // Пустые черновики прошлых запусков не должны копиться в БД и
       // всплывать в истории. Делаем это до открытия нового чата.
       // Уборка не критична: её сбой не должен мешать запуску приложения.
@@ -258,16 +283,20 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   Future<void> _closeEmptyDraft() async {
     final chat = _chat;
     if (chat == null) return;
-    // Удаляем только пустой черновик, созданный в этой сессии и уже
-    // успешно загруженный. `messages.isEmpty` само по себе означает и
-    // «ещё грузится», и «ошибка чтения» — в этих случаях удалять нельзя.
-    if (chat.canDiscardDraft) {
+    await _draftAutosave.flush();
+    // Удаляем только пустой черновик без текста. `messages.isEmpty` само
+    // по себе означает и «ещё грузится», и «ошибка чтения» — в этих
+    // случаях удалять нельзя. Чат с непустым черновиком остаётся в
+    // истории и открывается после перезапуска.
+    final draft = _drafts[chat.conversation.id] ?? '';
+    if (chat.canDiscardDraft && draft.trim().isEmpty) {
       try {
         await _chats.delete(chat.conversation.id);
       } catch (_) {
         // Не удалось удалить пустой черновик — не блокируем переход.
       }
       _drafts.remove(chat.conversation.id);
+      _draftAutosave.forget(chat.conversation.id);
     }
     chat.dispose();
     _chat = null;
@@ -374,6 +403,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       return;
     }
     _drafts.remove(conversation.id);
+    _draftAutosave.forget(conversation.id);
     if (_currentId != conversation.id) return;
     _chat?.dispose();
     _chat = null;
@@ -604,11 +634,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 services: _services,
                 initialDraft: _drafts[chat.conversation.id] ?? '',
                 onDraftChanged: (text) {
+                  final id = chat.conversation.id;
                   if (text.isEmpty) {
-                    _drafts.remove(chat.conversation.id);
+                    _drafts.remove(id);
                   } else {
-                    _drafts[chat.conversation.id] = text;
+                    _drafts[id] = text;
                   }
+                  _draftAutosave.update(id, text);
                 },
               ),
       ),
@@ -650,6 +682,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       );
     }
 
+    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final hideAppBar = AppBreakpoints.hideAppBarForKeyboard(
+      size,
+      keyboardOpen: keyboardOpen,
+    );
     return Scaffold(
       key: _scaffoldKey,
       resizeToAvoidBottomInset: false,
@@ -657,9 +694,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         // Закрытие шторки сбрасывает фильтр поиска.
         if (!opened) _chats.search('');
       },
-      appBar: _buildAppBar(context, showMenu: true),
+      appBar: hideAppBar ? null : _buildAppBar(context, showMenu: true),
       drawer: _buildDrawer(embedded: false),
-      body: _buildBody(),
+      // SafeArea всегда на месте: при скрытии/показе шапки поддерево
+      // ChatScreen не пересоздаётся и не теряет фокус поля ввода.
+      body: SafeArea(top: hideAppBar, bottom: false, child: _buildBody()),
     );
   }
 }

@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 
 import '../../l10n/app_strings.dart';
 import '../models/models.dart';
+import '../files/attachment_rules.dart';
 import 'api_exception.dart';
 
 sealed class ChatEvent {
@@ -377,14 +378,17 @@ class DeepSeekApi {
     final request = http.MultipartRequest('POST', Uri.parse('$baseUrl/files'));
     request.headers['Authorization'] = 'Bearer $apiKey';
     // purpose должен идти до file — multipart-поля отправляются первыми.
-    request.fields['purpose'] = _purposeFor(filename, isImage: isImage);
+    request.fields['purpose'] = AttachmentRules.purposeFor(
+      filename,
+      isImage: isImage,
+    );
     request.files.add(
       await http.MultipartFile.fromPath('file', path, filename: filename),
     );
 
     final response = await client
         .send(request)
-        .timeout(const Duration(minutes: 5));
+        .timeout(AttachmentRules.uploadTimeoutFor(filename));
     final body = await response.stream.bytesToString();
     if (response.statusCode != 200) {
       throw ApiException.fromStatus(response.statusCode, body);
@@ -398,16 +402,6 @@ class DeepSeekApi {
       isImage: isImage,
       localPath: path,
     );
-  }
-
-  static String _purposeFor(String filename, {required bool isImage}) {
-    if (isImage) return 'user_data';
-    final ext = filename.contains('.')
-        ? filename.split('.').last.toLowerCase()
-        : '';
-    const rich = {'pdf', 'doc', 'docx', 'ppt', 'pptx'};
-    if (rich.contains(ext)) return 'rich_layout_recognition';
-    return 'user_data';
   }
 
   static Map<String, dynamic> _payload(ChatTurnRequest request) {

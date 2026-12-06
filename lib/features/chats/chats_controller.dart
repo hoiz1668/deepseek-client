@@ -140,9 +140,13 @@ class ChatsController extends ChangeNotifier {
     _invalidateSearch();
     final index = conversations.indexWhere((c) => c.id == conversation.id);
     if (index == -1) {
-      // Смена модели/DeepThink у пустого черновика не должна добавлять его
-      // в историю: чат появляется там только после первого сообщения.
-      if (conversation.preview.trim().isEmpty) return;
+      // Смена модели/DeepThink у пустого черновика без текста не должна
+      // добавлять его в историю. Чат появляется там после первого сообщения
+      // или после сохранения непустого черновика.
+      if (conversation.preview.trim().isEmpty &&
+          conversation.draft.trim().isEmpty) {
+        return;
+      }
       conversations = [conversation, ...conversations];
     } else {
       conversations = [...conversations]..[index] = conversation;

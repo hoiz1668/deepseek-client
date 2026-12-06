@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart' as plain;
 import 'package:sqflite_sqlcipher/sqflite.dart';
@@ -9,9 +10,25 @@ import 'package:sqflite_sqlcipher/sqflite.dart';
 class AppDatabase {
   AppDatabase._(this.db);
 
+  /// Обёртка для тестов на обычной SQLite (sqflite_common_ffi): схема и
+  /// запросы те же, что в SQLCipher-сборке.
+  @visibleForTesting
+  AppDatabase.forTesting(this.db);
+
   final Database db;
 
-  static const int schemaVersion = 10;
+  @visibleForTesting
+  static Future<void> createSchemaForTesting(Database db) =>
+      _onCreate(db, schemaVersion);
+
+  @visibleForTesting
+  static Future<void> upgradeForTesting(
+    Database db,
+    int oldVersion,
+    int newVersion,
+  ) => _onUpgrade(db, oldVersion, newVersion);
+
+  static const int schemaVersion = 11;
   static const List<String> _databaseSuffixes = [
     '',
     '-journal',
@@ -108,6 +125,7 @@ class AppDatabase {
         web_search INTEGER NOT NULL DEFAULT 0,
         pinned INTEGER NOT NULL DEFAULT 0,
         preview TEXT NOT NULL DEFAULT '',
+        draft_text TEXT NOT NULL DEFAULT '',
         current_message_id TEXT,
         created_at INTEGER NOT NULL,
         updated_at INTEGER NOT NULL
@@ -208,6 +226,14 @@ class AppDatabase {
       await db.execute('DROP TRIGGER IF EXISTS messages_fts_ai');
       await db.execute('DROP TRIGGER IF EXISTS messages_fts_au');
       await _createFts(db);
+    }
+    if (oldVersion < 11) {
+      // Черновик хранится в зашифрованной БД рядом с чатом и переживает
+      // force-stop. Не обновляем updated_at: набор текста не должен
+      // переставлять чаты в истории.
+      await db.execute(
+        "ALTER TABLE conversations ADD COLUMN draft_text TEXT NOT NULL DEFAULT ''",
+      );
     }
   }
 

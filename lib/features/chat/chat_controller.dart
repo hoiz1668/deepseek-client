@@ -10,6 +10,7 @@ import '../../core/api/deepseek_api.dart';
 import '../../core/billing/billing.dart';
 import '../../core/db/chat_repository.dart';
 import '../../core/errors/friendly_error.dart';
+import '../../core/files/attachment_rules.dart';
 import '../../core/models/models.dart';
 import '../../core/prompts/system_prompt.dart';
 import '../../core/storage/key_store.dart';
@@ -123,6 +124,7 @@ class ChatController extends ChangeNotifier {
   Map<String, int> _allIndex = {};
   Map<String, ChatMessage> _byId = {};
   Map<String?, List<ChatMessage>> _children = {};
+  Map<String, int> _pathIndex = {};
   double _totalCostCache = 0;
   int _totalTokensCache = 0;
   bool _usageTotalsLoaded = false;
@@ -275,8 +277,10 @@ class ChatController extends ChangeNotifier {
         hasOlderMessages = false;
         return;
       }
-      _applyAll([...older, ..._all], hasOlder: older.length >= _olderPageSize);
-      await _normalizeStale(_all);
+      _prependOlder(older, hasOlder: older.length >= _olderPageSize);
+      // Нормализуем только новую страницу: старая часть окна уже проверена
+      // при предыдущих подгрузках. Это заметно дешевле на больших чатах.
+      await _normalizeStale(older);
       if (_disposed) return;
     } catch (error) {
       if (!_disposed) {
@@ -309,6 +313,30 @@ class ChatController extends ChangeNotifier {
     _rebuildPath();
   }
 
+  /// Добавляет страницу старых сообщений без полной пересборки дерева.
+  ///
+  /// `_allIndex` пересобираем (индексы сдвигаются на длину страницы), но
+  /// `_byId` и `_children` обновляем только новыми сообщениями. Раньше
+  /// каждая подгрузка заново раскладывала по картам весь загруженный чат.
+  void _prependOlder(List<ChatMessage> older, {required bool hasOlder}) {
+    _all = [...older, ..._all];
+    _allIndex = {for (var i = 0; i < _all.length; i++) _all[i].id: i};
+    for (final message in older) {
+      _byId[message.id] = message;
+      final siblings = _children[message.parentId] ?? <ChatMessage>[];
+      final index = siblings.indexWhere((item) => item.id == message.id);
+      if (index == -1) {
+        siblings.add(message);
+      } else {
+        siblings[index] = message;
+      }
+      siblings.sort(_compareMessages);
+      _children[message.parentId] = siblings;
+    }
+    hasOlderMessages = hasOlder;
+    _rebuildPath();
+  }
+
   void _rebuildPath() {
     var current = conversation.currentMessageId;
     if (current == null || !_byId.containsKey(current)) {
@@ -324,7 +352,11 @@ class ChatController extends ChangeNotifier {
       current = message.parentId;
     }
     messages = path.reversed.toList();
+    _pathIndex = {for (var i = 0; i < messages.length; i++) messages[i].id: i};
   }
+
+  /// Индекс сообщения в текущей ветке для `findChildIndexCallback`.
+  int indexOfMessage(String id) => _pathIndex[id] ?? -1;
 
   String? _deepestLeafId() {
     final roots = _children[null];
@@ -491,6 +523,17 @@ class ChatController extends ChangeNotifier {
       return;
     }
 
+    // Проверяем файл до создания чипа и до сети: иначе сервер сам ответит
+    // 400/413, а пользователь будет ждать и не поймёт, что не так.
+    final problem = await _attachmentProblem(path: path, filename: filename);
+    if (problem != null) {
+      conversationError = problem;
+      _retryAction = ChatRetry.none;
+      _failedUpload = null;
+      _safeNotify();
+      return;
+    }
+
     final uploadId = _uuid.v4();
     pendingUploads = [
       ...pendingUploads,
@@ -535,6 +578,43 @@ class ChatController extends ChangeNotifier {
           .toList();
       uploading = pendingUploads.isNotEmpty;
       _safeNotify();
+    }
+  }
+
+  /// Проверяет лимиты Files API до сети. Возвращает текст ошибки или null.
+  Future<String?> _attachmentProblem({
+    required String path,
+    required String filename,
+  }) async {
+    final int size;
+    try {
+      size = await File(path).length();
+    } catch (_) {
+      // Файл мог исчезнуть между выбором и загрузкой. Пусть upload
+      // покажет свою обычную ошибку.
+      return null;
+    }
+    final problem = AttachmentRules.validate(
+      filename: filename,
+      sizeBytes: size,
+    );
+    if (problem == null) return null;
+    final l10n = AppStrings.current;
+    final language = l10n.locale.languageCode;
+    switch (problem) {
+      case AttachmentProblem.unsupportedType:
+        return l10n.t('chat.attachmentUnsupported', {'name': filename});
+      case AttachmentProblem.nameTooLong:
+        return l10n.t('chat.attachmentNameTooLong');
+      case AttachmentProblem.tooLarge:
+        return l10n.t('chat.attachmentTooLarge', {
+          'name': filename,
+          'size': formatAttachmentSize(size, languageCode: language),
+          'max': formatAttachmentSize(
+            AttachmentRules.maxBytesFor(filename),
+            languageCode: language,
+          ),
+        });
     }
   }
 

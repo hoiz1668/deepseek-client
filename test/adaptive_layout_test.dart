@@ -18,6 +18,28 @@ void main() {
     expect(AppBreakpoints.isExpanded(const Size(1200, 900)), isTrue);
   });
 
+  test('в ландшафте с клавиатурой шапка убирается только на телефоне', () {
+    const phoneLandscape = Size(900, 450);
+    const phonePortrait = Size(450, 900);
+    const tabletLandscape = Size(1200, 800);
+    expect(
+      AppBreakpoints.hideAppBarForKeyboard(phoneLandscape, keyboardOpen: true),
+      isTrue,
+    );
+    expect(
+      AppBreakpoints.hideAppBarForKeyboard(phoneLandscape, keyboardOpen: false),
+      isFalse,
+    );
+    expect(
+      AppBreakpoints.hideAppBarForKeyboard(phonePortrait, keyboardOpen: true),
+      isFalse,
+    );
+    expect(
+      AppBreakpoints.hideAppBarForKeyboard(tabletLandscape, keyboardOpen: true),
+      isFalse,
+    );
+  });
+
   testWidgets('ReadableWidth центрирует и ограничивает контент на планшете', (
     tester,
   ) async {

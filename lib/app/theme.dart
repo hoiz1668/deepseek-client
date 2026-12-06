@@ -155,8 +155,22 @@ class AppTheme {
       onTertiaryContainer: onWarningContainer,
     );
 
-    final textTheme = ThemeData(brightness: brightness).textTheme
+    final baseTextTheme = ThemeData(brightness: brightness).textTheme
         .apply(bodyColor: text, displayColor: text);
+    final textTheme = baseTextTheme.copyWith(
+      bodyMedium: baseTextTheme.bodyMedium?.copyWith(
+        fontSize: 15,
+        height: 1.45,
+      ),
+      bodyLarge: baseTextTheme.bodyLarge?.copyWith(fontSize: 16, height: 1.45),
+      bodySmall: baseTextTheme.bodySmall?.copyWith(
+        fontSize: 12.5,
+        height: 1.35,
+      ),
+      titleMedium: baseTextTheme.titleMedium?.copyWith(
+        fontWeight: FontWeight.w600,
+      ),
+    );
     final overlayStyle =
         (isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark)
             .copyWith(
@@ -173,13 +187,7 @@ class AppTheme {
       colorScheme: scheme,
       scaffoldBackgroundColor: background,
       canvasColor: background,
-      textTheme: textTheme.copyWith(
-        bodyMedium: textTheme.bodyMedium?.copyWith(fontSize: 15, height: 1.45),
-        bodyLarge: textTheme.bodyLarge?.copyWith(fontSize: 16, height: 1.45),
-        titleMedium: textTheme.titleMedium?.copyWith(
-          fontWeight: FontWeight.w600,
-        ),
-      ),
+      textTheme: textTheme,
       dividerColor: border,
       appBarTheme: AppBarTheme(
         backgroundColor: background,
@@ -206,9 +214,18 @@ class AppTheme {
           side: BorderSide(color: border),
         ),
       ),
+      listTileTheme: ListTileThemeData(
+        // Один размер для всех меню, настроек и шторок. Локальные
+        // fontSize в отдельных экранах приводили к разнобою.
+        titleTextStyle: textTheme.bodyMedium?.copyWith(
+          fontWeight: FontWeight.w500,
+        ),
+        subtitleTextStyle: textTheme.bodySmall?.copyWith(color: muted),
+      ),
       popupMenuTheme: PopupMenuThemeData(
         color: surfaceAlt,
         surfaceTintColor: Colors.transparent,
+        textStyle: textTheme.bodyMedium,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(14),
           side: BorderSide(color: border),

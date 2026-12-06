@@ -12,6 +12,7 @@ import '../../app/widgets/adaptive_layout.dart';
 import '../../app/widgets/press_scale.dart';
 import '../../core/errors/friendly_error.dart';
 import '../../core/feedback/app_feedback.dart';
+import '../../core/files/attachment_rules.dart';
 import '../../core/models/models.dart';
 import '../../core/tools/client_tools.dart';
 import '../../l10n/app_strings.dart';
@@ -56,7 +57,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   bool _autoScrolling = false;
   int _autoScrollGeneration = 0;
   bool _scrollScheduled = false;
-  bool _initialScrollDone = false;
 
   @override
   void initState() {
@@ -108,25 +108,28 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   void _onScroll() {
     if (!_scroll.hasClients || _autoScrolling) return;
     final position = _scroll.position;
-    final atBottom = position.maxScrollExtent - position.pixels <= 32;
+    // Список перевёрнут: 0 — это низ, последнее сообщение.
+    final atBottom = position.pixels <= 32;
     if (atBottom == _follow) return;
     setState(() => _follow = atBottom);
   }
 
   void _syncToBottom({bool animate = true}) {
     if (!_scroll.hasClients) return;
+    if (!_follow) return;
     final position = _scroll.position;
-    final max = position.maxScrollExtent;
-
-    if (!_initialScrollDone) {
-      if (max <= 0) return;
-      _initialScrollDone = true;
-      _scroll.jumpTo(max);
+    // Перевёрнутый список: низ — это offset 0, а не maxScrollExtent.
+    final delta = position.pixels.abs();
+    if (delta < 0.5) return;
+    // Раскрытая панель размышлений или очень длинный ответ могут дать
+    // скачок на несколько экранов. Анимировать такой путь через весь
+    // список дорого: Flutter строит промежуточные сообщения и парсит
+    // markdown. В этом случае прыгаем сразу.
+    if (delta > position.viewportDimension * 4) {
+      _autoScrolling = false;
+      _scroll.jumpTo(0);
       return;
     }
-    if (!_follow) return;
-    final delta = (max - position.pixels).abs();
-    if (delta < 0.5) return;
     // Не перезапускаем анимацию на каждом тике стрима: иначе она
     // отменяется каждые ~90 мс и список дёргается.
     if (_autoScrolling) return;
@@ -135,12 +138,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _autoScrolling = true;
     if (!animate) {
       _autoScrolling = false;
-      _scroll.jumpTo(max);
+      _scroll.jumpTo(0);
       return;
     }
     _scroll
         .animateTo(
-          max,
+          0,
           // Большие скачки (раскрылась панель размышлений) прокручиваем
           // плавнее, чем добавление пары строк.
           duration: Duration(milliseconds: (delta / 4).clamp(140, 400).round()),
@@ -156,11 +159,24 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   void _scrollToBottom() {
     setState(() => _follow = true);
     if (!_scroll.hasClients) return;
+    final position = _scroll.position;
+    // Перевёрнутый список: низ — это offset 0.
+    final distance = position.pixels.abs();
+    // Дальний переход не анимируем: иначе Flutter проезжает через все
+    // промежуточные сообщения и парсит их markdown. Короткий переход
+    // оставляем плавным.
+    if (distance > position.viewportDimension * 4) {
+      _autoScrollGeneration++;
+      _autoScrolling = false;
+      _scroll.jumpTo(0);
+      _scheduleScrollSync();
+      return;
+    }
     final generation = ++_autoScrollGeneration;
     _autoScrolling = true;
     _scroll
         .animateTo(
-          _scroll.position.maxScrollExtent,
+          0,
           duration: const Duration(milliseconds: 260),
           curve: Curves.easeOutCubic,
         )
@@ -455,15 +471,13 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     try {
       final files = await FilePicker.pickFiles();
       if (files.isEmpty) return;
-      const imageExtensions = {'jpg', 'jpeg', 'png', 'gif', 'webp'};
       for (final file in files) {
         final path = file.path;
         if (path == null) continue;
-        final extension = (file.extension ?? '').toLowerCase();
         await widget.controller.addAttachment(
           path: path,
           filename: file.name,
-          isImage: imageExtensions.contains(extension),
+          isImage: AttachmentRules.isImage(file.name),
         );
       }
     } catch (error) {
@@ -533,6 +547,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                                 onNotification: _onScrollStart,
                                 child: ListView.builder(
                                   controller: _scroll,
+                                  // Чат перевёрнут: новые сообщения внизу,
+                                  // offset 0 — это низ. При подгрузке старых
+                                  // сообщений они добавляются сверху, а offset
+                                  // не меняется: видимое сообщение остаётся на
+                                  // месте без ручной коррекции.
+                                  reverse: true,
                                   padding: EdgeInsets.fromLTRB(
                                     horizontalPadding,
                                     12,
@@ -541,21 +561,32 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                                   ),
                                   keyboardDismissBehavior:
                                       ScrollViewKeyboardDismissBehavior.onDrag,
+                                  // После вставки старых сообщений индексы
+                                  // сдвигаются. Без этого callback Flutter
+                                  // считает ключи изменившимися и заново
+                                  // строит видимые элементы.
+                                  findChildIndexCallback: (key) {
+                                    if (key is! ValueKey<String>) return null;
+                                    final chronological = controller
+                                        .indexOfMessage(key.value);
+                                    if (chronological < 0) return null;
+                                    return messages.length - 1 - chronological;
+                                  },
                                   itemCount:
                                       messages.length +
                                       (controller.hasOlderMessages ? 1 : 0),
                                   itemBuilder: (context, index) {
+                                    // В перевёрнутом списке последний элемент
+                                    // визуально находится сверху.
                                     if (controller.hasOlderMessages &&
-                                        index == 0) {
+                                        index == messages.length) {
                                       return _LoadOlderTile(
                                         loading: controller.loadingOlder,
                                         onTap: controller.loadOlder,
                                       );
                                     }
                                     final messageIndex =
-                                        controller.hasOlderMessages
-                                        ? index - 1
-                                        : index;
+                                        messages.length - 1 - index;
                                     final message = messages[messageIndex];
                                     final isLast =
                                         messageIndex == messages.length - 1;

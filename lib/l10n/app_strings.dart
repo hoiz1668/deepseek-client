@@ -216,6 +216,13 @@ const Map<String, Map<String, String>> _strings = {
     'chat.takePhoto': 'Сделать фото',
     'chat.fileTooBig':
         'Файл слишком большой для передачи модели (максимум 512 КБ).',
+    'chat.attachmentTooLarge':
+        'Файл «{name}» весит {size}, а для этого типа поддерживается до {max}.',
+    'chat.attachmentUnsupported':
+        'Формат файла «{name}» не поддерживается. Прикрепите PDF, Word, '
+        'PowerPoint, таблицу, текст, книгу или изображение.',
+    'chat.attachmentNameTooLong':
+        'Слишком длинное имя файла. Сократите его до 512 байт.',
     'chat.sendFileTitle': 'Отправить файл в DeepSeek?',
     'chat.sendFileBody':
         'Файл «{name}» ({chars} символов). Модели будет передано до 120 000 '
@@ -337,6 +344,7 @@ const Map<String, Map<String, String>> _strings = {
     'chats.actions': 'Действия с чатом',
     'chats.clearSearch': 'Очистить поиск',
     'chats.newChat': 'Новый чат',
+    'chats.draft': 'Черновик',
 
     // --------------------------------------------------------------- settings
     'settings.title': 'Настройки',
@@ -793,6 +801,13 @@ const Map<String, Map<String, String>> _strings = {
     'chat.photoGallery': 'Photo from gallery',
     'chat.takePhoto': 'Take a photo',
     'chat.fileTooBig': 'The file is too large for the model (512 KB max).',
+    'chat.attachmentTooLarge':
+        'The file "{name}" is {size}; the limit for this type is {max}.',
+    'chat.attachmentUnsupported':
+        'The file type "{name}" is not supported. Attach a PDF, Word, '
+        'PowerPoint, spreadsheet, text, book or image.',
+    'chat.attachmentNameTooLong':
+        'The file name is too long. Shorten it to 512 bytes.',
     'chat.sendFileTitle': 'Send file to DeepSeek?',
     'chat.sendFileBody':
         'File "{name}" ({chars} characters). Up to 120,000 characters will be '
@@ -919,6 +934,7 @@ const Map<String, Map<String, String>> _strings = {
     'chats.actions': 'Chat actions',
     'chats.clearSearch': 'Clear search',
     'chats.newChat': 'New chat',
+    'chats.draft': 'Draft',
 
     // --------------------------------------------------------------- settings
     'settings.title': 'Settings',
