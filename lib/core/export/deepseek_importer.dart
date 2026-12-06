@@ -40,10 +40,11 @@ class DeepSeekImporter {
   /// Ограничения защищают от zip-бомб и переполнения диска, но допускают
   /// большие официальные экспорты DeepSeek с фотографиями.
   ///
-  /// Лимиты рассчитаны на мобильное устройство, а не на десктоп.
-  /// Фактический объём при распаковке дополнительно проверяется побайтно.
-  static const int maxArchiveBytes = 256 * 1024 * 1024;
-  static const int maxUncompressedBytes = 1024 * 1024 * 1024;
+  /// `maxArchiveBytes` совпадает с обещанием интерфейса: «ZIP DeepSeek
+  /// (до 1 ГБ)». Лимит распакованного объёма выше, потому что текст в ZIP
+  /// сжимается в разы, а картинки — почти нет.
+  static const int maxArchiveBytes = 1024 * 1024 * 1024;
+  static const int maxUncompressedBytes = 2 * 1024 * 1024 * 1024;
   static const int maxArchiveEntries = 50000;
   static const int maxEntryBytes = 128 * 1024 * 1024;
   static const int maxJsonBytes = 64 * 1024 * 1024;

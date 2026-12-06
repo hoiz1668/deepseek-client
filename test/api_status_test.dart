@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:ownkey/core/api/api_status.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -173,5 +175,86 @@ void main() {
     );
 
     expect(controller.snapshot.health, ApiHealth.noNetwork);
+  });
+
+  test('4xx кроме 401/402/403/429 — API жив, индикатор зелёный', () async {
+    for (final code in [400, 404, 413, 422]) {
+      final controller = build(
+        clientFactory: () => MockClient(
+          (_) async => http.Response('', code),
+        ),
+      );
+      addTearDown(controller.dispose);
+
+      await controller.probe(apiKey: 'sk-test', force: true);
+
+      expect(controller.snapshot.health, ApiHealth.online, reason: '$code');
+    }
+  });
+
+  test('ошибка запроса 400 не красит индикатор', () async {
+    final controller = build(
+      clientFactory: () => MockClient((_) async => http.Response('{}', 200)),
+    );
+    addTearDown(controller.dispose);
+
+    controller.requestFailed(statusCode: 400);
+    await Future<void>.delayed(
+      ApiStatusController.failureConfirmationDelay +
+          const Duration(milliseconds: 100),
+    );
+
+    expect(controller.snapshot.health, ApiHealth.online);
+  });
+
+  test('один таймаут probe не краснеет, второй — краснеет', () async {
+    var calls = 0;
+    final controller = ApiStatusController(
+      clientFactory: () => MockClient((_) async {
+        calls++;
+        throw TimeoutException('probe timeout');
+      }),
+      hasNetwork: () async => true,
+      clock: () => now,
+      transientRetryDelay: const Duration(milliseconds: 40),
+    );
+    addTearDown(controller.dispose);
+    // Ключ нужен, иначе автоматическая перепроверка не отправит запрос.
+    controller.start(apiKey: 'sk-test');
+
+    await controller.probe(apiKey: 'sk-test', force: true);
+    expect(controller.snapshot.health, ApiHealth.unknown);
+    expect(calls, 1);
+
+    // Перепроверка запускается сама через transientRetryDelay.
+    await Future<void>.delayed(const Duration(milliseconds: 150));
+    expect(calls, 2);
+    expect(controller.snapshot.health, ApiHealth.offline);
+  });
+
+  test('успешный запрос отменяет отложенную ошибку статуса', () async {
+    final controller = ApiStatusController(
+      clientFactory: () => MockClient((_) async => http.Response('{}', 200)),
+      hasNetwork: () async {
+        // Медленная проверка сети: именно в этом окне раньше проскакивала
+        // запоздавшая ошибка и красила индикатор после успеха.
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        return true;
+      },
+      clock: () => now,
+    );
+    addTearDown(controller.dispose);
+
+    controller.requestFailed(isNetwork: true);
+    await Future<void>.delayed(
+      ApiStatusController.failureConfirmationDelay +
+          const Duration(milliseconds: 50),
+    );
+
+    controller.beginRequest();
+    controller.firstToken();
+
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(controller.snapshot.health, ApiHealth.online);
   });
 }

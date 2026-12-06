@@ -130,6 +130,7 @@ class ApiStatusController extends ChangeNotifier {
     DateTime Function()? clock,
     this.probeUrl = 'https://api.deepseek.com/models',
     this.probeTimeout = const Duration(seconds: 12),
+    this.transientRetryDelay = const Duration(seconds: 8),
   }) : _clientFactory = clientFactory ?? http.Client.new,
        _hasNetwork = hasNetwork ?? _defaultHasNetwork,
        _clock = clock ?? DateTime.now;
@@ -143,6 +144,10 @@ class ApiStatusController extends ChangeNotifier {
 
   final String probeUrl;
   final Duration probeTimeout;
+
+  /// Задержка перед повторной проверкой после первого сетевого сбоя.
+  final Duration transientRetryDelay;
+
   final http.Client Function() _clientFactory;
   final Future<bool> Function() _hasNetwork;
   final DateTime Function() _clock;
@@ -162,8 +167,17 @@ class ApiStatusController extends ChangeNotifier {
   DateTime? _requestStartedAt;
   bool _sawToken = false;
 
+  /// Растёт на каждом подтверждённом успехе. Позволяет отбросить запоздавший
+  /// «красный» результат, пока проверяли сеть: иначе гонка показывала ошибку
+  /// уже после того, как следующий запрос прошёл.
+  int _successEpoch = 0;
+
+  /// Сколько сетевых сбоев probe случилось подряд.
+  int _transientFailures = 0;
+
   Timer? _startupTimer;
   Timer? _failureTimer;
+  Timer? _confirmTimer;
   bool _disposed = false;
 
   bool get isProbing => _probing;
@@ -225,7 +239,7 @@ class ApiStatusController extends ChangeNotifier {
       if (!await _checkNetwork()) {
         _publishNoNetwork();
       } else {
-        _publish(ApiHealth.offline, ApiStatusReason.timeout);
+        _publishTransientFailure(ApiStatusReason.timeout);
       }
     } catch (error) {
       if (kDebugMode) {
@@ -234,7 +248,7 @@ class ApiStatusController extends ChangeNotifier {
       if (!await _checkNetwork()) {
         _publishNoNetwork();
       } else {
-        _publish(ApiHealth.offline, ApiStatusReason.connectionLost);
+        _publishTransientFailure(ApiStatusReason.connectionLost);
       }
     } finally {
       _probing = false;
@@ -284,6 +298,7 @@ class ApiStatusController extends ChangeNotifier {
     if (kDebugMode && error != null) {
       debugPrint('DeepSeek chat failure for status: $error');
     }
+    final epoch = _successEpoch;
     _failureTimer?.cancel();
     _failureTimer = Timer(failureConfirmationDelay, () {
       unawaited(
@@ -291,6 +306,7 @@ class ApiStatusController extends ChangeNotifier {
           statusCode: statusCode,
           isTimeout: isTimeout,
           isNetwork: isNetwork,
+          epoch: epoch,
         ),
       );
     });
@@ -300,13 +316,18 @@ class ApiStatusController extends ChangeNotifier {
     int? statusCode,
     bool isTimeout = false,
     bool isNetwork = false,
+    required int epoch,
   }) async {
+    // Пока шла проверка, запрос мог уже пройти: тогда ошибка устарела.
+    if (epoch != _successEpoch) return;
+
     if (statusCode != null) {
       _applyHttpStatus(statusCode);
       return;
     }
 
     final connected = await _checkNetwork();
+    if (epoch != _successEpoch) return;
     if (!connected) {
       _publishNoNetwork();
       return;
@@ -314,23 +335,34 @@ class ApiStatusController extends ChangeNotifier {
 
     if (isTimeout) {
       _publish(ApiHealth.offline, ApiStatusReason.timeout);
-    } else {
+    } else if (isNetwork) {
       // SocketException и прочие транспортные сбои.
-      _publish(
-        ApiHealth.offline,
-        isNetwork
-            ? ApiStatusReason.connectionLost
-            : ApiStatusReason.unknownError,
-      );
+      _publish(ApiHealth.offline, ApiStatusReason.connectionLost);
     }
+    // Остальные исключения (разбор ответа, ошибки нашего кода) про
+    // доступность API ничего не говорят — индикатор не трогаем.
   }
 
   void _applyHttpStatus(int statusCode, {Duration? latency}) {
     if (statusCode == 200) {
+      _successEpoch++;
       final slow = latency != null && latency > fastThreshold;
       _publish(
         slow ? ApiHealth.degraded : ApiHealth.online,
         slow ? ApiStatusReason.slowResponse : ApiStatusReason.healthy,
+        latency: latency,
+        statusCode: statusCode,
+      );
+      return;
+    }
+
+    // 4xx (кроме 401/402/403/429) — это ответ сервера, а не его падение.
+    // 400/413/422 значат «запрос не принят», при этом API работает, и
+    // красный индикатор вводил бы в заблуждение.
+    if (_isClientError(statusCode)) {
+      _publish(
+        ApiHealth.online,
+        ApiStatusReason.healthy,
         latency: latency,
         statusCode: statusCode,
       );
@@ -354,6 +386,31 @@ class ApiStatusController extends ChangeNotifier {
     _publish(ApiHealth.noNetwork, ApiStatusReason.noInternet);
   }
 
+  /// Первый сетевой сбой — ещё не повод краснеть.
+  ///
+  /// После пробуждения телефона первый запрос часто отваливается по таймауту,
+  /// хотя API жив. Поэтому «офлайн» публикуем только со второй неудачи подряд,
+  /// а между попытками быстро перепроверяем сами.
+  void _publishTransientFailure(ApiStatusReason reason) {
+    _transientFailures++;
+    if (_transientFailures >= 2) {
+      _publish(ApiHealth.offline, reason);
+      return;
+    }
+    _confirmTimer?.cancel();
+    _confirmTimer = Timer(transientRetryDelay, () {
+      unawaited(probe(force: true));
+    });
+  }
+
+  static bool _isClientError(int statusCode) =>
+      statusCode >= 400 &&
+      statusCode < 500 &&
+      statusCode != 401 &&
+      statusCode != 402 &&
+      statusCode != 403 &&
+      statusCode != 429;
+
   void _publish(
     ApiHealth health,
     ApiStatusReason reason, {
@@ -362,6 +419,14 @@ class ApiStatusController extends ChangeNotifier {
   }) {
     if (_disposed) return;
     final now = _clock();
+    // Любой определённый статус, кроме «офлайн», сбрасывает счётчик
+    // транзиентных сбоев: следующий единичный таймаут снова получит
+    // вторую попытку, а не покраснеет сразу.
+    if (health != ApiHealth.offline) {
+      _transientFailures = 0;
+      _confirmTimer?.cancel();
+      _confirmTimer = null;
+    }
     _snapshot = ApiStatusSnapshot(
       health: health,
       reason: reason,
@@ -398,6 +463,7 @@ class ApiStatusController extends ChangeNotifier {
     _disposed = true;
     _startupTimer?.cancel();
     _failureTimer?.cancel();
+    _confirmTimer?.cancel();
     _client?.close();
     _client = null;
     super.dispose();

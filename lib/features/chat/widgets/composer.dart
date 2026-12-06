@@ -597,6 +597,11 @@ class _ModelPill extends StatelessWidget {
     final theme = Theme.of(context);
     final l10n = context.l10n;
     final muted = theme.colorScheme.onSurfaceVariant;
+    final labelStyle = theme.textTheme.bodySmall?.copyWith(
+      color: muted,
+      fontWeight: FontWeight.w500,
+      fontSize: 12,
+    );
 
     return PopupMenuButton<String>(
       onSelected: onSelected,
@@ -624,13 +629,27 @@ class _ModelPill extends StatelessWidget {
             children: [
               Icon(Icons.memory, size: 15, color: muted),
               const SizedBox(width: 5),
-              Text(
-                label,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: muted,
-                  fontWeight: FontWeight.w500,
-                  fontSize: 12,
-                ),
+              // Ширина подписи фиксируется по самому длинному варианту
+              // («Flash»). Иначе при переключении Flash/Pro пилюля меняет
+              // размер, и вместе с ней смещаются соседние элементы и весь
+              // ряд — это и было «поехавшее» поведение.
+              Stack(
+                alignment: Alignment.center,
+                children: [
+                  Visibility(
+                    visible: false,
+                    maintainSize: true,
+                    maintainAnimation: true,
+                    maintainState: true,
+                    child: Text('Flash', style: labelStyle),
+                  ),
+                  Text(
+                    label,
+                    style: labelStyle,
+                    maxLines: 1,
+                    softWrap: false,
+                  ),
+                ],
               ),
               Icon(Icons.expand_more, size: 14, color: muted),
             ],
