@@ -9,6 +9,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../app/app_services.dart';
 import '../../app/theme.dart';
+import '../../app/widgets/adaptive_layout.dart';
 import '../../core/api/api_exception.dart';
 import '../../core/billing/billing.dart';
 import '../../core/errors/friendly_error.dart';
@@ -341,10 +342,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         final height = (MediaQuery.sizeOf(context).height * 0.42)
             .clamp(180.0, 360.0)
             .toDouble();
+        // Диалог не должен требовать больше ширины, чем есть на телефоне
+        // с крупным системным шрифтом.
+        final width = (MediaQuery.sizeOf(context).width - 72)
+            .clamp(240.0, 420.0)
+            .toDouble();
         return AlertDialog(
           title: Text(l10n.t('settings.sectionPrompt')),
           content: SizedBox(
-            width: 420,
+            width: width,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -646,482 +652,484 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       appBar: AppBar(title: Text(l10n.t('settings.title'))),
       body: ListenableBuilder(
         listenable: settings,
-        builder: (context, _) => ListView(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-          children: [
-            _SectionTitle(l10n.t('settings.sectionApiKey')),
-            _Card(
-              child: Column(
-                children: [
-                  ListTile(
-                    dense: true,
-                    leading: const Icon(Icons.key_outlined),
-                    title: Text(
-                      _loadingKey
-                          ? l10n.t('common.loading')
-                          : _maskedKey ?? l10n.t('settings.keyNotSet'),
-                      style: const TextStyle(
-                        fontFamily: 'monospace',
-                        fontSize: 14,
-                      ),
-                    ),
-                    subtitle: Text(l10n.t('settings.keySubtitle')),
-                  ),
-                  Row(
-                    children: [
-                      TextButton(
-                        onPressed: _replaceKey,
-                        child: Text(l10n.t('settings.replaceKey')),
-                      ),
-                      TextButton(
-                        onPressed: _maskedKey == null ? null : _deleteKey,
-                        style: TextButton.styleFrom(
-                          foregroundColor: Theme.of(context).colorScheme.error,
-                        ),
-                        child: Text(l10n.t('common.delete')),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
+        builder: (context, _) => ReadableWidth(
+          // Настройки — форма, а не лента: держим одну читаемую колонку,
+          // но центрируем её и не растягиваем карточки на весь планшет.
+          maxWidth: AppBreakpoints.formMaxWidth,
+          child: ListView(
+            padding: EdgeInsets.fromLTRB(
+              AppBreakpoints.isExpanded(MediaQuery.sizeOf(context)) ? 24 : 16,
+              8,
+              AppBreakpoints.isExpanded(MediaQuery.sizeOf(context)) ? 24 : 16,
+              32,
             ),
-            const SizedBox(height: 20),
-            _SectionTitle(
-              l10n.t('settings.sectionModel'),
-              subtitle: l10n.t('settings.modelDefaults'),
-            ),
-            _Card(
-              child: Column(
-                children: [
-                  _ModelTile(
-                    title: l10n.t('settings.modelFlash'),
-                    subtitle: l10n.t('settings.modelFlashSubtitle'),
-                    selected: settings.model == 'deepseek-flash',
-                    onTap: () => settings.setModel('deepseek-flash'),
-                  ),
-                  _ModelTile(
-                    title: l10n.t('settings.modelPro'),
-                    subtitle: l10n.t('settings.modelProSubtitle'),
-                    selected: settings.model == 'deepseek-v4-pro',
-                    onTap: () => settings.setModel('deepseek-v4-pro'),
-                  ),
-                  const Divider(height: 1),
-                  SwitchListTile(
-                    value: settings.thinking,
-                    onChanged: (value) {
-                      AppFeedback.selection();
-                      settings.setThinking(value);
-                    },
-                    title: Text(l10n.t('settings.thinkingDefault')),
-                    subtitle: Text(l10n.t('settings.thinkingSubtitle')),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-                  ),
-                  const Divider(height: 1),
-                  SwitchListTile(
-                    value: settings.tools,
-                    onChanged: (value) {
-                      AppFeedback.selection();
-                      settings.setTools(value);
-                    },
-                    title: Text(l10n.t('settings.tools')),
-                    subtitle: Text(l10n.t('settings.toolsSubtitle')),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(8, 4, 8, 12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          l10n.t('settings.effort'),
-                          style: Theme.of(context).textTheme.bodyMedium,
+            children: [
+              _SectionTitle(l10n.t('settings.sectionApiKey')),
+              _Card(
+                child: Column(
+                  // Карточка всегда на всю ширину колонки: иначе при
+                  // крупном шрифте короткие группы (например, «Глубина
+                  // размышлений») визуально «прилипают» к центру.
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ListTile(
+                      dense: true,
+                      leading: const Icon(Icons.key_outlined),
+                      title: Text(
+                        _loadingKey
+                            ? l10n.t('common.loading')
+                            : _maskedKey ?? l10n.t('settings.keyNotSet'),
+                        style: const TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 14,
                         ),
-                        const SizedBox(height: 8),
-                        SizedBox(
-                          width: double.infinity,
-                          child: SegmentedButton<String>(
-                            showSelectedIcon: false,
-                            style: const ButtonStyle(
-                              visualDensity: VisualDensity.compact,
-                            ),
-                            segments: [
-                              ButtonSegment(
-                                value: 'low',
-                                label: Text(l10n.t('settings.effortLow')),
-                              ),
-                              ButtonSegment(
-                                value: 'high',
-                                label: Text(l10n.t('settings.effortHigh')),
-                              ),
-                              ButtonSegment(
-                                value: 'max',
-                                label: Text(l10n.t('settings.effortMax')),
-                              ),
-                            ],
-                            selected: {settings.effort},
-                            onSelectionChanged: (values) {
-                              AppFeedback.selection();
-                              settings.setEffort(values.first);
-                            },
-                          ),
-                        ),
-                      ],
+                      ),
+                      subtitle: Text(l10n.t('settings.keySubtitle')),
                     ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          l10n.t('settings.maxTokens'),
-                          style: Theme.of(context).textTheme.bodyMedium,
-                        ),
-                        const SizedBox(height: 8),
-                        SizedBox(
-                          width: double.infinity,
-                          child: SegmentedButton<int>(
-                            showSelectedIcon: false,
-                            style: const ButtonStyle(
-                              visualDensity: VisualDensity.compact,
-                            ),
-                            segments: const [
-                              ButtonSegment(value: 8192, label: Text('8K')),
-                              ButtonSegment(value: 32768, label: Text('32K')),
-                              ButtonSegment(value: 131072, label: Text('128K')),
-                            ],
-                            selected: {settings.maxTokens},
-                            onSelectionChanged: (values) {
-                              AppFeedback.selection();
-                              settings.setMaxTokens(values.first);
-                            },
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          l10n.t('settings.maxTokensHint'),
-                          style: Theme.of(context).textTheme.bodySmall
-                              ?.copyWith(
-                                color: Theme.of(context)
-                                    .colorScheme
-                                    .onSurfaceVariant,
-                              ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 20),
-            _SectionTitle(l10n.t('settings.sectionPrompt')),
-            _Card(
-              child: Column(
-                children: [
-                  ListTile(
-                    dense: true,
-                    leading: const Icon(Icons.terminal, size: 20),
-                    title: Text(l10n.t('settings.prompt')),
-                    subtitle: Text(
-                      _systemPromptPreview(settings, l10n),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    trailing: const Icon(Icons.chevron_right, size: 20),
-                    onTap: () {
-                      AppFeedback.selection();
-                      _editSystemPrompt();
-                    },
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-                    child: Row(
+                    Row(
                       children: [
                         TextButton(
-                          onPressed: () {
-                            AppFeedback.selection();
-                            _editSystemPrompt();
-                          },
-                          child: Text(l10n.t('common.edit')),
+                          onPressed: _replaceKey,
+                          child: Text(l10n.t('settings.replaceKey')),
                         ),
                         TextButton(
-                          onPressed:
-                              isDefaultSystemPrompt(settings.systemPrompt)
-                              ? null
-                              : () {
-                                  AppFeedback.selection();
-                                  _resetSystemPrompt();
-                                },
-                          child: Text(l10n.t('settings.resetPrompt')),
+                          onPressed: _maskedKey == null ? null : _deleteKey,
+                          style: TextButton.styleFrom(
+                            foregroundColor: Theme.of(context)
+                                .colorScheme
+                                .error,
+                          ),
+                          child: Text(l10n.t('common.delete')),
                         ),
                       ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 20),
-            _SectionTitle(l10n.t('settings.sectionAppearance')),
-            _Card(
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: SegmentedButton<String>(
-                  showSelectedIcon: false,
-                  style: const ButtonStyle(
-                    visualDensity: VisualDensity.compact,
-                    padding: WidgetStatePropertyAll(
-                      EdgeInsets.symmetric(horizontal: 6),
-                    ),
-                  ),
-                  segments: [
-                    ButtonSegment(
-                      value: 'system',
-                      label: Text(l10n.t('settings.themeSystem')),
-                    ),
-                    ButtonSegment(
-                      value: 'light',
-                      label: Text(l10n.t('settings.themeLight')),
-                    ),
-                    ButtonSegment(
-                      value: 'dark',
-                      label: Text(l10n.t('settings.themeDark')),
-                    ),
-                    ButtonSegment(
-                      value: 'oled',
-                      label: Text(l10n.t('settings.themeOled')),
                     ),
                   ],
-                  selected: {_themeValue(settings)},
-                  onSelectionChanged: (values) {
-                    AppFeedback.selection();
-                    _setTheme(settings, values.first);
-                  },
                 ),
               ),
-            ),
-            const SizedBox(height: 20),
-            _SectionTitle(l10n.t('settings.sectionHaptics')),
-            _Card(
-              child: Column(
-                children: [
-                  SwitchListTile(
-                    value: settings.haptics,
-                    onChanged: (value) {
-                      settings.setHaptics(value);
-                      AppFeedback.configure(
-                        haptics: value,
-                        sounds: settings.sounds,
-                      );
-                      if (value) AppFeedback.medium();
-                    },
-                    title: Text(l10n.t('settings.haptics')),
-                    subtitle: Text(l10n.t('settings.hapticsSubtitle')),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-                  ),
-                  const Divider(height: 1),
-                  SwitchListTile(
-                    value: settings.sounds,
-                    onChanged: (value) {
-                      settings.setSounds(value);
-                      AppFeedback.configure(
-                        haptics: settings.haptics,
-                        sounds: value,
-                      );
-                      if (value) AppFeedback.success();
-                    },
-                    title: Text(l10n.t('settings.sounds')),
-                    subtitle: Text(l10n.t('settings.soundsSubtitle')),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-                  ),
-                ],
+              const SizedBox(height: 20),
+              _SectionTitle(
+                l10n.t('settings.sectionModel'),
+                subtitle: l10n.t('settings.modelDefaults'),
               ),
-            ),
-            const SizedBox(height: 20),
-            _SectionTitle(l10n.t('settings.sectionCurrency')),
-            _Card(
-              child: Column(
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: SegmentedButton<String>(
-                      showSelectedIcon: false,
-                      segments: const [
-                        ButtonSegment(value: 'RUB', label: Text('₽')),
-                        ButtonSegment(value: 'USD', label: Text('\$')),
-                        ButtonSegment(value: 'CNY', label: Text('¥')),
-                        ButtonSegment(value: 'EUR', label: Text('€')),
-                      ],
-                      selected: {settings.currency},
-                      onSelectionChanged: (values) {
+              _Card(
+                child: Column(
+                  // Карточка всегда на всю ширину колонки: иначе при
+                  // крупном шрифте короткие группы (например, «Глубина
+                  // размышлений») визуально «прилипают» к центру.
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _ModelTile(
+                      title: l10n.t('settings.modelFlash'),
+                      subtitle: l10n.t('settings.modelFlashSubtitle'),
+                      selected: settings.model == 'deepseek-flash',
+                      onTap: () => settings.setModel('deepseek-flash'),
+                    ),
+                    _ModelTile(
+                      title: l10n.t('settings.modelPro'),
+                      subtitle: l10n.t('settings.modelProSubtitle'),
+                      selected: settings.model == 'deepseek-v4-pro',
+                      onTap: () => settings.setModel('deepseek-v4-pro'),
+                    ),
+                    const Divider(height: 1),
+                    SwitchListTile(
+                      value: settings.thinking,
+                      onChanged: (value) {
                         AppFeedback.selection();
-                        settings.setCurrency(values.first);
+                        settings.setThinking(value);
+                      },
+                      title: Text(l10n.t('settings.thinkingDefault')),
+                      subtitle: Text(l10n.t('settings.thinkingSubtitle')),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                    ),
+                    const Divider(height: 1),
+                    SwitchListTile(
+                      value: settings.tools,
+                      onChanged: (value) {
+                        AppFeedback.selection();
+                        settings.setTools(value);
+                      },
+                      title: Text(l10n.t('settings.tools')),
+                      subtitle: Text(l10n.t('settings.toolsSubtitle')),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(8, 4, 8, 12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            l10n.t('settings.effort'),
+                            style: Theme.of(context).textTheme.bodyMedium,
+                          ),
+                          const SizedBox(height: 8),
+                          _AdaptiveChoiceGroup<String>(
+                            options: [
+                              _AdaptiveChoice(
+                                'low',
+                                l10n.t('settings.effortLow'),
+                              ),
+                              _AdaptiveChoice(
+                                'high',
+                                l10n.t('settings.effortHigh'),
+                              ),
+                              _AdaptiveChoice(
+                                'max',
+                                l10n.t('settings.effortMax'),
+                              ),
+                            ],
+                            selected: settings.effort,
+                            onSelected: settings.setEffort,
+                          ),
+                        ],
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            l10n.t('settings.maxTokens'),
+                            style: Theme.of(context).textTheme.bodyMedium,
+                          ),
+                          const SizedBox(height: 8),
+                          _AdaptiveChoiceGroup<int>(
+                            options: const [
+                              _AdaptiveChoice(8192, '8K'),
+                              _AdaptiveChoice(32768, '32K'),
+                              _AdaptiveChoice(131072, '128K'),
+                            ],
+                            selected: settings.maxTokens,
+                            onSelected: settings.setMaxTokens,
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            l10n.t('settings.maxTokensHint'),
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onSurfaceVariant,
+                                ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 20),
+              _SectionTitle(l10n.t('settings.sectionPrompt')),
+              _Card(
+                child: Column(
+                  // Карточка всегда на всю ширину колонки: иначе при
+                  // крупном шрифте короткие группы (например, «Глубина
+                  // размышлений») визуально «прилипают» к центру.
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ListTile(
+                      dense: true,
+                      leading: const Icon(Icons.terminal, size: 20),
+                      title: Text(l10n.t('settings.prompt')),
+                      subtitle: Text(
+                        _systemPromptPreview(settings, l10n),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      trailing: const Icon(Icons.chevron_right, size: 20),
+                      onTap: () {
+                        AppFeedback.selection();
+                        _editSystemPrompt();
                       },
                     ),
-                  ),
-                  ListTile(
-                    dense: true,
-                    leading: const Icon(Icons.currency_exchange, size: 20),
-                    title: Text(_rateLine(settings, l10n)),
-                    subtitle: Text(
-                      settings.ratesSource == null
-                          ? _ratesSubtitle(settings, l10n)
-                          : '${_ratesSubtitle(settings, l10n)}\n'
-                                '${l10n.t('settings.rateSource', {'source': settings.ratesSource})}',
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                      child: Row(
+                        children: [
+                          TextButton(
+                            onPressed: () {
+                              AppFeedback.selection();
+                              _editSystemPrompt();
+                            },
+                            child: Text(l10n.t('common.edit')),
+                          ),
+                          TextButton(
+                            onPressed:
+                                isDefaultSystemPrompt(settings.systemPrompt)
+                                ? null
+                                : () {
+                                    AppFeedback.selection();
+                                    _resetSystemPrompt();
+                                  },
+                            child: Text(l10n.t('settings.resetPrompt')),
+                          ),
+                        ],
+                      ),
                     ),
-                    isThreeLine: settings.ratesSource != null,
-                    trailing: IconButton(
-                      icon: const Icon(Icons.refresh, size: 18),
-                      tooltip: l10n.t('settings.refreshRate'),
-                      onPressed: _refreshRates,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 20),
-            _SectionTitle(l10n.t('settings.sectionAbout')),
-            _Card(
-              child: Column(
-                children: [
-                  ListTile(
-                    dense: true,
-                    leading: const Icon(Icons.info_outline),
-                    title: Text(l10n.t('settings.appTitle')),
-                    subtitle: Text(
-                      _packageInfo == null
-                          ? l10n.t('common.loading')
-                          : '${l10n.t('settings.version', {'version': _packageInfo!.version, 'build': _packageInfo!.buildNumber})}\n'
-                                '${l10n.t('settings.notAffiliated')}',
-                    ),
-                    isThreeLine: true,
-                  ),
-                  ListTile(
-                    dense: true,
-                    leading: const Icon(Icons.auto_awesome_outlined),
-                    title: Text(l10n.t('settings.aiTitle')),
-                    subtitle: Text(l10n.t('settings.aiSubtitle')),
-                  ),
-                  ListTile(
-                    dense: true,
-                    leading: const Icon(Icons.privacy_tip_outlined),
-                    title: Text(l10n.t('settings.privacy')),
-                    subtitle: Text(l10n.t('settings.privacySubtitle')),
-                    trailing: const Icon(Icons.open_in_new, size: 16),
-                    onTap: () => _openLink(
-                      privacyPolicyUrlFor(l10n.locale.languageCode),
-                    ),
-                  ),
-                  ListTile(
-                    dense: true,
-                    leading: const Icon(Icons.description_outlined),
-                    title: Text(l10n.t('settings.terms')),
-                    subtitle: Text(l10n.t('settings.termsSubtitle')),
-                    trailing: const Icon(Icons.open_in_new, size: 16),
-                    onTap: () =>
-                        _openLink(termsUrlFor(l10n.locale.languageCode)),
-                  ),
-                  ListTile(
-                    dense: true,
-                    leading: const Icon(Icons.code),
-                    title: Text(l10n.t('settings.source')),
-                    subtitle: Text(l10n.t('settings.sourceSubtitle')),
-                    trailing: const Icon(Icons.open_in_new, size: 16),
-                    onTap: () => _openLink(repositoryUrl),
-                  ),
-                  ListTile(
-                    dense: true,
-                    leading: const Icon(Icons.bug_report_outlined),
-                    title: Text(l10n.t('settings.report')),
-                    subtitle: Text(l10n.t('settings.reportSubtitle')),
-                    trailing: const Icon(Icons.open_in_new, size: 16),
-                    onTap: () => _openLink(issuesUrl),
-                  ),
-                  ListTile(
-                    dense: true,
-                    leading: const Icon(Icons.gavel),
-                    title: Text(l10n.t('settings.license')),
-                    subtitle: Text(l10n.t('settings.licenseSubtitle')),
-                    trailing: const Icon(Icons.open_in_new, size: 16),
-                    onTap: () => _openLink(licenseUrl),
-                  ),
-                  ListTile(
-                    dense: true,
-                    leading: const Icon(Icons.inventory_2_outlined),
-                    title: Text(l10n.t('settings.licenses')),
-                    subtitle: Text(l10n.t('settings.licensesSubtitle')),
-                    trailing: const Icon(Icons.chevron_right, size: 20),
-                    onTap: _showLicenses,
-                  ),
-                  ListTile(
-                    dense: true,
-                    leading: const Icon(Icons.system_update_alt),
-                    title: Text(l10n.t('settings.checkUpdates')),
-                    subtitle: Text(
-                      _checkingUpdate
-                          ? l10n.t('settings.checkingUpdates')
-                          : l10n.t('settings.updatesFromGitHub'),
-                    ),
-                    trailing: AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 220),
-                      child: _checkingUpdate
-                          ? const SizedBox(
-                              key: ValueKey('checking'),
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(
-                              Icons.chevron_right,
-                              key: ValueKey('idle'),
-                              size: 20,
-                            ),
-                    ),
-                    onTap: _checkUpdates,
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 20),
-            _SectionTitle(l10n.t('settings.sectionData')),
-            _Card(
-              child: Column(
-                children: [
-                  ListTile(
-                    leading: const Icon(Icons.ios_share_outlined),
-                    title: Text(l10n.t('settings.exportAll')),
-                    subtitle: Text(l10n.t('settings.exportAllSubtitle')),
-                    trailing: const Icon(Icons.chevron_right, size: 20),
-                    onTap: _exportAll,
-                  ),
-                  ListTile(
-                    leading: const Icon(Icons.file_download_outlined),
-                    title: Text(l10n.t('settings.import')),
-                    subtitle: Text(l10n.t('settings.importSubtitle')),
-                    trailing: const Icon(Icons.chevron_right, size: 20),
-                    onTap: _importChats,
-                  ),
-                  ListTile(
-                    leading: const Icon(Icons.delete_sweep_outlined),
-                    title: Text(l10n.t('settings.deleteAll')),
-                    subtitle: Text(l10n.t('settings.deleteAllSubtitle')),
-                    trailing: const Icon(Icons.chevron_right, size: 20),
-                    onTap: _deleteAllChats,
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 24),
-            Center(
-              child: Text(
-                l10n.t('settings.footer'),
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  height: 1.6,
+                  ],
                 ),
               ),
-            ),
-          ],
+              const SizedBox(height: 20),
+              _SectionTitle(l10n.t('settings.sectionAppearance')),
+              _Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: _AdaptiveChoiceGroup<String>(
+                    style: const ButtonStyle(
+                      visualDensity: VisualDensity.compact,
+                      padding: WidgetStatePropertyAll(
+                        EdgeInsets.symmetric(horizontal: 6),
+                      ),
+                    ),
+                    options: [
+                      _AdaptiveChoice('system', l10n.t('settings.themeSystem')),
+                      _AdaptiveChoice('light', l10n.t('settings.themeLight')),
+                      _AdaptiveChoice('dark', l10n.t('settings.themeDark')),
+                      _AdaptiveChoice('oled', l10n.t('settings.themeOled')),
+                    ],
+                    selected: _themeValue(settings),
+                    onSelected: (value) => _setTheme(settings, value),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 20),
+              _SectionTitle(l10n.t('settings.sectionHaptics')),
+              _Card(
+                child: Column(
+                  // Карточка всегда на всю ширину колонки: иначе при
+                  // крупном шрифте короткие группы (например, «Глубина
+                  // размышлений») визуально «прилипают» к центру.
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SwitchListTile(
+                      value: settings.haptics,
+                      onChanged: (value) {
+                        settings.setHaptics(value);
+                        AppFeedback.configure(
+                          haptics: value,
+                          sounds: settings.sounds,
+                        );
+                        if (value) AppFeedback.medium();
+                      },
+                      title: Text(l10n.t('settings.haptics')),
+                      subtitle: Text(l10n.t('settings.hapticsSubtitle')),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                    ),
+                    const Divider(height: 1),
+                    SwitchListTile(
+                      value: settings.sounds,
+                      onChanged: (value) {
+                        settings.setSounds(value);
+                        AppFeedback.configure(
+                          haptics: settings.haptics,
+                          sounds: value,
+                        );
+                        if (value) AppFeedback.success();
+                      },
+                      title: Text(l10n.t('settings.sounds')),
+                      subtitle: Text(l10n.t('settings.soundsSubtitle')),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 20),
+              _SectionTitle(l10n.t('settings.sectionCurrency')),
+              _Card(
+                child: Column(
+                  // Карточка всегда на всю ширину колонки: иначе при
+                  // крупном шрифте короткие группы (например, «Глубина
+                  // размышлений») визуально «прилипают» к центру.
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: _AdaptiveChoiceGroup<String>(
+                        options: const [
+                          _AdaptiveChoice('RUB', '₽'),
+                          _AdaptiveChoice('USD', '\$'),
+                          _AdaptiveChoice('CNY', '¥'),
+                          _AdaptiveChoice('EUR', '€'),
+                        ],
+                        selected: settings.currency,
+                        onSelected: settings.setCurrency,
+                      ),
+                    ),
+                    ListTile(
+                      dense: true,
+                      leading: const Icon(Icons.currency_exchange, size: 20),
+                      title: Text(_rateLine(settings, l10n)),
+                      subtitle: Text(
+                        settings.ratesSource == null
+                            ? _ratesSubtitle(settings, l10n)
+                            : '${_ratesSubtitle(settings, l10n)}\n'
+                                  '${l10n.t('settings.rateSource', {'source': settings.ratesSource})}',
+                      ),
+                      isThreeLine: settings.ratesSource != null,
+                      trailing: IconButton(
+                        icon: const Icon(Icons.refresh, size: 18),
+                        tooltip: l10n.t('settings.refreshRate'),
+                        onPressed: _refreshRates,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 20),
+              _SectionTitle(l10n.t('settings.sectionAbout')),
+              _Card(
+                child: Column(
+                  // Карточка всегда на всю ширину колонки: иначе при
+                  // крупном шрифте короткие группы (например, «Глубина
+                  // размышлений») визуально «прилипают» к центру.
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ListTile(
+                      dense: true,
+                      leading: const Icon(Icons.info_outline),
+                      title: Text(l10n.t('settings.appTitle')),
+                      subtitle: Text(
+                        _packageInfo == null
+                            ? l10n.t('common.loading')
+                            : '${l10n.t('settings.version', {'version': _packageInfo!.version, 'build': _packageInfo!.buildNumber})}\n'
+                                  '${l10n.t('settings.notAffiliated')}',
+                      ),
+                      isThreeLine: true,
+                    ),
+                    ListTile(
+                      dense: true,
+                      leading: const Icon(Icons.auto_awesome_outlined),
+                      title: Text(l10n.t('settings.aiTitle')),
+                      subtitle: Text(l10n.t('settings.aiSubtitle')),
+                    ),
+                    ListTile(
+                      dense: true,
+                      leading: const Icon(Icons.privacy_tip_outlined),
+                      title: Text(l10n.t('settings.privacy')),
+                      subtitle: Text(l10n.t('settings.privacySubtitle')),
+                      trailing: const Icon(Icons.open_in_new, size: 16),
+                      onTap: () => _openLink(
+                        privacyPolicyUrlFor(l10n.locale.languageCode),
+                      ),
+                    ),
+                    ListTile(
+                      dense: true,
+                      leading: const Icon(Icons.description_outlined),
+                      title: Text(l10n.t('settings.terms')),
+                      subtitle: Text(l10n.t('settings.termsSubtitle')),
+                      trailing: const Icon(Icons.open_in_new, size: 16),
+                      onTap: () =>
+                          _openLink(termsUrlFor(l10n.locale.languageCode)),
+                    ),
+                    ListTile(
+                      dense: true,
+                      leading: const Icon(Icons.code),
+                      title: Text(l10n.t('settings.source')),
+                      subtitle: Text(l10n.t('settings.sourceSubtitle')),
+                      trailing: const Icon(Icons.open_in_new, size: 16),
+                      onTap: () => _openLink(repositoryUrl),
+                    ),
+                    ListTile(
+                      dense: true,
+                      leading: const Icon(Icons.bug_report_outlined),
+                      title: Text(l10n.t('settings.report')),
+                      subtitle: Text(l10n.t('settings.reportSubtitle')),
+                      trailing: const Icon(Icons.open_in_new, size: 16),
+                      onTap: () => _openLink(issuesUrl),
+                    ),
+                    ListTile(
+                      dense: true,
+                      leading: const Icon(Icons.gavel),
+                      title: Text(l10n.t('settings.license')),
+                      subtitle: Text(l10n.t('settings.licenseSubtitle')),
+                      trailing: const Icon(Icons.open_in_new, size: 16),
+                      onTap: () => _openLink(licenseUrl),
+                    ),
+                    ListTile(
+                      dense: true,
+                      leading: const Icon(Icons.inventory_2_outlined),
+                      title: Text(l10n.t('settings.licenses')),
+                      subtitle: Text(l10n.t('settings.licensesSubtitle')),
+                      trailing: const Icon(Icons.chevron_right, size: 20),
+                      onTap: _showLicenses,
+                    ),
+                    ListTile(
+                      dense: true,
+                      leading: const Icon(Icons.system_update_alt),
+                      title: Text(l10n.t('settings.checkUpdates')),
+                      subtitle: Text(
+                        _checkingUpdate
+                            ? l10n.t('settings.checkingUpdates')
+                            : l10n.t('settings.updatesFromGitHub'),
+                      ),
+                      trailing: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 220),
+                        child: _checkingUpdate
+                            ? const SizedBox(
+                                key: ValueKey('checking'),
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(
+                                Icons.chevron_right,
+                                key: ValueKey('idle'),
+                                size: 20,
+                              ),
+                      ),
+                      onTap: _checkUpdates,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 20),
+              _SectionTitle(l10n.t('settings.sectionData')),
+              _Card(
+                child: Column(
+                  // Карточка всегда на всю ширину колонки: иначе при
+                  // крупном шрифте короткие группы (например, «Глубина
+                  // размышлений») визуально «прилипают» к центру.
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ListTile(
+                      leading: const Icon(Icons.ios_share_outlined),
+                      title: Text(l10n.t('settings.exportAll')),
+                      subtitle: Text(l10n.t('settings.exportAllSubtitle')),
+                      trailing: const Icon(Icons.chevron_right, size: 20),
+                      onTap: _exportAll,
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.file_download_outlined),
+                      title: Text(l10n.t('settings.import')),
+                      subtitle: Text(l10n.t('settings.importSubtitle')),
+                      trailing: const Icon(Icons.chevron_right, size: 20),
+                      onTap: _importChats,
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.delete_sweep_outlined),
+                      title: Text(l10n.t('settings.deleteAll')),
+                      subtitle: Text(l10n.t('settings.deleteAllSubtitle')),
+                      trailing: const Icon(Icons.chevron_right, size: 20),
+                      onTap: _deleteAllChats,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 24),
+              Center(
+                child: Text(
+                  l10n.t('settings.footer'),
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    height: 1.6,
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -1217,6 +1225,74 @@ class _Card extends StatelessWidget {
       child: child,
     );
   }
+}
+
+/// SegmentedButton не умеет переносить сегменты на новую строку. При
+/// крупном системном шрифте или очень узком экране он неизбежно
+/// переполняется, поэтому переключаемся на Wrap из ChoiceChip.
+class _AdaptiveChoiceGroup<T> extends StatelessWidget {
+  const _AdaptiveChoiceGroup({
+    required this.options,
+    required this.selected,
+    required this.onSelected,
+    this.style,
+  });
+
+  final List<_AdaptiveChoice<T>> options;
+  final T selected;
+  final ValueChanged<T> onSelected;
+  final ButtonStyle? style;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final largeText = MediaQuery.textScalerOf(context).scale(14) > 18;
+        if (largeText || constraints.maxWidth < 340) {
+          return Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final option in options)
+                ChoiceChip(
+                  label: Text(option.label),
+                  selected: option.value == selected,
+                  onSelected: (_) {
+                    AppFeedback.selection();
+                    onSelected(option.value);
+                  },
+                ),
+            ],
+          );
+        }
+        return SizedBox(
+          width: double.infinity,
+          child: SegmentedButton<T>(
+            showSelectedIcon: false,
+            style:
+                style ??
+                const ButtonStyle(visualDensity: VisualDensity.compact),
+            segments: [
+              for (final option in options)
+                ButtonSegment(value: option.value, label: Text(option.label)),
+            ],
+            selected: {selected},
+            onSelectionChanged: (values) {
+              AppFeedback.selection();
+              onSelected(values.first);
+            },
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _AdaptiveChoice<T> {
+  const _AdaptiveChoice(this.value, this.label);
+
+  final T value;
+  final String label;
 }
 
 class _ImportProgress {

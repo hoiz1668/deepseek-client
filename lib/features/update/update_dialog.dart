@@ -144,11 +144,15 @@ class _UpdateDialogState extends State<UpdateDialog> {
     final l10n = context.l10n;
     final update = widget.update;
     final sizeMb = update.sizeBytes > 0 ? _formatSize(update.sizeBytes) : null;
+    // На узком телефоне 420 px могли превысить доступную ширину диалога.
+    final width = (MediaQuery.sizeOf(context).width - 72)
+        .clamp(240.0, 420.0)
+        .toDouble();
 
     return AlertDialog(
       title: Text(l10n.t('update.title', {'version': update.version})),
       content: SizedBox(
-        width: 420,
+        width: width,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,

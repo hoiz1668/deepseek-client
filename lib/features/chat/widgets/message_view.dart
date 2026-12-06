@@ -95,6 +95,7 @@ class _UserBubble extends StatelessWidget {
     final l10n = context.l10n;
     final action = await showModalBottomSheet<String>(
       context: context,
+      constraints: const BoxConstraints(maxWidth: 560),
       builder: (context) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -860,15 +861,22 @@ class _Actions extends StatelessWidget {
             ),
           const Spacer(),
           if (usage != null && !usage!.isEmpty)
-            Padding(
-              padding: const EdgeInsets.only(right: 4),
-              child: Text(
-                '${formatTokens(usage!.totalTokens)} '
-                '${l10n.plural('chat.tokens', usage!.totalTokens)} · '
-                '${formatCost(usd: usage!.costUsd, code: settings.currency, rates: settings.rates)}',
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  fontSize: 11,
-                  color: muted.withValues(alpha: 0.85),
+            // При крупном системном шрифте стоимость не должна выталкивать
+            // кнопки за границу экрана — обрезаем её ellipsis'ом.
+            Flexible(
+              child: Padding(
+                padding: const EdgeInsets.only(right: 4),
+                child: Text(
+                  '${formatTokens(usage!.totalTokens)} '
+                  '${l10n.plural('chat.tokens', usage!.totalTokens)} · '
+                  '${formatCost(usd: usage!.costUsd, code: settings.currency, rates: settings.rates)}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.end,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    fontSize: 11,
+                    color: muted.withValues(alpha: 0.85),
+                  ),
                 ),
               ),
             ),

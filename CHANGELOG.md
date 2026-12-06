@@ -2,6 +2,43 @@
 
 All notable changes to this project are documented here.
 
+## [2.4.0] — 2026-12-06
+
+### Added
+
+- Adaptive two-pane tablet layout: the chat list is always visible next to the
+  chat, with a dedicated app bar for the conversation pane. Phones keep the
+  familiar drawer navigation, including in landscape.
+- Shared adaptive breakpoints and a readable-width container for chat (840 px)
+  and settings (820 px), with tablet-aware sidebar widths and page padding.
+- Widget and unit tests for device classes, readable-width constraints,
+  composer wrapping at 200% text scale, short landscape composer height and
+  tablet onboarding.
+
+### Changed
+
+- Chat feed, composer and welcome screen no longer stretch across the full
+  tablet width; lines stay readable and the welcome content is centred.
+- Settings use the same centred column. Segmented controls fall back to wrapped
+  `ChoiceChip`s when the system font is large or the card is narrow.
+- Composer moves the DeepThink / Search / model pills to a separate row in
+  portrait with large text, keeps horizontal scrolling in short landscape, and
+  limits the input to three lines in landscape.
+- Attachment, message-action and usage sheets are width-limited on tablets.
+- Update and system-prompt dialogs use the available width instead of a fixed
+  420 px.
+- Onboarding keeps a focused single-column form with adaptive page padding.
+
+### Fixed
+
+- Welcome cards and suggestions no longer ignore their maximum width inside a
+  vertical scroll view.
+- Token and cost rows ellipsize instead of overflowing with large system fonts.
+- Settings card content no longer becomes centred and misaligned at 130–200%
+  system font scale.
+- Cost text in the app bar is capped so it cannot push share/new-chat actions
+  out of view.
+
 ## [2.3.2] — 2026-12-06
 
 ### Fixed

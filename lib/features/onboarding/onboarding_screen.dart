@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/app_services.dart';
 import '../../app/theme.dart';
+import '../../app/widgets/adaptive_layout.dart';
 import '../../core/api/api_exception.dart';
 import '../../core/legal/legal_links.dart';
 import '../../core/network/safe_link_launcher.dart';
@@ -134,13 +135,19 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final l10n = context.l10n;
+    final expanded = AppBreakpoints.isExpanded(MediaQuery.sizeOf(context));
     return Scaffold(
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
+            padding: EdgeInsets.symmetric(
+              horizontal: expanded ? 48 : 24,
+              vertical: 24,
+            ),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 460),
+              // Форма ввода остаётся компактной и на планшете: растянутое
+              // на 1000 px поле ключа читается и заполняется хуже.
+              constraints: const BoxConstraints(maxWidth: 480),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [

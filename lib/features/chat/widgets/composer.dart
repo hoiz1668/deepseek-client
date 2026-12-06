@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import '../../../app/theme.dart';
+import '../../../app/widgets/adaptive_layout.dart';
 import '../../../app/widgets/press_scale.dart';
 import '../../../core/feedback/app_feedback.dart';
 import '../../../core/models/models.dart';
@@ -127,6 +128,12 @@ class _ComposerState extends State<Composer> {
     final l10n = context.l10n;
     final muted = theme.colorScheme.onSurfaceVariant;
 
+    final size = MediaQuery.sizeOf(context);
+    final expanded = AppBreakpoints.isExpanded(size);
+    // В горизонтальной ориентации телефона шестистрочное поле съедает
+    // почти весь экран при открытой клавиатуре.
+    final maxLines = size.height < 520 ? 3 : 6;
+
     final hasAttachments =
         widget.attachments.isNotEmpty ||
         widget.uploads.isNotEmpty ||
@@ -139,10 +146,101 @@ class _ComposerState extends State<Composer> {
       alpha: isDark ? 0.58 : 0.68,
     );
 
+    final largeText = MediaQuery.textScalerOf(context).scale(14) > 18;
+    // В портрете при крупном шрифте показываем все переключатели
+    // несколькими строками. В ландшафте места мало, поэтому оставляем
+    // горизонтальную прокрутку.
+    final wrapTools = largeText && size.height >= 520;
+
+    final tools = Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      children: [
+        _Pill(
+          key: _thinkingKey,
+          icon: Icons.psychology_outlined,
+          label: 'DeepThink',
+          selected: widget.thinking,
+          onTap: () {
+            AppFeedback.selection();
+            widget.onThinkingChanged(!widget.thinking);
+          },
+          onLongPress: widget.thinking
+              ? () {
+                  AppFeedback.medium();
+                  _showEffortMenu();
+                }
+              : null,
+        ),
+        _Pill(
+          icon: Icons.travel_explore,
+          label: l10n.t('chat.toolPanel'),
+          selected: widget.webSearch,
+          onTap: () {
+            AppFeedback.selection();
+            widget.onWebSearchChanged(!widget.webSearch);
+          },
+        ),
+        _ModelPill(
+          label: _modelLabel,
+          onSelected: (value) {
+            AppFeedback.selection();
+            widget.onModelChanged(value);
+          },
+        ),
+      ],
+    );
+
+    final micButton = IconButton(
+      tooltip: l10n.t(
+        widget.listening ? 'chat.stopRecording' : 'chat.voiceInput',
+      ),
+      onPressed: () {
+        AppFeedback.light();
+        widget.onMicTap();
+      },
+      icon: Icon(
+        widget.listening ? Icons.mic : Icons.mic_none_rounded,
+        size: 20,
+        color: widget.listening ? theme.colorScheme.error : muted,
+      ),
+      visualDensity: VisualDensity.compact,
+    );
+    final attachButton = IconButton(
+      tooltip: l10n.t('chat.attach'),
+      onPressed: widget.streaming
+          ? null
+          : () {
+              AppFeedback.light();
+              widget.onPickAttachment();
+            },
+      icon: const Icon(Icons.attach_file_rounded, size: 20),
+      color: muted,
+      visualDensity: VisualDensity.compact,
+    );
+    final sendButton = ValueListenableBuilder<TextEditingValue>(
+      valueListenable: widget.controller,
+      builder: (context, value, _) {
+        return _SendButton(
+          streaming: widget.streaming,
+          enabled:
+              !widget.uploading &&
+              (value.text.trim().isNotEmpty || widget.attachments.isNotEmpty),
+          onSend: _send,
+          onStop: widget.onStop,
+        );
+      },
+    );
+
     return AnimatedContainer(
       duration: const Duration(milliseconds: 320),
       curve: Curves.easeOutCubic,
-      margin: const EdgeInsets.fromLTRB(12, 4, 12, 10),
+      margin: EdgeInsets.fromLTRB(
+        expanded ? 20 : 12,
+        4,
+        expanded ? 20 : 12,
+        10,
+      ),
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topLeft,
@@ -202,7 +300,7 @@ class _ComposerState extends State<Composer> {
               controller: widget.controller,
               focusNode: _focus,
               minLines: 1,
-              maxLines: 6,
+              maxLines: maxLines,
               textCapitalization: TextCapitalization.sentences,
               keyboardType: TextInputType.multiline,
               style: theme.textTheme.bodyMedium?.copyWith(fontSize: 15.5),
@@ -220,96 +318,35 @@ class _ComposerState extends State<Composer> {
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(4, 6, 8, 8),
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                IconButton(
-                  tooltip: l10n.t(
-                    widget.listening ? 'chat.stopRecording' : 'chat.voiceInput',
+                if (wrapTools)
+                  // Отдельная строка на всю ширину: даже «Веб-поиск»
+                  // при шрифте 200% переносится целиком, а не обрезается.
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(4, 0, 4, 2),
+                    child: Align(alignment: Alignment.centerLeft, child: tools),
                   ),
-                  onPressed: () {
-                    AppFeedback.light();
-                    widget.onMicTap();
-                  },
-                  icon: Icon(
-                    widget.listening ? Icons.mic : Icons.mic_none_rounded,
-                    size: 20,
-                    color: widget.listening ? theme.colorScheme.error : muted,
-                  ),
-                  visualDensity: VisualDensity.compact,
-                ),
-                IconButton(
-                  tooltip: l10n.t('chat.attach'),
-                  onPressed: widget.streaming
-                      ? null
-                      : () {
-                          AppFeedback.light();
-                          widget.onPickAttachment();
-                        },
-                  icon: const Icon(Icons.attach_file_rounded, size: 20),
-                  color: muted,
-                  visualDensity: VisualDensity.compact,
-                ),
-                Expanded(
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          _Pill(
-                            key: _thinkingKey,
-                            icon: Icons.psychology_outlined,
-                            label: 'DeepThink',
-                            selected: widget.thinking,
-                            onTap: () {
-                              AppFeedback.selection();
-                              widget.onThinkingChanged(!widget.thinking);
-                            },
-                            onLongPress: widget.thinking
-                                ? () {
-                                    AppFeedback.medium();
-                                    _showEffortMenu();
-                                  }
-                                : null,
+                Row(
+                  children: [
+                    micButton,
+                    attachButton,
+                    if (wrapTools)
+                      const Spacer()
+                    else
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: tools,
                           ),
-                          const SizedBox(width: 6),
-                          _Pill(
-                            icon: Icons.travel_explore,
-                            label: l10n.t('chat.toolPanel'),
-                            selected: widget.webSearch,
-                            onTap: () {
-                              AppFeedback.selection();
-                              widget.onWebSearchChanged(!widget.webSearch);
-                            },
-                          ),
-                          const SizedBox(width: 6),
-                          _ModelPill(
-                            label: _modelLabel,
-                            onSelected: (value) {
-                              AppFeedback.selection();
-                              widget.onModelChanged(value);
-                            },
-                          ),
-                        ],
+                        ),
                       ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 6),
-                ValueListenableBuilder<TextEditingValue>(
-                  valueListenable: widget.controller,
-                  builder: (context, value, _) {
-                    return _SendButton(
-                      streaming: widget.streaming,
-                      enabled:
-                          !widget.uploading &&
-                          (value.text.trim().isNotEmpty ||
-                              widget.attachments.isNotEmpty),
-                      onSend: _send,
-                      onStop: widget.onStop,
-                    );
-                  },
+                    const SizedBox(width: 6),
+                    sendButton,
+                  ],
                 ),
               ],
             ),

@@ -51,62 +51,68 @@ class UsageSheet extends StatelessWidget {
         : l10n.t('chat.multipleModels');
 
     return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              l10n.t('chat.usage'),
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w600,
-              ),
+      child: Center(
+        child: ConstrainedBox(
+          // На планшете нижняя панель не растягивается на всю ширину.
+          constraints: const BoxConstraints(maxWidth: 560),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  l10n.t('chat.usage'),
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                _Row(label: l10n.t('common.model'), value: modelLabel),
+                _Row(
+                  label: l10n.t('chat.usageInput'),
+                  value:
+                      '${formatTokens(prompt)} ${l10n.plural('chat.tokens', prompt)}',
+                ),
+                if (cacheHit > 0)
+                  _Row(
+                    label: l10n.t('chat.usageCache'),
+                    value:
+                        '${formatTokens(cacheHit)} ${l10n.plural('chat.tokens', cacheHit)}',
+                  ),
+                _Row(
+                  label: l10n.t('chat.usageOutput'),
+                  value:
+                      '${formatTokens(completion)} ${l10n.plural('chat.tokens', completion)}',
+                ),
+                _Row(
+                  label: l10n.t('chat.usageTotal'),
+                  value:
+                      '${formatTokens(total)} ${l10n.plural('chat.tokens', total)}',
+                ),
+                const Divider(height: 24),
+                _Row(
+                  label: l10n.t('chat.usageCost'),
+                  value: formatCost(
+                    usd: cost,
+                    code: settings.currency,
+                    rates: settings.rates,
+                  ),
+                  emphasized: true,
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  l10n.t('chat.usageDisclaimer', {
+                    'date': _formatPricingDate(kPricingVersion),
+                  }),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                    height: 1.4,
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: 16),
-            _Row(label: l10n.t('common.model'), value: modelLabel),
-            _Row(
-              label: l10n.t('chat.usageInput'),
-              value:
-                  '${formatTokens(prompt)} ${l10n.plural('chat.tokens', prompt)}',
-            ),
-            if (cacheHit > 0)
-              _Row(
-                label: l10n.t('chat.usageCache'),
-                value:
-                    '${formatTokens(cacheHit)} ${l10n.plural('chat.tokens', cacheHit)}',
-              ),
-            _Row(
-              label: l10n.t('chat.usageOutput'),
-              value:
-                  '${formatTokens(completion)} ${l10n.plural('chat.tokens', completion)}',
-            ),
-            _Row(
-              label: l10n.t('chat.usageTotal'),
-              value:
-                  '${formatTokens(total)} ${l10n.plural('chat.tokens', total)}',
-            ),
-            const Divider(height: 24),
-            _Row(
-              label: l10n.t('chat.usageCost'),
-              value: formatCost(
-                usd: cost,
-                code: settings.currency,
-                rates: settings.rates,
-              ),
-              emphasized: true,
-            ),
-            const SizedBox(height: 12),
-            Text(
-              l10n.t('chat.usageDisclaimer', {
-                'date': _formatPricingDate(kPricingVersion),
-              }),
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-                height: 1.4,
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -141,7 +147,16 @@ class _Row extends StatelessWidget {
       child: Row(
         children: [
           Expanded(child: Text(label, style: style)),
-          Text(value, style: style),
+          const SizedBox(width: 12),
+          Flexible(
+            child: Text(
+              value,
+              style: style,
+              textAlign: TextAlign.end,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
         ],
       ),
     );

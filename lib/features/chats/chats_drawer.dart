@@ -19,7 +19,12 @@ class ChatsDrawer extends StatefulWidget {
     required this.onRename,
     required this.onDelete,
     required this.onTogglePin,
+    this.embedded = false,
   });
+
+  /// true — панель постоянно видна в двухпанельном планшетном layout.
+  /// false — обычная выдвижная шторка телефона.
+  final bool embedded;
 
   final ChatsController chats;
   final String? currentId;
@@ -53,6 +58,7 @@ class _ChatsDrawerState extends State<ChatsDrawer> {
   ) async {
     final action = await showModalBottomSheet<String>(
       context: context,
+      constraints: const BoxConstraints(maxWidth: 560),
       builder: (context) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -184,207 +190,212 @@ class _ChatsDrawerState extends State<ChatsDrawer> {
     final l10n = context.l10n;
     final muted = theme.colorScheme.onSurfaceVariant;
 
-    return Drawer(
-      child: SafeArea(
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
-              child: Row(
-                children: [
-                  Container(
-                    width: 32,
-                    height: 32,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(10),
-                      gradient: const LinearGradient(
-                        colors: [Color(0xFF4D6BFE), Color(0xFF7A5CFF)],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
-                    ),
-                    child: const Icon(
-                      Icons.auto_awesome,
-                      color: Colors.white,
-                      size: 18,
+    final panel = SafeArea(
+      // В двухпанельном режиме правый край панели граничит с чатом,
+      // поэтому отступ нужен только от левого системного жеста/выреза.
+      right: !widget.embedded,
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+            child: Row(
+              children: [
+                Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(10),
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFF4D6BFE), Color(0xFF7A5CFF)],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
                     ),
                   ),
-                  const SizedBox(width: 10),
-                  Text(
-                    'DeepChat',
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
+                  child: const Icon(
+                    Icons.auto_awesome,
+                    color: Colors.white,
+                    size: 18,
                   ),
-                  const Spacer(),
-                  IconButton(
-                    tooltip: l10n.t('common.settings'),
-                    onPressed: onSettings,
-                    icon: const Icon(Icons.settings_outlined, size: 21),
+                ),
+                const SizedBox(width: 10),
+                Text(
+                  'DeepChat',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
                   ),
-                ],
-              ),
+                ),
+                const Spacer(),
+                IconButton(
+                  tooltip: l10n.t('common.settings'),
+                  onPressed: onSettings,
+                  icon: const Icon(Icons.settings_outlined, size: 21),
+                ),
+              ],
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
-              child: _SearchField(onChanged: chats.search),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: SizedBox(
-                width: double.infinity,
-                child: FilledButton.tonalIcon(
-                  onPressed: onNewChat,
-                  icon: const Icon(Icons.add, size: 18),
-                  label: Text(l10n.t('chats.newChat')),
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size.fromHeight(44),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+            child: _SearchField(onChanged: chats.search),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: SizedBox(
+              width: double.infinity,
+              child: FilledButton.tonalIcon(
+                onPressed: onNewChat,
+                icon: const Icon(Icons.add, size: 18),
+                label: Text(l10n.t('chats.newChat')),
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(44),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
                   ),
                 ),
               ),
             ),
-            const SizedBox(height: 8),
-            Expanded(
-              child: chats.loading
-                  ? const Center(
-                      child: SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+          const SizedBox(height: 8),
+          Expanded(
+            child: chats.loading
+                ? const Center(
+                    child: SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  )
+                : chats.conversations.isEmpty
+                ? Center(
+                    child: Text(
+                      l10n.t(
+                        chats.query.isEmpty ? 'chats.empty' : 'chats.noResults',
                       ),
-                    )
-                  : chats.conversations.isEmpty
-                  ? Center(
-                      child: Text(
-                        l10n.t(
-                          chats.query.isEmpty
-                              ? 'chats.empty'
-                              : 'chats.noResults',
-                        ),
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: muted,
-                        ),
-                      ),
-                    )
-                  : ListView.builder(
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      itemCount: chats.conversations.length,
-                      itemBuilder: (context, index) {
-                        final conversation = chats.conversations[index];
-                        final selected = conversation.id == currentId;
-                        final deleting = _deleting.contains(conversation.id);
-                        return KeyedSubtree(
-                          key: ValueKey(conversation.id),
-                          child: TweenAnimationBuilder<double>(
-                            tween: Tween<double>(
-                              begin: 1,
-                              end: deleting ? 0 : 1,
-                            ),
-                            duration: const Duration(milliseconds: 300),
-                            curve: Curves.easeInCubic,
-                            builder: (context, value, child) {
-                              return ClipRect(
-                                child: Align(
-                                  alignment: Alignment.topCenter,
-                                  heightFactor: value,
-                                  child: Transform.translate(
-                                    offset: Offset(-24 * (1 - value), 0),
-                                    child: Opacity(
-                                      opacity: value,
-                                      child: child,
+                      style: theme.textTheme.bodySmall?.copyWith(color: muted),
+                    ),
+                  )
+                : ListView.builder(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    itemCount: chats.conversations.length,
+                    itemBuilder: (context, index) {
+                      final conversation = chats.conversations[index];
+                      final selected = conversation.id == currentId;
+                      final deleting = _deleting.contains(conversation.id);
+                      return KeyedSubtree(
+                        key: ValueKey(conversation.id),
+                        child: TweenAnimationBuilder<double>(
+                          tween: Tween<double>(begin: 1, end: deleting ? 0 : 1),
+                          duration: const Duration(milliseconds: 300),
+                          curve: Curves.easeInCubic,
+                          builder: (context, value, child) {
+                            return ClipRect(
+                              child: Align(
+                                alignment: Alignment.topCenter,
+                                heightFactor: value,
+                                child: Transform.translate(
+                                  offset: Offset(-24 * (1 - value), 0),
+                                  child: Opacity(opacity: value, child: child),
+                                ),
+                              ),
+                            );
+                          },
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 1),
+                            child: ListTile(
+                              // На планшете панель шире, а палец дальше:
+                              // обычная высота плитки удобнее.
+                              dense: !widget.embedded,
+                              selected: selected,
+                              selectedTileColor: AppColors.accent.withValues(
+                                alpha: 0.12,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              contentPadding: const EdgeInsets.only(
+                                left: 12,
+                                right: 4,
+                              ),
+                              title: Row(
+                                children: [
+                                  if (conversation.pinned) ...[
+                                    Icon(
+                                      Icons.push_pin,
+                                      size: 12,
+                                      color: muted,
+                                    ),
+                                    const SizedBox(width: 4),
+                                  ],
+                                  Expanded(
+                                    child: Text(
+                                      conversation.title,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: theme.textTheme.bodyMedium
+                                          ?.copyWith(
+                                            fontSize: 14,
+                                            fontWeight: selected
+                                                ? FontWeight.w600
+                                                : FontWeight.w400,
+                                          ),
                                     ),
                                   ),
-                                ),
-                              );
-                            },
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 1),
-                              child: ListTile(
-                                dense: true,
-                                selected: selected,
-                                selectedTileColor: AppColors.accent.withValues(
-                                  alpha: 0.12,
-                                ),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                contentPadding: const EdgeInsets.only(
-                                  left: 12,
-                                  right: 4,
-                                ),
-                                title: Row(
-                                  children: [
-                                    if (conversation.pinned) ...[
-                                      Icon(
-                                        Icons.push_pin,
-                                        size: 12,
-                                        color: muted,
-                                      ),
-                                      const SizedBox(width: 4),
-                                    ],
-                                    Expanded(
-                                      child: Text(
-                                        conversation.title,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: theme.textTheme.bodyMedium
-                                            ?.copyWith(
-                                              fontSize: 14,
-                                              fontWeight: selected
-                                                  ? FontWeight.w600
-                                                  : FontWeight.w400,
-                                            ),
-                                      ),
+                                ],
+                              ),
+                              subtitle: conversation.preview.isEmpty
+                                  ? null
+                                  : Text(
+                                      conversation.preview,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: theme.textTheme.bodySmall
+                                          ?.copyWith(
+                                            color: muted,
+                                            fontSize: 12,
+                                          ),
                                     ),
-                                  ],
-                                ),
-                                subtitle: conversation.preview.isEmpty
-                                    ? null
-                                    : Text(
-                                        conversation.preview,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: theme.textTheme.bodySmall
-                                            ?.copyWith(
-                                              color: muted,
-                                              fontSize: 12,
-                                            ),
-                                      ),
-                                onTap: () => onSelect(conversation.id),
-                                onLongPress: () =>
+                              onTap: () => onSelect(conversation.id),
+                              onLongPress: () =>
+                                  _showActions(context, conversation),
+                              trailing: IconButton(
+                                iconSize: 18,
+                                visualDensity: VisualDensity.compact,
+                                tooltip: l10n.t('chats.actions'),
+                                onPressed: () =>
                                     _showActions(context, conversation),
-                                trailing: IconButton(
-                                  iconSize: 18,
-                                  visualDensity: VisualDensity.compact,
-                                  tooltip: l10n.t('chats.actions'),
-                                  onPressed: () =>
-                                      _showActions(context, conversation),
-                                  icon: Icon(Icons.more_vert, color: muted),
-                                ),
+                                icon: Icon(Icons.more_vert, color: muted),
                               ),
                             ),
                           ),
-                        );
-                      },
-                    ),
+                        ),
+                      );
+                    },
+                  ),
+          ),
+          Divider(height: 1, color: theme.dividerColor),
+          ListTile(
+            dense: true,
+            leading: Icon(Icons.key_outlined, size: 18, color: muted),
+            title: Text(
+              l10n.t('chats.keySettings'),
+              style: theme.textTheme.bodySmall?.copyWith(color: muted),
             ),
-            Divider(height: 1, color: theme.dividerColor),
-            ListTile(
-              dense: true,
-              leading: Icon(Icons.key_outlined, size: 18, color: muted),
-              title: Text(
-                l10n.t('chats.keySettings'),
-                style: theme.textTheme.bodySmall?.copyWith(color: muted),
-              ),
-              onTap: onSettings,
-            ),
-          ],
-        ),
+            onTap: onSettings,
+          ),
+        ],
       ),
     );
+
+    if (widget.embedded) {
+      // Постоянная панель должна выглядеть частью экрана, а не карточкой
+      // поверх него: Drawer добавляет собственные тени и ширину.
+      return Material(
+        color:
+            theme.drawerTheme.backgroundColor ??
+            theme.colorScheme.surfaceContainerLow,
+        child: panel,
+      );
+    }
+    return Drawer(child: panel);
   }
 }
 

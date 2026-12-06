@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../app/app_services.dart';
+import '../../app/widgets/adaptive_layout.dart';
 import '../../app/widgets/press_scale.dart';
 import '../../core/errors/friendly_error.dart';
 import '../../core/feedback/app_feedback.dart';
@@ -341,6 +342,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     final l10n = context.l10n;
     final choice = await showModalBottomSheet<String>(
       context: context,
+      // На планшете не растягиваем короткое меню на всю ширину экрана.
+      constraints: const BoxConstraints(maxWidth: 560),
       builder: (context) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -482,167 +485,183 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         final streamingIndex = messages.lastIndexWhere(
           (m) => m.status == MessageStatus.streaming,
         );
+        final horizontalPadding = AppBreakpoints.horizontalPadding(
+          MediaQuery.sizeOf(context),
+        );
 
-        return Column(
-          children: [
-            Expanded(
-              child: messages.isEmpty
-                  ? _Welcome(
-                      onPick: _handleSend,
-                      thinking: controller.conversation.thinking,
-                    )
-                  : Stack(
-                      children: [
-                        NotificationListener<ScrollStartNotification>(
-                          onNotification: _onScrollStart,
-                          child: ListView.builder(
-                            controller: _scroll,
-                            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-                            keyboardDismissBehavior:
-                                ScrollViewKeyboardDismissBehavior.onDrag,
-                            itemCount: messages.length,
-                            itemBuilder: (context, index) {
-                              final message = messages[index];
-                              final isLast = index == messages.length - 1;
-                              final variants = controller.branchCount(
-                                message.id,
-                              );
-
-                              Widget buildMessageView(ChatMessage current) {
-                                return MessageView(
-                                  message: current,
-                                  streaming: controller.streaming,
-                                  settings: controller.settings,
-                                  tts: widget.services.tts,
-                                  liveToolCalls: controller.liveToolCalls,
-                                  variantCount: variants,
-                                  variantIndex: variants > 1
-                                      ? controller.branchIndex(current.id)
-                                      : 0,
-                                  onSwitchVariant: variants > 1
-                                      ? (delta) {
-                                          setState(() => _follow = true);
-                                          controller.switchBranch(
-                                            current.id,
-                                            delta,
-                                          );
-                                          _scheduleScrollSync();
-                                        }
-                                      : null,
-                                  onEdit:
-                                      current.role == MessageRole.user &&
-                                          !controller.streaming
-                                      ? () => _editMessage(current)
-                                      : null,
-                                  onResolveTool: (call, allow) =>
-                                      _resolveTool(current, call, allow),
-                                  onShareText: (text) => SharePlus.instance
-                                      .share(ShareParams(text: text)),
-                                  onRegenerate:
-                                      isLast &&
-                                          current.role ==
-                                              MessageRole.assistant &&
-                                          !controller.streaming
-                                      ? () {
-                                          setState(() => _follow = true);
-                                          controller.regenerate();
-                                          _scheduleScrollSync();
-                                        }
-                                      : null,
+        // На планшете лента и composer не растягиваются на всю ширину:
+        // максимальная длина строки остаётся комфортной для чтения.
+        return ReadableWidth(
+          maxWidth: AppBreakpoints.chatMaxWidth,
+          child: Column(
+            children: [
+              Expanded(
+                child: messages.isEmpty
+                    ? _Welcome(
+                        onPick: _handleSend,
+                        thinking: controller.conversation.thinking,
+                      )
+                    : Stack(
+                        children: [
+                          NotificationListener<ScrollStartNotification>(
+                            onNotification: _onScrollStart,
+                            child: ListView.builder(
+                              controller: _scroll,
+                              padding: EdgeInsets.fromLTRB(
+                                horizontalPadding,
+                                12,
+                                horizontalPadding,
+                                8,
+                              ),
+                              keyboardDismissBehavior:
+                                  ScrollViewKeyboardDismissBehavior.onDrag,
+                              itemCount: messages.length,
+                              itemBuilder: (context, index) {
+                                final message = messages[index];
+                                final isLast = index == messages.length - 1;
+                                final variants = controller.branchCount(
+                                  message.id,
                                 );
-                              }
 
-                              if (message.status == MessageStatus.streaming) {
-                                // Перестраивается только активный пузырь, а
-                                // не весь список и исторические сообщения.
-                                return ValueListenableBuilder<StreamingDraft?>(
+                                Widget buildMessageView(ChatMessage current) {
+                                  return MessageView(
+                                    message: current,
+                                    streaming: controller.streaming,
+                                    settings: controller.settings,
+                                    tts: widget.services.tts,
+                                    liveToolCalls: controller.liveToolCalls,
+                                    variantCount: variants,
+                                    variantIndex: variants > 1
+                                        ? controller.branchIndex(current.id)
+                                        : 0,
+                                    onSwitchVariant: variants > 1
+                                        ? (delta) {
+                                            setState(() => _follow = true);
+                                            controller.switchBranch(
+                                              current.id,
+                                              delta,
+                                            );
+                                            _scheduleScrollSync();
+                                          }
+                                        : null,
+                                    onEdit:
+                                        current.role == MessageRole.user &&
+                                            !controller.streaming
+                                        ? () => _editMessage(current)
+                                        : null,
+                                    onResolveTool: (call, allow) =>
+                                        _resolveTool(current, call, allow),
+                                    onShareText: (text) => SharePlus.instance
+                                        .share(ShareParams(text: text)),
+                                    onRegenerate:
+                                        isLast &&
+                                            current.role ==
+                                                MessageRole.assistant &&
+                                            !controller.streaming
+                                        ? () {
+                                            setState(() => _follow = true);
+                                            controller.regenerate();
+                                            _scheduleScrollSync();
+                                          }
+                                        : null,
+                                  );
+                                }
+
+                                if (message.status == MessageStatus.streaming) {
+                                  // Перестраивается только активный пузырь, а
+                                  // не весь список и исторические сообщения.
+                                  return ValueListenableBuilder<
+                                    StreamingDraft?
+                                  >(
+                                    key: ValueKey(message.id),
+                                    valueListenable: controller.liveDraft,
+                                    builder: (context, draft, _) {
+                                      final current =
+                                          draft != null &&
+                                              draft.messageId == message.id
+                                          ? message.copyWith(
+                                              content: draft.content,
+                                              reasoning: draft.reasoning,
+                                            )
+                                          : message;
+                                      return buildMessageView(current);
+                                    },
+                                  );
+                                }
+
+                                return KeyedSubtree(
                                   key: ValueKey(message.id),
-                                  valueListenable: controller.liveDraft,
-                                  builder: (context, draft, _) {
-                                    final current =
-                                        draft != null &&
-                                            draft.messageId == message.id
-                                        ? message.copyWith(
-                                            content: draft.content,
-                                            reasoning: draft.reasoning,
-                                          )
-                                        : message;
-                                    return buildMessageView(current);
-                                  },
+                                  child: buildMessageView(message),
                                 );
-                              }
-
-                              return KeyedSubtree(
-                                key: ValueKey(message.id),
-                                child: buildMessageView(message),
-                              );
-                            },
+                              },
+                            ),
                           ),
-                        ),
-                        Positioned(
-                          right: 8,
-                          bottom: 6,
-                          child: IgnorePointer(
-                            ignoring: _follow || messages.isEmpty,
-                            child: AnimatedOpacity(
-                              opacity: _follow || messages.isEmpty ? 0 : 1,
-                              duration: const Duration(milliseconds: 180),
-                              curve: Curves.easeOutCubic,
-                              child: _ScrollToBottomButton(
-                                onTap: _scrollToBottom,
+                          Positioned(
+                            right: 8,
+                            bottom: 6,
+                            child: IgnorePointer(
+                              ignoring: _follow || messages.isEmpty,
+                              child: AnimatedOpacity(
+                                opacity: _follow || messages.isEmpty ? 0 : 1,
+                                duration: const Duration(milliseconds: 180),
+                                curve: Curves.easeOutCubic,
+                                child: _ScrollToBottomButton(
+                                  onTap: _scrollToBottom,
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
+              ),
+              AnimatedSize(
+                duration: const Duration(milliseconds: 180),
+                curve: Curves.easeOutCubic,
+                alignment: Alignment.topCenter,
+                child:
+                    streamingIndex == -1 && controller.conversationError != null
+                    ? _ErrorBanner(
+                        message: controller.conversationError!,
+                        onRetry: controller.messages.isEmpty
+                            ? null
+                            : () => controller.regenerate(),
+                      )
+                    : const SizedBox(width: double.infinity),
+              ),
+              if (controller.conversation.webSearch &&
+                  controller.settings.tools)
+                Padding(
+                  padding: EdgeInsets.fromLTRB(horizontalPadding, 0, 16, 4),
+                  child: Text(
+                    context.l10n.t('chat.webSearchToolsUnavailable'),
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
                     ),
-            ),
-            AnimatedSize(
-              duration: const Duration(milliseconds: 180),
-              curve: Curves.easeOutCubic,
-              alignment: Alignment.topCenter,
-              child:
-                  streamingIndex == -1 && controller.conversationError != null
-                  ? _ErrorBanner(
-                      message: controller.conversationError!,
-                      onRetry: controller.messages.isEmpty
-                          ? null
-                          : () => controller.regenerate(),
-                    )
-                  : const SizedBox(width: double.infinity),
-            ),
-            if (controller.conversation.webSearch && controller.settings.tools)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-                child: Text(
-                  context.l10n.t('chat.webSearchToolsUnavailable'),
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
                   ),
                 ),
+              Composer(
+                thinking: controller.conversation.thinking,
+                model: controller.conversation.model,
+                effort: controller.conversation.effort,
+                webSearch: controller.conversation.webSearch,
+                streaming: controller.streaming,
+                uploading: controller.uploading,
+                attachments: controller.pendingAttachments,
+                uploads: controller.pendingUploads,
+                controller: _textController,
+                listening: _listening,
+                onMicTap: _toggleMic,
+                onSend: _handleSend,
+                onStop: controller.stop,
+                onThinkingChanged: controller.setThinking,
+                onModelChanged: controller.setModel,
+                onEffortChanged: controller.setEffort,
+                onWebSearchChanged: controller.setWebSearch,
+                onPickAttachment: () => _showAttachSheet(context),
+                onRemoveAttachment: controller.removeAttachment,
               ),
-            Composer(
-              thinking: controller.conversation.thinking,
-              model: controller.conversation.model,
-              effort: controller.conversation.effort,
-              webSearch: controller.conversation.webSearch,
-              streaming: controller.streaming,
-              uploading: controller.uploading,
-              attachments: controller.pendingAttachments,
-              uploads: controller.pendingUploads,
-              controller: _textController,
-              listening: _listening,
-              onMicTap: _toggleMic,
-              onSend: _handleSend,
-              onStop: controller.stop,
-              onThinkingChanged: controller.setThinking,
-              onModelChanged: controller.setModel,
-              onEffortChanged: controller.setEffort,
-              onWebSearchChanged: controller.setWebSearch,
-              onPickAttachment: () => _showAttachSheet(context),
-              onRemoveAttachment: controller.removeAttachment,
-            ),
-          ],
+            ],
+          ),
         );
       },
     );
@@ -668,61 +687,81 @@ class _Welcome extends StatelessWidget {
     final l10n = context.l10n;
     final muted = theme.colorScheme.onSurfaceVariant;
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.symmetric(horizontal: 24),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 560),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            const SizedBox(height: 8),
-            Container(
-              width: 56,
-              height: 56,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(18),
-                gradient: const LinearGradient(
-                  colors: [Color(0xFF4D6BFE), Color(0xFF7A5CFF)],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
+    final size = MediaQuery.sizeOf(context);
+    final horizontal = AppBreakpoints.isExpanded(size) ? 32.0 : 24.0;
+
+    // ConstrainedBox внутри вертикального ScrollView получает ширину
+    // вьюпорта, поэтому без Center он не центрируется на планшете.
+    return LayoutBuilder(
+      builder: (context, constraints) => SingleChildScrollView(
+        padding: EdgeInsets.symmetric(horizontal: horizontal, vertical: 16),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: SizedBox(
+              width: double.infinity,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  minHeight: constraints.maxHeight > 32
+                      ? constraints.maxHeight - 32
+                      : 0,
+                ),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    const SizedBox(height: 8),
+                    Container(
+                      width: 56,
+                      height: 56,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(18),
+                        gradient: const LinearGradient(
+                          colors: [Color(0xFF4D6BFE), Color(0xFF7A5CFF)],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        ),
+                      ),
+                      child: const Icon(
+                        Icons.auto_awesome,
+                        color: Colors.white,
+                        size: 28,
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    Text(
+                      l10n.t('chat.welcomeTitle'),
+                      style: theme.textTheme.headlineSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      l10n.t(thinking ? 'chat.thinkingOn' : 'chat.thinkingOff'),
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodySmall?.copyWith(color: muted),
+                    ),
+                    const SizedBox(height: 24),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      alignment: WrapAlignment.center,
+                      children: [
+                        for (final key in _suggestions)
+                          _Suggestion(
+                            text: l10n.t(key),
+                            onTap: () {
+                              onPick(l10n.t(key));
+                            },
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                  ],
                 ),
               ),
-              child: const Icon(
-                Icons.auto_awesome,
-                color: Colors.white,
-                size: 28,
-              ),
             ),
-            const SizedBox(height: 18),
-            Text(
-              l10n.t('chat.welcomeTitle'),
-              style: theme.textTheme.headlineSmall?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              l10n.t(thinking ? 'chat.thinkingOn' : 'chat.thinkingOff'),
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodySmall?.copyWith(color: muted),
-            ),
-            const SizedBox(height: 24),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              alignment: WrapAlignment.center,
-              children: [
-                for (final key in _suggestions)
-                  _Suggestion(
-                    text: l10n.t(key),
-                    onTap: () {
-                      onPick(l10n.t(key));
-                    },
-                  ),
-              ],
-            ),
-            const SizedBox(height: 16),
-          ],
+          ),
         ),
       ),
     );

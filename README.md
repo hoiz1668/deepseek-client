@@ -25,6 +25,9 @@ A Flutter client that talks to `api.deepseek.com` directly. No account with us, 
   <img src="docs/screenshots/08-drawer.png" width="220" alt="Chat history with animated delete">
   <img src="docs/screenshots/09-import.png" width="220" alt="DeepSeek ZIP import progress">
 </p>
+<p align="center">
+  <img src="docs/screenshots/10-tablet-adaptive.png" width="520" alt="Adaptive two-pane tablet layout">
+</p>
 
 ## Features
 
@@ -32,6 +35,7 @@ A Flutter client that talks to `api.deepseek.com` directly. No account with us, 
 - **Live API health indicator**: green/yellow/red/grey dot driven by real request latency and HTTP status, with a cached `GET /models` probe and network-vs-API distinction.
 - **DeepThink** — `reasoning_content` streamed into a collapsible reasoning panel, with `low` / `high` / `max` effort.
 - **Tactile and sound feedback** with independent switches, Liquid Glass-style press animations, and animated chat deletion.
+- **Adaptive phone and tablet layout**: on tablets the chat list stays visible in a two-pane layout, while the message feed, composer and settings keep a readable width. Phones keep the familiar drawer navigation, and the layout adapts to rotation and large system fonts.
 - **Web search** with citations: server-side `deepseek_web_search` and `deepseek_read_url`, query cards, source list, inline citation links.
 - **Files and photos**: PDF, Word, PowerPoint via layout recognition; text, spreadsheets and ebooks as plain data; images through vision.
 - **Rich rendering**: markdown, tables, code blocks with a copy button, and native LaTeX formulas.

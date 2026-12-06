@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../app/app_services.dart';
+import '../../app/widgets/adaptive_layout.dart';
 import '../../core/billing/billing.dart';
 import '../../core/errors/friendly_error.dart';
 import '../../core/feedback/app_feedback.dart';
@@ -385,65 +386,69 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
+  PreferredSizeWidget _buildAppBar(
+    BuildContext context, {
+    required bool showMenu,
+  }) {
     final chat = _chat;
     final l10n = context.l10n;
-    return Scaffold(
-      key: _scaffoldKey,
-      onDrawerChanged: (opened) {
-        // Закрытие шторки сбрасывает фильтр поиска.
-        if (!opened) _chats.search('');
-      },
-      appBar: AppBar(
-        leading: IconButton(
-          tooltip: l10n.t('common.allChats'),
-          icon: const Icon(Icons.menu),
-          onPressed: () {
-            AppFeedback.light();
-            // Убираем фокус с поля ввода, чтобы клавиатура не мигала
-            // при открытии шторки.
-            FocusManager.instance.primaryFocus?.unfocus();
-            _scaffoldKey.currentState?.openDrawer();
-          },
-        ),
-        title: Text(
-          chat?.conversation.title ?? l10n.t('app.title'),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-        actions: [
-          ApiStatusIndicator(controller: _services.apiStatus),
-          if (chat != null)
-            ListenableBuilder(
-              listenable: Listenable.merge([chat, _services.settings]),
-              builder: (context, _) {
-                return AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 220),
-                  child: chat.totalTokens == 0
-                      ? const SizedBox.shrink(key: ValueKey('empty-cost'))
-                      : Tooltip(
-                          key: const ValueKey('cost'),
-                          message: l10n.t('chat.usage'),
-                          child: TextButton(
-                            onPressed: () => _showUsage(chat),
-                            style: TextButton.styleFrom(
-                              foregroundColor: Theme.of(context)
-                                  .colorScheme
-                                  .onSurface
-                                  .withValues(alpha: 0.62),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                              ),
-                              minimumSize: const Size(0, 36),
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            ),
+    return AppBar(
+      automaticallyImplyLeading: showMenu,
+      leading: showMenu
+          ? IconButton(
+              tooltip: l10n.t('common.allChats'),
+              icon: const Icon(Icons.menu),
+              onPressed: () {
+                AppFeedback.light();
+                // Убираем фокус с поля ввода, чтобы клавиатура не мигала
+                // при открытии шторки.
+                FocusManager.instance.primaryFocus?.unfocus();
+                _scaffoldKey.currentState?.openDrawer();
+              },
+            )
+          : null,
+      title: Text(
+        chat?.conversation.title ?? l10n.t('app.title'),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      actions: [
+        ApiStatusIndicator(controller: _services.apiStatus),
+        if (chat != null)
+          ListenableBuilder(
+            listenable: Listenable.merge([chat, _services.settings]),
+            builder: (context, _) {
+              return AnimatedSwitcher(
+                duration: const Duration(milliseconds: 220),
+                child: chat.totalTokens == 0
+                    ? const SizedBox.shrink(key: ValueKey('empty-cost'))
+                    : Tooltip(
+                        key: const ValueKey('cost'),
+                        message: l10n.t('chat.usage'),
+                        child: TextButton(
+                          onPressed: () => _showUsage(chat),
+                          style: TextButton.styleFrom(
+                            foregroundColor: Theme.of(context)
+                                .colorScheme
+                                .onSurface
+                                .withValues(alpha: 0.62),
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            minimumSize: const Size(0, 36),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          // Стоимость — вспомогательная информация. При
+                          // крупном системном шрифте не даём ей вытеснить
+                          // заголовок и кнопки.
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 96),
                             child: Text(
                               formatCost(
                                 usd: chat.totalCostUsd,
                                 code: _services.settings.currency,
                                 rates: _services.settings.rates,
                               ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w500,
@@ -451,67 +456,118 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                             ),
                           ),
                         ),
-                );
-              },
-            ),
-          if (chat != null)
-            IconButton(
-              tooltip: l10n.t('chat.shareChat'),
-              onPressed: () => _shareChat(chat),
-              icon: const Icon(Icons.ios_share_outlined, size: 20),
-            ),
-          IconButton(
-            tooltip: l10n.t('common.newChat'),
-            onPressed: _newChat,
-            icon: const Icon(Icons.add_comment_outlined, size: 21),
+                      ),
+              );
+            },
           ),
-          const SizedBox(width: 4),
-        ],
-      ),
-      drawer: ListenableBuilder(
-        listenable: _chats,
-        builder: (context, _) => ChatsDrawer(
-          chats: _chats,
-          currentId: _currentId,
-          onSelect: (id) async {
-            AppFeedback.selection();
-            FocusManager.instance.primaryFocus?.unfocus();
-            _scaffoldKey.currentState?.closeDrawer();
-            await _open(id);
-          },
-          onNewChat: _newChat,
-          onSettings: _openSettings,
-          onRename: _rename,
-          onDelete: _delete,
-          onTogglePin: (conversation) => _chats.togglePin(conversation.id),
+        if (chat != null)
+          IconButton(
+            tooltip: l10n.t('chat.shareChat'),
+            onPressed: () => _shareChat(chat),
+            icon: const Icon(Icons.ios_share_outlined, size: 20),
+          ),
+        IconButton(
+          tooltip: l10n.t('common.newChat'),
+          onPressed: _newChat,
+          icon: const Icon(Icons.add_comment_outlined, size: 21),
         ),
+        const SizedBox(width: 4),
+      ],
+    );
+  }
+
+  Widget _buildDrawer({required bool embedded}) {
+    return ListenableBuilder(
+      listenable: _chats,
+      builder: (context, _) => ChatsDrawer(
+        embedded: embedded,
+        chats: _chats,
+        currentId: _currentId,
+        onSelect: (id) async {
+          AppFeedback.selection();
+          FocusManager.instance.primaryFocus?.unfocus();
+          _scaffoldKey.currentState?.closeDrawer();
+          await _open(id);
+        },
+        onNewChat: _newChat,
+        onSettings: _openSettings,
+        onRename: _rename,
+        onDelete: _delete,
+        onTogglePin: (conversation) => _chats.togglePin(conversation.id),
       ),
-      body: SafeArea(
-        top: false,
-        child: !_ready
-            ? const Center(
-                child: SizedBox(
-                  width: 22,
-                  height: 22,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-              )
-            : _fatalError != null
-            ? _HomeError(message: _fatalError!, onRetry: _retryBootstrap)
-            : chat == null
-            ? const Center(
-                child: SizedBox(
-                  width: 22,
-                  height: 22,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-              )
-            : ChatScreen(
-                key: ValueKey(chat.conversation.id),
-                controller: chat,
-                services: _services,
+    );
+  }
+
+  Widget _buildBody() {
+    final chat = _chat;
+    return SafeArea(
+      top: false,
+      child: !_ready
+          ? const Center(
+              child: SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(strokeWidth: 2),
               ),
-      ),
+            )
+          : _fatalError != null
+          ? _HomeError(message: _fatalError!, onRetry: _retryBootstrap)
+          : chat == null
+          ? const Center(
+              child: SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            )
+          : ChatScreen(
+              key: ValueKey(chat.conversation.id),
+              controller: chat,
+              services: _services,
+            ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+
+    // Планшет: список чатов всегда под рукой, чат занимает оставшуюся
+    // область. Телефон в ландшафте остаётся однопанельным — 264–320 px
+    // сайдбара съели бы слишком много и без того небольшой высоты.
+    if (AppBreakpoints.isTablet(size)) {
+      return Scaffold(
+        body: Row(
+          children: [
+            SizedBox(
+              width: AppBreakpoints.sidebarWidth(size),
+              child: _buildDrawer(embedded: true),
+            ),
+            VerticalDivider(
+              width: 1,
+              thickness: 1,
+              color: Theme.of(context).dividerColor,
+            ),
+            Expanded(
+              child: Scaffold(
+                appBar: _buildAppBar(context, showMenu: false),
+                body: _buildBody(),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Scaffold(
+      key: _scaffoldKey,
+      onDrawerChanged: (opened) {
+        // Закрытие шторки сбрасывает фильтр поиска.
+        if (!opened) _chats.search('');
+      },
+      appBar: _buildAppBar(context, showMenu: true),
+      drawer: _buildDrawer(embedded: false),
+      body: _buildBody(),
     );
   }
 }
