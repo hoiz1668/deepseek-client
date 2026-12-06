@@ -7,6 +7,7 @@ import '../../core/errors/friendly_error.dart';
 import '../../core/network/safe_link_launcher.dart';
 import '../../core/update/apk_verifier.dart';
 import '../../core/update/update_service.dart';
+import '../../l10n/app_strings.dart';
 
 Future<void> showUpdateDialog(
   BuildContext context, {
@@ -32,13 +33,21 @@ class UpdateDialog extends StatefulWidget {
 
 class _UpdateDialogState extends State<UpdateDialog> {
   bool _downloading = false;
+  bool _cancelled = false;
   double _progress = 0;
   double _lastReportedProgress = -1;
   String? _error;
 
+  @override
+  void dispose() {
+    _cancelled = true;
+    super.dispose();
+  }
+
   Future<void> _install() async {
     setState(() {
       _downloading = true;
+      _cancelled = false;
       _error = null;
       _progress = 0;
       _lastReportedProgress = 0;
@@ -47,6 +56,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
     try {
       final file = await widget.service.download(
         widget.update,
+        isCancelled: () => _cancelled,
         onProgress: (value) {
           if (!mounted) return;
           final next = value.clamp(0.0, 1.0).toDouble();
@@ -59,7 +69,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
         },
       );
 
-      if (!mounted) return;
+      if (!mounted || _cancelled) return;
 
       try {
         await ApkVerifier.verify(file.path);
@@ -72,7 +82,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
           _downloading = false;
           _error = friendlyError(
             error,
-            fallback: 'Файл обновления не прошёл проверку. Скачайте его с GitHub Releases ещё раз.',
+            fallback: context.l10n.t('update.verificationFailed'),
           );
         });
         return;
@@ -82,41 +92,61 @@ class _UpdateDialogState extends State<UpdateDialog> {
         file.path,
         type: 'application/vnd.android.package-archive',
       );
-      if (!mounted) return;
+      if (!mounted || _cancelled) return;
 
       if (result.type != ResultType.done) {
         setState(() {
           _downloading = false;
-          _error =
-              'Не удалось открыть установщик. Разрешите установку из этого '
-              'приложения и повторите.';
+          _error = context.l10n.t('update.installerFailed');
         });
         return;
       }
       Navigator.of(context).pop();
-    } catch (error) {
+    } on UpdateCancelled {
       if (!mounted) return;
+      setState(() {
+        _downloading = false;
+        _progress = 0;
+      });
+    } catch (error) {
+      if (!mounted || _cancelled) return;
       setState(() {
         _downloading = false;
         _error = friendlyError(
           error,
-          fallback:
-              'Не удалось скачать обновление. Проверьте интернет и повторите.',
+          fallback: context.l10n.t('update.downloadFailed'),
         );
       });
     }
   }
 
+  void _cancel() {
+    setState(() {
+      _cancelled = true;
+      _downloading = false;
+      _progress = 0;
+    });
+  }
+
+  String _formatSize(int bytes) {
+    final mb = bytes / 1024 / 1024;
+    var text = mb.toStringAsFixed(1);
+    if (text.endsWith('.0')) text = text.substring(0, text.length - 2);
+    if (AppStrings.current.locale.languageCode != 'en') {
+      text = text.replaceAll('.', ',');
+    }
+    return '$text ${AppStrings.current.t('update.mb')}';
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final l10n = context.l10n;
     final update = widget.update;
-    final sizeMb = update.sizeBytes > 0
-        ? '${(update.sizeBytes / 1024 / 1024).toStringAsFixed(1)} МБ'
-        : null;
+    final sizeMb = update.sizeBytes > 0 ? _formatSize(update.sizeBytes) : null;
 
     return AlertDialog(
-      title: Text('Обновление ${update.version}'),
+      title: Text(l10n.t('update.title', {'version': update.version})),
       content: SizedBox(
         width: 420,
         child: Column(
@@ -125,7 +155,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
           children: [
             if (update.notes.isNotEmpty) ...[
               Text(
-                'Что нового',
+                l10n.t('update.whatsNew'),
                 style: theme.textTheme.titleSmall?.copyWith(
                   fontWeight: FontWeight.w600,
                 ),
@@ -164,18 +194,28 @@ class _UpdateDialogState extends State<UpdateDialog> {
             if (sizeMb != null) ...[
               const SizedBox(height: 12),
               Text(
-                'Размер: $sizeMb',
+                l10n.t('update.size', {'size': sizeMb}),
                 style: theme.textTheme.bodySmall?.copyWith(
-                  color: AppColors.darkMuted,
+                  color: theme.colorScheme.onSurfaceVariant,
                 ),
               ),
             ],
+            const SizedBox(height: 8),
+            Text(
+              l10n.t('update.sourceNote'),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+                height: 1.35,
+              ),
+            ),
             if (_downloading) ...[
               const SizedBox(height: 16),
               LinearProgressIndicator(value: _progress),
               const SizedBox(height: 8),
               Text(
-                'Скачивание: ${(_progress * 100).round()}%',
+                l10n.t('update.downloading', {
+                  'percent': (_progress * 100).round(),
+                }),
                 style: theme.textTheme.bodySmall,
               ),
             ],
@@ -184,7 +224,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
               Text(
                 _error!,
                 style: theme.textTheme.bodySmall?.copyWith(
-                  color: const Color(0xFFFF8A80),
+                  color: theme.colorScheme.error,
                 ),
               ),
             ],
@@ -193,12 +233,12 @@ class _UpdateDialogState extends State<UpdateDialog> {
       ),
       actions: [
         TextButton(
-          onPressed: _downloading ? null : () => Navigator.of(context).pop(),
-          child: const Text('Позже'),
+          onPressed: _downloading ? _cancel : () => Navigator.of(context).pop(),
+          child: Text(l10n.t(_downloading ? 'update.cancel' : 'update.later')),
         ),
         FilledButton(
           onPressed: _downloading ? null : _install,
-          child: const Text('Скачать и установить'),
+          child: Text(l10n.t('update.downloadInstall')),
         ),
       ],
     );
@@ -226,9 +266,9 @@ Future<void> checkUpdatesAndPrompt(
   final update = result.update;
   if (update == null) {
     if (!silent) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Установлена последняя версия')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(context.l10n.t('update.latest'))));
     }
     return;
   }

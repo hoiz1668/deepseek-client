@@ -147,7 +147,7 @@ class SettingsController extends ChangeNotifier {
   bool get sounds => _settings.sounds;
   String get systemPrompt => _settings.systemPrompt;
   bool get systemPromptIsDefault =>
-      _settings.systemPrompt.trim() == kDefaultSystemPrompt.trim();
+      isDefaultSystemPrompt(_settings.systemPrompt);
   Map<String, double> get rates => _rates;
   DateTime? get ratesUpdatedAt => _ratesAt;
   String? get ratesSource => _ratesSource;

@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
+import '../../l10n/app_strings.dart';
+
 class ApiException implements Exception {
   ApiException(this.message, {this.statusCode});
 
@@ -29,19 +31,19 @@ class ApiException implements Exception {
       // тело может быть не JSON — не критично
     }
 
+    final l10n = AppStrings.current;
     final message = switch (statusCode) {
-      400 =>
-        'DeepSeek отклонил запрос. Проверьте параметры и попробуйте снова.',
-      401 => 'Неверный API-ключ. Проверьте ключ и попробуйте снова.',
-      402 => 'Недостаточно средств на балансе DeepSeek. Пополните баланс на platform.deepseek.com.',
-      403 => 'Доступ запрещён. Проверьте права ключа в аккаунте DeepSeek.',
-      404 => 'Сервис DeepSeek изменился или временно недоступен. Проверьте обновления приложения.',
-      413 => 'Файл слишком большой для DeepSeek. Уменьшите файл и повторите.',
-      422 => 'DeepSeek не принял параметры запроса. Начните новый чат; если ошибка повторится, сообщите разработчику.',
-      429 => 'Слишком много запросов. Подождите немного и повторите.',
-      500 => 'Ошибка на стороне DeepSeek. Попробуйте ещё раз.',
-      503 => 'Сервер DeepSeek перегружен. Попробуйте позже.',
-      _ => 'Ошибка DeepSeek (код $statusCode). Попробуйте ещё раз.',
+      400 => l10n.t('error.badRequest'),
+      401 => l10n.t('error.unauthorized'),
+      402 => l10n.t('error.payment'),
+      403 => l10n.t('error.forbidden'),
+      404 => l10n.t('error.notFound'),
+      413 => l10n.t('error.tooLarge'),
+      422 => l10n.t('error.unprocessable'),
+      429 => l10n.t('error.rateLimit'),
+      500 => l10n.t('error.server'),
+      503 => l10n.t('error.unavailable'),
+      _ => l10n.t('error.unknown', {'code': statusCode}),
     };
 
     if (kDebugMode && detail != null && detail.isNotEmpty) {

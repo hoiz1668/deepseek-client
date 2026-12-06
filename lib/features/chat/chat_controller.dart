@@ -16,6 +16,7 @@ import '../../core/storage/key_store.dart';
 import '../../core/storage/local_file_policy.dart';
 import '../../core/storage/settings_controller.dart';
 import '../../core/tools/client_tools.dart';
+import '../../l10n/app_strings.dart';
 
 class StreamingDraft {
   const StreamingDraft({
@@ -118,7 +119,7 @@ class ChatController extends ChangeNotifier {
       loading = false;
       conversationError = friendlyError(
         error,
-        fallback: 'Не удалось загрузить чат. Вернитесь к списку и откройте его снова.',
+        fallback: AppStrings.current.t('chat.loadFailed'),
       );
       _safeNotify();
     }
@@ -295,8 +296,7 @@ class ChatController extends ChangeNotifier {
   }) async {
     final apiKey = await keyStore.read();
     if (apiKey == null) {
-      conversationError =
-          'API-ключ не задан. Откройте настройки и добавьте ключ.';
+      conversationError = AppStrings.current.t('chat.keyMissing');
       _safeNotify();
       return;
     }
@@ -326,7 +326,7 @@ class ChatController extends ChangeNotifier {
     } catch (error) {
       conversationError = friendlyError(
         error,
-        fallback: 'Не удалось загрузить файл. Проверьте размер и подключение.',
+        fallback: AppStrings.current.t('chat.uploadFailed'),
       );
     } finally {
       pendingUploads = pendingUploads
@@ -442,7 +442,7 @@ class ChatController extends ChangeNotifier {
     final files = attachments ?? pendingAttachments;
     if (trimmed.isEmpty && files.isEmpty) return false;
     if (uploading) {
-      conversationError = 'Дождитесь завершения загрузки файла.';
+      conversationError = AppStrings.current.t('chat.uploadWait');
       _safeNotify();
       return false;
     }
@@ -450,8 +450,7 @@ class ChatController extends ChangeNotifier {
 
     try {
       if (messages.any((m) => m.status == MessageStatus.awaitingTool)) {
-        conversationError =
-            'Сначала разрешите или отклоните запрос инструмента.';
+        conversationError = AppStrings.current.t('chat.resolveToolFirst');
         _safeNotify();
         return false;
       }
@@ -459,16 +458,9 @@ class ChatController extends ChangeNotifier {
       final apiKey = await keyStore.read();
       if (_disposed) return false;
       if (apiKey == null) {
-        conversationError =
-            'API-ключ не задан. Откройте настройки и добавьте ключ.';
+        conversationError = AppStrings.current.t('chat.keyMissing');
         _safeNotify();
         return false;
-      }
-
-      if (files.any((a) => a.isImage) &&
-          conversation.model != 'deepseek-flash') {
-        await setModel('deepseek-flash');
-        if (_disposed) return false;
       }
 
       conversationError = null;
@@ -523,7 +515,7 @@ class ChatController extends ChangeNotifier {
         if (session != null) await session.stop();
         conversationError = friendlyError(
           error,
-          fallback: 'Не удалось отправить сообщение. Попробуйте ещё раз.',
+          fallback: AppStrings.current.t('chat.sendFailed'),
         );
         streaming = false;
         _finalizing = false;
@@ -585,8 +577,7 @@ class ChatController extends ChangeNotifier {
       final apiKey = await keyStore.read();
       if (_disposed) return;
       if (apiKey == null) {
-        conversationError =
-            'API-ключ не задан. Откройте настройки и добавьте ключ.';
+        conversationError = AppStrings.current.t('chat.keyMissing');
         _safeNotify();
         return;
       }
@@ -631,13 +622,13 @@ class ChatController extends ChangeNotifier {
     final trimmed = text.trim();
     if (original == null || original.role != MessageRole.user) return;
     if (trimmed.isEmpty && original.attachments.isEmpty) {
-      conversationError = 'Сообщение не может быть пустым.';
+      conversationError = AppStrings.current.t('chat.editEmpty');
       _safeNotify();
       return;
     }
     if (streaming || _finalizing) return;
     if (messages.any((m) => m.status == MessageStatus.awaitingTool)) {
-      conversationError = 'Сначала разрешите или отклоните запрос инструмента.';
+      conversationError = AppStrings.current.t('chat.resolveToolFirst');
       _safeNotify();
       return;
     }
@@ -647,16 +638,9 @@ class ChatController extends ChangeNotifier {
       final apiKey = await keyStore.read();
       if (_disposed) return;
       if (apiKey == null) {
-        conversationError =
-            'API-ключ не задан. Откройте настройки и добавьте ключ.';
+        conversationError = AppStrings.current.t('chat.keyMissing');
         _safeNotify();
         return;
-      }
-
-      if (original.attachments.any((a) => a.isImage) &&
-          conversation.model != 'deepseek-flash') {
-        await setModel('deepseek-flash');
-        if (_disposed) return;
       }
 
       conversationError = null;
@@ -785,6 +769,22 @@ class ChatController extends ChangeNotifier {
       }
 
       final placeholderId = conversation.currentMessageId;
+      ChatMessage? currentUser;
+      for (final message in messages.reversed) {
+        if (message.role == MessageRole.user) {
+          currentUser = message;
+          break;
+        }
+      }
+      // Pro не принимает изображения. Flash используется только для запроса,
+      // в котором есть изображение; модель чата при этом не меняется.
+      final hasImage =
+          currentUser?.attachments.any((attachment) => attachment.isImage) ??
+          false;
+      final requestModel = hasImage && conversation.model != 'deepseek-flash'
+          ? 'deepseek-flash'
+          : conversation.model;
+
       final payload = <Map<String, dynamic>>[];
       for (final message in messages) {
         if (message.id == placeholderId) continue;
@@ -794,16 +794,25 @@ class ChatController extends ChangeNotifier {
             message.functionCalls.isEmpty) {
           continue;
         }
-        payload.addAll(_toApiMessages(message));
+        payload.addAll(
+          _toApiMessages(
+            message,
+            includeImages: requestModel == 'deepseek-flash',
+          ),
+        );
       }
 
       // Системный промт отправляется в каждом запросе: API не помнит
       // предыдущих раундов. Список инструментов подставляется по текущим
       // настройкам и режиму веб-поиска.
       final systemPrompt = renderSystemPrompt(
-        template: settings.systemPrompt,
+        template: effectiveSystemPrompt(
+          settings.systemPrompt,
+          AppStrings.current.locale.languageCode,
+        ),
         localTools: _toolsActive,
         webSearch: conversation.webSearch,
+        languageCode: AppStrings.current.locale.languageCode,
       );
       if (systemPrompt.isNotEmpty) {
         payload.insert(0, {'role': 'system', 'content': systemPrompt});
@@ -827,11 +836,13 @@ class ChatController extends ChangeNotifier {
       final session = api.startChat(
         ChatTurnRequest(
           apiKey: apiKey,
-          model: conversation.model,
+          model: requestModel,
           thinking: conversation.thinking,
           effort: conversation.effort,
           webSearch: conversation.webSearch,
-          tools: _toolsActive ? kClientTools : const [],
+          tools: _toolsActive
+              ? clientToolsFor(AppStrings.current.locale.languageCode)
+              : const [],
           messages: payload,
           maxTokens: settings.maxTokens,
         ),
@@ -882,14 +893,14 @@ class ChatController extends ChangeNotifier {
                   error: _finishWarning(finishReason),
                   blocksJson: blocksJson,
                   citationsJson: citationsJson,
-                  usage: _priceUsage(usage, index),
+                  usage: _priceUsage(usage, index, model: requestModel),
                   toolCallsJson: hasToolCalls ? jsonEncode(toolCalls) : null,
                 );
               } catch (error) {
                 if (generation == _streamGeneration) {
                   conversationError = friendlyError(
                     error,
-                    fallback: 'Ответ получен, но не удалось сохранить его.',
+                    fallback: AppStrings.current.t('chat.responseSaveFailed'),
                   );
                 }
               } finally {
@@ -940,11 +951,13 @@ class ChatController extends ChangeNotifier {
                   status: MessageStatus.error,
                   error: message,
                 );
+                // Текст ошибки уже сохранён в сообщении. Баннер-дубль не нужен.
+                conversationError = null;
               } catch (error) {
                 if (generation == _streamGeneration) {
                   conversationError = friendlyError(
                     error,
-                    fallback: 'Не удалось сохранить ошибку запроса.',
+                    fallback: AppStrings.current.t('chat.errorSaveFailed'),
                   );
                 }
               } finally {
@@ -967,7 +980,7 @@ class ChatController extends ChangeNotifier {
           liveToolCalls = [];
           final text = friendlyError(
             error,
-            fallback: 'Соединение прервалось. Попробуйте ещё раз.',
+            fallback: AppStrings.current.t('chat.connectionLost'),
           );
           conversationError = text;
           try {
@@ -980,11 +993,12 @@ class ChatController extends ChangeNotifier {
               status: MessageStatus.error,
               error: text,
             );
+            conversationError = null;
           } catch (error) {
             if (generation == _streamGeneration) {
               conversationError = friendlyError(
                 error,
-                fallback: 'Соединение прервалось. Попробуйте ещё раз.',
+                fallback: AppStrings.current.t('chat.connectionLost'),
               );
             }
           } finally {
@@ -1001,7 +1015,7 @@ class ChatController extends ChangeNotifier {
       liveToolCalls = [];
       conversationError = friendlyError(
         error,
-        fallback: 'Не удалось отправить запрос. Попробуйте ещё раз.',
+        fallback: AppStrings.current.t('chat.requestFailed'),
       );
       final partialContent = _liveContent?.toString();
       final partialReasoning = _liveReasoning?.toString();
@@ -1019,7 +1033,10 @@ class ChatController extends ChangeNotifier {
     }
   }
 
-  List<Map<String, dynamic>> _toApiMessages(ChatMessage message) {
+  List<Map<String, dynamic>> _toApiMessages(
+    ChatMessage message, {
+    bool includeImages = true,
+  }) {
     if (message.role == MessageRole.assistant) {
       final calls = message.functionCalls;
       final map = <String, dynamic>{
@@ -1070,7 +1087,7 @@ class ChatController extends ChangeNotifier {
           result.add({
             'role': 'tool',
             'tool_call_id': call['id'],
-            'content': 'Пользователь не ответил на запрос инструмента.',
+            'content': AppStrings.current.t('chat.toolNoAnswer'),
           });
         }
       }
@@ -1084,6 +1101,7 @@ class ChatController extends ChangeNotifier {
       }
       for (final attachment in message.attachments) {
         if (attachment.fileId.isEmpty) continue;
+        if (!includeImages && attachment.isImage) continue;
         blocks.add({'type': 'file', 'file_id': attachment.fileId});
       }
       if (blocks.isEmpty) {
@@ -1115,8 +1133,7 @@ class ChatController extends ChangeNotifier {
     try {
       final message = _byId[messageId];
       if (message == null) {
-        conversationError =
-            'Запрос инструмента больше не найден. Обновите чат.';
+        conversationError = AppStrings.current.t('chat.toolGone');
         _safeNotify();
         return;
       }
@@ -1129,17 +1146,14 @@ class ChatController extends ChangeNotifier {
         }
       }
       if (call.isEmpty) {
-        conversationError = 'Вызов инструмента больше не найден.';
+        conversationError = AppStrings.current.t('chat.toolCallGone');
         _safeNotify();
         return;
       }
 
       ToolExecution result;
       if (!allow) {
-        result = const ToolExecution(
-          false,
-          'Пользователь запретил выполнение инструмента.',
-        );
+        result = ToolExecution(false, AppStrings.current.t('chat.toolDenied'));
       } else {
         var arguments = <String, dynamic>{};
         try {
@@ -1183,7 +1197,7 @@ class ChatController extends ChangeNotifier {
   Future<void> _continueAfterTools(String parentId) async {
     final apiKey = await keyStore.read();
     if (apiKey == null) {
-      conversationError = 'API-ключ не задан.';
+      conversationError = AppStrings.current.t('chat.keyMissing');
       _safeNotify();
       return;
     }
@@ -1251,8 +1265,8 @@ class ChatController extends ChangeNotifier {
   }
 
   static String? _finishWarning(String? finishReason) => switch (finishReason) {
-    'length' => 'Ответ обрезан: достигнут лимит токенов.',
-    'content_filter' => 'Ответ остановлен фильтром контента DeepSeek.',
+    'length' => AppStrings.current.t('chat.lengthWarning'),
+    'content_filter' => AppStrings.current.t('chat.filterWarning'),
     _ => null,
   };
 
@@ -1314,20 +1328,21 @@ class ChatController extends ChangeNotifier {
     return _totalTokensCache = total;
   }
 
-  TokenUsage? _priceUsage(TokenUsage? usage, int index) {
+  TokenUsage? _priceUsage(TokenUsage? usage, int index, {String? model}) {
     if (usage == null || usage.isEmpty) return null;
     final at = index >= 0 && index < messages.length
         ? messages[index].createdAt
         : DateTime.now();
+    final pricedModel = model ?? conversation.model;
     final costUsd = estimateCostUsd(
       promptTokens: usage.promptTokens,
       completionTokens: usage.completionTokens,
       cacheHitTokens: usage.cacheHitTokens,
       cacheMissTokens: usage.cacheMissTokens,
-      model: conversation.model,
+      model: pricedModel,
       at: at,
     );
-    return usage.withCost(costUsd: costUsd, model: conversation.model);
+    return usage.withCost(costUsd: costUsd, model: pricedModel);
   }
 
   void _upsertLiveCall(Map<String, dynamic> call) {

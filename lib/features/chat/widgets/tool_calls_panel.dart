@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
 
-import '../../../app/theme.dart';
 import '../../../core/network/safe_link_launcher.dart';
-import '../../../core/text/plural.dart';
+import '../../../l10n/app_strings.dart';
 
 /// Панель шагов веб-поиска и чтения ссылок.
 /// Показывает, что модель искала, какие страницы открыла и что нашла.
@@ -40,19 +39,16 @@ class _ToolCallsPanelState extends State<ToolCallsPanel> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final muted = theme.brightness == Brightness.dark
-        ? AppColors.darkMuted
-        : AppColors.lightMuted;
+    final l10n = context.l10n;
+    final muted = theme.colorScheme.onSurfaceVariant;
 
-    final sourcesWord = pluralRu(
-      _sourceCount,
-      'источник',
-      'источника',
-      'источников',
-    );
+    final sourcesWord = l10n.plural('chat.source', _sourceCount);
     final label = _sourceCount == 0
-        ? 'Веб-поиск'
-        : 'Веб-поиск · $_sourceCount $sourcesWord';
+        ? l10n.t('chat.toolPanel')
+        : l10n.t('chat.toolSources', {
+            'count': _sourceCount,
+            'sources': sourcesWord,
+          });
 
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
@@ -66,36 +62,42 @@ class _ToolCallsPanelState extends State<ToolCallsPanel> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          InkWell(
-            borderRadius: BorderRadius.circular(14),
-            onTap: () => setState(() => _manualExpanded = !_expanded),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              child: Row(
-                children: [
-                  Icon(Icons.travel_explore, size: 17, color: muted),
-                  const SizedBox(width: 8),
-                  Text(
-                    label,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: muted,
-                      fontWeight: FontWeight.w500,
+          Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: () => setState(() => _manualExpanded = !_expanded),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.travel_explore, size: 17, color: muted),
+                    const SizedBox(width: 8),
+                    Text(
+                      label,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: muted,
+                        fontWeight: FontWeight.w500,
+                      ),
                     ),
-                  ),
-                  const Spacer(),
-                  if (widget.live)
-                    const SizedBox(
-                      width: 12,
-                      height: 12,
-                      child: CircularProgressIndicator(strokeWidth: 1.5),
-                    )
-                  else
-                    Icon(
-                      _expanded ? Icons.expand_less : Icons.expand_more,
-                      size: 18,
-                      color: muted,
-                    ),
-                ],
+                    const Spacer(),
+                    if (widget.live)
+                      const SizedBox(
+                        width: 12,
+                        height: 12,
+                        child: CircularProgressIndicator(strokeWidth: 1.5),
+                      )
+                    else
+                      Icon(
+                        _expanded ? Icons.expand_less : Icons.expand_more,
+                        size: 18,
+                        color: muted,
+                      ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -140,9 +142,8 @@ class _CallTileState extends State<_CallTile> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final muted = theme.brightness == Brightness.dark
-        ? AppColors.darkMuted
-        : AppColors.lightMuted;
+    final l10n = context.l10n;
+    final muted = theme.colorScheme.onSurfaceVariant;
 
     final action = _call['action'];
     final actionMap = action is Map<String, dynamic> ? action : const {};
@@ -151,14 +152,14 @@ class _CallTileState extends State<_CallTile> {
     final failed = status == 'failed';
 
     final (icon, title) = switch (type) {
-      'search' => (Icons.search, _queries(actionMap['queries'])),
+      'search' => (Icons.search, _queries(actionMap['queries'], l10n)),
       'open_page' => (Icons.public, _host(actionMap['url'] as String?)),
       'find_in_page' => (
         Icons.find_in_page_outlined,
-        '«${actionMap['pattern'] ?? ''}» на странице',
+        l10n.t('chat.toolFind', {'pattern': actionMap['pattern'] ?? ''}),
       ),
       'read_link' => (Icons.link, _host(actionMap['url'] as String?)),
-      _ => (Icons.travel_explore, 'Шаг поиска'),
+      _ => (Icons.travel_explore, l10n.t('chat.toolStep')),
     };
 
     final page = _call['page'];
@@ -182,12 +183,12 @@ class _CallTileState extends State<_CallTile> {
               Icon(
                 failed ? Icons.error_outline : icon,
                 size: 14,
-                color: failed ? const Color(0xFFFF8A80) : muted,
+                color: failed ? theme.colorScheme.error : muted,
               ),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  failed ? 'Не удалось: $title' : title,
+                  failed ? l10n.t('chat.toolFailed', {'title': title}) : title,
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: muted,
                     fontSize: 12.5,
@@ -223,7 +224,9 @@ class _CallTileState extends State<_CallTile> {
                   textStyle: const TextStyle(fontSize: 12),
                 ),
                 child: Text(
-                  _showAll ? 'Свернуть' : 'Показать все (${sources.length})',
+                  _showAll
+                      ? l10n.t('common.collapse')
+                      : l10n.t('common.showAll', {'count': sources.length}),
                 ),
               ),
             ),
@@ -232,11 +235,11 @@ class _CallTileState extends State<_CallTile> {
     );
   }
 
-  String _queries(Object? raw) {
+  String _queries(Object? raw, AppStrings l10n) {
     if (raw is List && raw.isNotEmpty) {
       return raw.take(6).map((q) => '«$q»').join(', ');
     }
-    return 'Поиск в интернете';
+    return l10n.t('chat.toolSearch');
   }
 
   String _host(String? url) {
@@ -265,7 +268,9 @@ class _SourceRow extends StatelessWidget {
               final opened = await openSafeExternalLink(url!);
               if (!opened && context.mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Ссылка недоступна')),
+                  SnackBar(
+                    content: Text(context.l10n.t('common.linkUnavailable')),
+                  ),
                 );
               }
             },

@@ -5,6 +5,7 @@ import '../../core/db/chat_repository.dart';
 import '../../core/models/models.dart';
 import '../../core/storage/attachment_file_cleaner.dart';
 import '../../core/storage/settings_controller.dart';
+import '../../l10n/app_strings.dart';
 
 class ChatsController extends ChangeNotifier {
   ChatsController({required this.repository, required this.settings});
@@ -66,7 +67,7 @@ class ChatsController extends ChangeNotifier {
     final now = DateTime.now();
     final conversation = Conversation(
       id: _uuid.v4(),
-      title: 'Новый чат',
+      title: AppStrings.current.t('chat.newChatTitle'),
       titleAuto: true,
       model: settings.model,
       thinking: settings.thinking,

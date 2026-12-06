@@ -4,6 +4,8 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
+import '../../l10n/app_strings.dart';
+
 /// Состояние доступности API DeepSeek.
 enum ApiHealth {
   /// Ещё не проверяли (или ключ не задан).
@@ -60,55 +62,59 @@ class ApiStatusSnapshot {
       health == ApiHealth.offline ||
       health == ApiHealth.noNetwork;
 
+  AppStrings get _l10n => AppStrings.current;
+
   String get title => switch (health) {
-    ApiHealth.online => 'API работает штатно',
-    ApiHealth.degraded => 'Серверы DeepSeek перегружены',
-    ApiHealth.offline => switch (reason) {
-      ApiStatusReason.invalidKey => 'Проблема с API-ключом',
-      ApiStatusReason.paymentRequired => 'Недостаточно средств',
-      ApiStatusReason.forbidden => 'Доступ к API запрещён',
-      _ => 'Нет ответа от API',
+    ApiHealth.online => _l10n.t('status.online'),
+    ApiHealth.degraded => switch (reason) {
+      ApiStatusReason.slowResponse => _l10n.t('status.slow'),
+      ApiStatusReason.rateLimited => _l10n.t('status.rateLimited'),
+      _ => _l10n.t('status.degraded'),
     },
-    ApiHealth.noNetwork => 'Нет подключения к интернету',
-    ApiHealth.unknown => 'Статус API неизвестен',
+    ApiHealth.offline => switch (reason) {
+      ApiStatusReason.invalidKey => _l10n.t('status.invalidKey'),
+      ApiStatusReason.paymentRequired => _l10n.t('status.payment'),
+      ApiStatusReason.forbidden => _l10n.t('status.forbidden'),
+      _ => _l10n.t('status.offline'),
+    },
+    ApiHealth.noNetwork => _l10n.t('status.noNetwork'),
+    ApiHealth.unknown => _l10n.t('status.unknown'),
   };
 
   String get detail => switch (reason) {
     ApiStatusReason.healthy =>
       latency == null
-          ? 'Последний запрос прошёл успешно.'
-          : 'Ответ за ${formatLatency(latency!)}.',
+          ? _l10n.t('status.healthyDetail')
+          : _l10n.t('status.latency', {'latency': formatLatency(latency!)}),
     ApiStatusReason.slowResponse =>
-      'Серверы DeepSeek перегружены. '
-          'Ответ занял ${latency == null ? 'слишком много времени' : formatLatency(latency!)} '
-          'и может занять ещё больше.',
-    ApiStatusReason.rateLimited =>
-      'DeepSeek временно ограничивает частоту запросов. Подождите немного.',
-    ApiStatusReason.serviceUnavailable =>
-      'Серверы DeepSeek перегружены. Ответ может занять больше времени.',
-    ApiStatusReason.serverError =>
-      'Ошибка на стороне DeepSeek. Попробуйте позже.',
-    ApiStatusReason.timeout =>
-      'Сервер не ответил вовремя. Проверьте интернет и попробуйте ещё раз.',
-    ApiStatusReason.connectionLost =>
-      'Нет ответа от API. Проверьте интернет или попробуйте позже.',
-    ApiStatusReason.noInternet =>
-      'Проверьте Wi-Fi или мобильную сеть. DeepSeek тут ни при чём.',
-    ApiStatusReason.invalidKey =>
-      'Ключ недействителен. Замените его в настройках.',
-    ApiStatusReason.forbidden => 'Проверьте права ключа в аккаунте DeepSeek.',
-    ApiStatusReason.paymentRequired =>
-      'Пополните баланс на platform.deepseek.com.',
-    ApiStatusReason.unknownError => 'API ответил неожиданно. Попробуйте позже.',
-    ApiStatusReason.none => 'Проверяем подключение…',
+      latency == null
+          ? _l10n.t('status.slowNoLatency')
+          : _l10n.t('status.slowDetail', {'latency': formatLatency(latency!)}),
+    ApiStatusReason.rateLimited => _l10n.t('status.rateDetail'),
+    ApiStatusReason.serviceUnavailable => _l10n.t('status.unavailable'),
+    ApiStatusReason.serverError => _l10n.t('status.serverError'),
+    ApiStatusReason.timeout => _l10n.t('status.timeout'),
+    ApiStatusReason.connectionLost => _l10n.t('status.connectionLost'),
+    ApiStatusReason.noInternet => _l10n.t('status.noInternetDetail'),
+    ApiStatusReason.invalidKey => _l10n.t('status.invalidKeyDetail'),
+    ApiStatusReason.forbidden => _l10n.t('status.forbiddenDetail'),
+    ApiStatusReason.paymentRequired => _l10n.t('status.paymentDetail'),
+    ApiStatusReason.unknownError => _l10n.t('status.unknownDetail'),
+    ApiStatusReason.none => _l10n.t('status.checking'),
   };
 
   String get tooltip => '$title\n$detail';
 
   static String formatLatency(Duration duration) {
     final ms = duration.inMilliseconds;
-    if (ms < 1000) return '$ms мс';
-    return '${(ms / 1000).toStringAsFixed(1)} с';
+    if (ms < 1000) {
+      return AppStrings.current.t('status.ms', {'value': ms});
+    }
+    var seconds = (ms / 1000).toStringAsFixed(1);
+    if (AppStrings.current.locale.languageCode != 'en') {
+      seconds = seconds.replaceAll('.', ',');
+    }
+    return AppStrings.current.t('status.seconds', {'value': seconds});
   }
 }
 

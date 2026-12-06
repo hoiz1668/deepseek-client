@@ -7,6 +7,8 @@ import 'package:http/http.dart' as http;
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../../l10n/app_strings.dart';
+
 class AppUpdate {
   const AppUpdate({
     required this.version,
@@ -32,6 +34,10 @@ class UpdateCheckResult {
   final String? error;
 
   bool get failed => error != null;
+}
+
+class UpdateCancelled implements Exception {
+  const UpdateCancelled();
 }
 
 /// Обновления «по воздуху» через GitHub Releases.
@@ -96,15 +102,15 @@ class UpdateService {
           .timeout(const Duration(seconds: 20));
 
       if (response.statusCode != 200) {
-        return const UpdateCheckResult(
-          error: 'Не удалось проверить обновления. GitHub вернул ошибку.',
+        return UpdateCheckResult(
+          error: AppStrings.current.t('update.githubError'),
         );
       }
 
       final json = jsonDecode(response.body);
       if (json is! Map<String, dynamic>) {
-        return const UpdateCheckResult(
-          error: 'GitHub вернул неожиданный ответ. Попробуйте позже.',
+        return UpdateCheckResult(
+          error: AppStrings.current.t('update.badResponse'),
         );
       }
       // Отмечаем проверку только после успешного ответа GitHub. Сетевой
@@ -115,8 +121,8 @@ class UpdateService {
       final tag = (json['tag_name'] as String? ?? '').trim();
       final latest = _normalizeVersion(tag);
       if (latest.isEmpty) {
-        return const UpdateCheckResult(
-          error: 'Не удалось определить версию последнего релиза.',
+        return UpdateCheckResult(
+          error: AppStrings.current.t('update.noVersion'),
         );
       }
 
@@ -140,14 +146,11 @@ class UpdateService {
         }
       }
       if (apkUrl == null || !isTrustedApkUrl(apkUrl)) {
-        return const UpdateCheckResult(
-          error: 'В последнем релизе нет подходящего APK. Проверьте GitHub Releases.',
-        );
+        return UpdateCheckResult(error: AppStrings.current.t('update.noApk'));
       }
       if (size > maxApkBytes) {
-        return const UpdateCheckResult(
-          error:
-              'APK обновления слишком большой. Скачайте его с GitHub Releases.',
+        return UpdateCheckResult(
+          error: AppStrings.current.t('update.apkTooBig'),
         );
       }
 
@@ -162,8 +165,8 @@ class UpdateService {
         ),
       );
     } catch (_) {
-      return const UpdateCheckResult(
-        error: 'Не удалось проверить обновления. Проверьте подключение и повторите.',
+      return UpdateCheckResult(
+        error: AppStrings.current.t('update.checkFailed'),
       );
     }
   }
@@ -172,7 +175,9 @@ class UpdateService {
   Future<File> download(
     AppUpdate update, {
     void Function(double progress)? onProgress,
+    bool Function()? isCancelled,
   }) async {
+    if (isCancelled?.call() ?? false) throw const UpdateCancelled();
     if (!isTrustedApkUrl(update.apkUrl)) {
       throw const FormatException('Недоверенный адрес обновления');
     }
@@ -217,6 +222,9 @@ class UpdateService {
         await for (final chunk in response.stream.timeout(
           const Duration(minutes: 2),
         )) {
+          if (isCancelled?.call() ?? false) {
+            throw const UpdateCancelled();
+          }
           received += chunk.length;
           if (received > maxApkBytes) {
             throw HttpException('Обновление слишком большое');

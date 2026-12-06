@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -17,7 +18,7 @@ import '../../core/network/safe_link_launcher.dart';
 import '../../core/prompts/system_prompt.dart';
 import '../../core/storage/attachment_file_cleaner.dart';
 import '../../core/storage/settings_controller.dart';
-import '../../core/text/plural.dart';
+import '../../l10n/app_strings.dart';
 import '../update/update_dialog.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -56,28 +57,64 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     return '${key.substring(0, 7)}••••••${key.substring(key.length - 4)}';
   }
 
+  bool _isNetworkError(Object error) =>
+      error is SocketException ||
+      error is TimeoutException ||
+      error is HandshakeException ||
+      error is TlsException ||
+      error is HttpException;
+
+  Future<bool> _confirmSaveUnverified(String message) async {
+    final l10n = context.l10n;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(l10n.t('onboarding.saveKeyTitle')),
+        content: Text(message),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(l10n.t('common.cancel')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(l10n.t('common.saveAnyway')),
+          ),
+        ],
+      ),
+    );
+    return confirmed == true;
+  }
+
+  Future<void> _saveKey(String key) async {
+    await _services.keyStore.write(key);
+    _services.hasKey.value = true;
+    _services.apiStatus.updateApiKey(key);
+  }
+
   Future<void> _replaceKey() async {
+    final l10n = context.l10n;
     final controller = TextEditingController();
     final result = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Новый API-ключ'),
+        title: Text(l10n.t('settings.newKeyTitle')),
         content: TextField(
           controller: controller,
           autofocus: true,
           obscureText: true,
           autocorrect: false,
           enableSuggestions: false,
-          decoration: const InputDecoration(hintText: 'sk-...'),
+          decoration: InputDecoration(hintText: l10n.t('onboarding.keyHint')),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('Отмена'),
+            child: Text(l10n.t('common.cancel')),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, controller.text.trim()),
-            child: const Text('Сохранить'),
+            child: Text(l10n.t('settings.saveKeyAction')),
           ),
         ],
       ),
@@ -93,49 +130,74 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     );
     try {
       await _services.api.validateKey(result);
-      await _services.keyStore.write(result);
-      _services.hasKey.value = true;
-      _services.apiStatus.updateApiKey(result);
+      await _saveKey(result);
       AppFeedback.success();
       if (!mounted) return;
       Navigator.of(context, rootNavigator: true).pop();
       await _loadKey();
-      messenger.showSnackBar(const SnackBar(content: Text('Ключ сохранён')));
+      messenger.showSnackBar(
+        SnackBar(content: Text(l10n.t('settings.keySaved'))),
+      );
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      Navigator.of(context, rootNavigator: true).pop();
+      final status = error.statusCode;
+      if (status == 402 || status == 429) {
+        final warning = status == 402
+            ? l10n.t('onboarding.balanceWarning')
+            : l10n.t('onboarding.rateLimitWarning');
+        final save = await _confirmSaveUnverified(warning);
+        if (save) {
+          await _saveKey(result);
+          await _loadKey();
+          messenger.showSnackBar(
+            SnackBar(content: Text(l10n.t('settings.keySaved'))),
+          );
+          return;
+        }
+      }
+      messenger.showSnackBar(SnackBar(content: Text(error.message)));
     } catch (error) {
       if (!mounted) return;
       Navigator.of(context, rootNavigator: true).pop();
+      if (_isNetworkError(error)) {
+        final save = await _confirmSaveUnverified(
+          l10n.t('onboarding.networkWarning'),
+        );
+        if (save) {
+          await _saveKey(result);
+          await _loadKey();
+          messenger.showSnackBar(
+            SnackBar(content: Text(l10n.t('settings.keySaved'))),
+          );
+          return;
+        }
+      }
       messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            error is ApiException
-                ? error.message
-                : 'Не удалось проверить ключ. Проверьте интернет и повторите.',
-          ),
-        ),
+        SnackBar(content: Text(l10n.t('onboarding.checkFailed'))),
       );
     }
   }
 
   Future<void> _deleteKey() async {
+    final l10n = context.l10n;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Удалить ключ?'),
-        content: const Text(
-          'Без ключа приложение не сможет отправлять запросы. '
-          'История чатов останется на устройстве.',
-        ),
+        title: Text(l10n.t('settings.deleteKeyTitle')),
+        content: Text(l10n.t('settings.deleteKeyBody')),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('Отмена'),
+            child: Text(l10n.t('common.cancel')),
           ),
           FilledButton(
             style: FilledButton.styleFrom(
-              backgroundColor: const Color(0xFFB3261E),
+              backgroundColor: Theme.of(context).colorScheme.error,
+              foregroundColor: Theme.of(context).colorScheme.onError,
             ),
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Удалить'),
+            child: Text(l10n.t('common.delete')),
           ),
         ],
       ),
@@ -178,19 +240,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     if (!mounted || opened) return;
     ScaffoldMessenger.of(
       context,
-    ).showSnackBar(const SnackBar(content: Text('Не удалось открыть ссылку')));
+    ).showSnackBar(SnackBar(content: Text(context.l10n.t('common.linkError'))));
   }
 
   void _showLicenses() {
+    final l10n = context.l10n;
     final info = _packageInfo;
     showLicensePage(
       context: context,
-      applicationName: 'DeepChat',
+      applicationName: l10n.t('app.title'),
       applicationVersion: info == null
           ? null
           : '${info.version} (${info.buildNumber})',
-      applicationLegalese:
-          'GPL-3.0. Неофициальный клиент DeepSeek. Не связан с DeepSeek.',
+      applicationLegalese: l10n.t('settings.legalese'),
     );
   }
 
@@ -224,34 +286,53 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     }
   }
 
-  String _systemPromptPreview(SettingsController settings) {
-    final prompt = settings.systemPrompt.trim();
-    if (prompt.isEmpty) return 'Отключён — модель не получает инструкций';
+  String _systemPromptPreview(SettingsController settings, AppStrings l10n) {
+    final prompt = effectiveSystemPrompt(
+      settings.systemPrompt,
+      l10n.locale.languageCode,
+    ).trim();
+    if (prompt.isEmpty) return l10n.t('settings.promptOff');
     final compact = prompt.replaceAll(RegExp(r'\s+'), ' ');
-    final suffix = settings.systemPromptIsDefault ? ' · по умолчанию' : '';
+    final suffix = isDefaultSystemPrompt(settings.systemPrompt)
+        ? l10n.t('settings.promptDefaultSuffix')
+        : '';
     if (compact.length <= 120) return '$compact$suffix';
     return '${compact.substring(0, 120)}…$suffix';
   }
 
-  String _rateLine(SettingsController settings) {
-    if (settings.currency == 'USD') return 'Курсы валют';
+  String _rateLine(SettingsController settings, AppStrings l10n) {
+    if (settings.currency == 'USD') return l10n.t('settings.currencyRates');
     final rate = rateFor(settings.currency, settings.rates);
     return '1 USD = ${formatNumber(rate, 2)} ${symbolFor(settings.currency)}';
   }
 
-  String _ratesSubtitle(SettingsController settings) {
+  String _ratesSubtitle(SettingsController settings, AppStrings l10n) {
     final at = settings.ratesUpdatedAt;
-    if (at == null) return 'Резервный курс, обновится при появлении сети';
+    if (at == null) return l10n.t('settings.rateFallback');
     final diff = DateTime.now().difference(at);
-    if (diff.inMinutes < 2) return 'Обновлено только что';
-    if (diff.inHours < 1) return 'Обновлено ${diff.inMinutes} мин назад';
-    if (diff.inDays < 1) return 'Обновлено ${diff.inHours} ч назад';
-    return 'Обновлено ${diff.inDays} дн назад';
+    if (diff.inMinutes < 2) return l10n.t('settings.rateUpdatedNow');
+    if (diff.inHours < 1) {
+      return l10n.t('settings.rateUpdatedMinutes', {'n': diff.inMinutes});
+    }
+    if (diff.inDays < 1) {
+      return l10n.t('settings.rateUpdatedHours', {'n': diff.inHours});
+    }
+    final days = l10n.plural('settings.day', diff.inDays);
+    return l10n.t('settings.rateUpdatedDaysCount', {
+      'count': diff.inDays,
+      'days': days,
+    });
   }
 
   Future<void> _editSystemPrompt() async {
+    final l10n = context.l10n;
     final settings = _services.settings;
-    final controller = TextEditingController(text: settings.systemPrompt);
+    final controller = TextEditingController(
+      text: effectiveSystemPrompt(
+        settings.systemPrompt,
+        l10n.locale.languageCode,
+      ),
+    );
     final messenger = ScaffoldMessenger.of(context);
     final result = await showDialog<String>(
       context: context,
@@ -261,7 +342,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             .clamp(180.0, 360.0)
             .toDouble();
         return AlertDialog(
-          title: const Text('Системный промт'),
+          title: Text(l10n.t('settings.sectionPrompt')),
           content: SizedBox(
             width: 420,
             child: Column(
@@ -269,12 +350,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Инструкция отправляется модели перед каждым запросом. '
-                  'Плейсхолдер $kSystemPromptToolsPlaceholder заменится '
-                  'списком включённых инструментов. Пустое поле отключает '
-                  'системный промт.',
+                  l10n.t('settings.promptHelp', {
+                    'placeholder': kSystemPromptToolsPlaceholder,
+                  }),
                   style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurface.withValues(alpha: 0.65),
+                    color: theme.colorScheme.onSurfaceVariant,
                     height: 1.4,
                   ),
                 ),
@@ -289,9 +369,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     textAlignVertical: TextAlignVertical.top,
                     keyboardType: TextInputType.multiline,
                     style: const TextStyle(fontSize: 13, height: 1.4),
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       alignLabelWithHint: true,
-                      hintText: 'Ты — DeepChat…',
+                      hintText: l10n.t('settings.promptHint'),
                     ),
                   ),
                 ),
@@ -301,15 +381,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context),
-              child: const Text('Отмена'),
+              child: Text(l10n.t('common.cancel')),
             ),
             TextButton(
-              onPressed: () => Navigator.pop(context, kDefaultSystemPrompt),
-              child: const Text('Исходный'),
+              onPressed: () => Navigator.pop(
+                context,
+                defaultSystemPromptFor(l10n.locale.languageCode),
+              ),
+              child: Text(l10n.t('settings.resetPrompt')),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(context, controller.text),
-              child: const Text('Сохранить'),
+              child: Text(l10n.t('common.save')),
             ),
           ],
         );
@@ -318,54 +401,56 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     controller.dispose();
     if (result == null || !mounted) return;
     await settings.setSystemPrompt(result.trim());
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(
-          result.trim().isEmpty
-              ? 'Системный промт отключён'
-              : 'Системный промт сохранён',
-        ),
-      ),
-    );
+    final message = result.trim().isEmpty
+        ? l10n.t('settings.promptDisabled')
+        : isDefaultSystemPrompt(result)
+        ? l10n.t('settings.promptRestored')
+        : l10n.t('settings.promptSaved');
+    messenger.showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _resetSystemPrompt() async {
+    final l10n = context.l10n;
     final settings = _services.settings;
-    await settings.resetSystemPrompt();
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Системный промт восстановлен')),
+    await settings.setSystemPrompt(
+      defaultSystemPromptFor(l10n.locale.languageCode),
     );
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(l10n.t('settings.promptRestored'))));
   }
 
   Future<void> _refreshRates() async {
+    final l10n = context.l10n;
     final ok = await _services.settings.refreshRates();
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(ok ? 'Курс обновлён' : 'Не удалось обновить курс'),
+        content: Text(
+          ok
+              ? l10n.t('settings.rateUpdated')
+              : l10n.t('settings.rateUpdateFailed'),
+        ),
       ),
     );
   }
 
   Future<void> _exportAll() async {
+    final l10n = context.l10n;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Экспортировать все чаты?'),
-        content: const Text(
-          'В JSON-файле будет вся переписка и метаданные вложений. '
-          'Файл не шифруется приложением — храните его безопасно '
-          'и не публикуйте.',
-        ),
+        title: Text(l10n.t('settings.exportTitle')),
+        content: Text(l10n.t('settings.exportBody')),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('Отмена'),
+            child: Text(l10n.t('common.cancel')),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Экспортировать'),
+            child: Text(l10n.t('settings.export')),
           ),
         ],
       ),
@@ -377,7 +462,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       await SharePlus.instance.share(
         ShareParams(
           files: [XFile(file.path)],
-          subject: 'DeepChat — экспорт чатов',
+          subject: l10n.t('settings.exportSubject'),
         ),
       );
     } catch (error) {
@@ -385,10 +470,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            friendlyError(
-              error,
-              fallback: 'Не удалось экспортировать чаты. Попробуйте ещё раз.',
-            ),
+            friendlyError(error, fallback: l10n.t('settings.exportFailed')),
           ),
         ),
       );
@@ -396,8 +478,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   Future<void> _importDeepSeekZip(File file) async {
+    final l10n = context.l10n;
     final state = ValueNotifier<_ImportProgress>(
-      const _ImportProgress(label: 'Читаю архив…'),
+      _ImportProgress(label: l10n.t('import.reading')),
     );
     showDialog<void>(
       context: context,
@@ -422,7 +505,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       // импорте пользователь видит только мелькнувшее окно.
       final last = state.value;
       state.value = _ImportProgress(
-        label: 'Импорт завершён',
+        label: l10n.t('settings.importDone'),
         progress: last.total == 0 ? null : 1,
         done: last.done,
         total: last.total,
@@ -432,21 +515,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       Navigator.of(context, rootNavigator: true).pop();
       await Future<void>.delayed(const Duration(milliseconds: 250));
       if (!mounted) return;
-      final chats = pluralRu(result.conversations, 'чат', 'чата', 'чатов');
-      final messages = pluralRu(
-        result.messages,
-        'сообщение',
-        'сообщения',
-        'сообщений',
-      );
-      final photos = pluralRu(result.images, 'фото', 'фото', 'фото');
+      final chats = l10n.formatCount('settings.chat', result.conversations);
+      final messages = l10n.formatCount('settings.message', result.messages);
+      final photos = l10n.formatCount('settings.photo', result.images);
       final skippedText = result.skipped == 0
           ? ''
-          : ' Пропущено: ${result.skipped}.';
+          : ' ${l10n.t('settings.importSkipped', {'count': result.skipped})}';
       final text = result.conversations == 0
-          ? 'Новых чатов нет: возможно, они уже импортированы.$skippedText'
-          : 'Импортировано: ${result.conversations} $chats, '
-                '${result.messages} $messages, ${result.images} $photos.$skippedText';
+          ? '${l10n.t('settings.importResultEmpty')}$skippedText'
+          : '${l10n.t('settings.importResult', {'chats': chats, 'messages': messages, 'photos': photos})}$skippedText';
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
     } catch (error) {
       if (mounted) {
@@ -460,6 +537,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   Future<void> _importChats() async {
+    final l10n = context.l10n;
     try {
       final files = await FilePicker.pickFiles(
         type: FileType.custom,
@@ -475,24 +553,23 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         context: context,
         builder: (context) => AlertDialog(
           title: Text(
-            isZip ? 'Импортировать архив DeepSeek?' : 'Импортировать чаты?',
+            l10n.t(
+              isZip ? 'settings.importTitleZip' : 'settings.importTitleJson',
+            ),
           ),
           content: Text(
-            isZip
-                ? 'Из архива добавятся чаты, ветки и фотографии. '
-                      'Текущие чаты не изменятся; совпадающие чаты будут '
-                      'пропущены. Импортируйте только свой архив.'
-                : 'Чаты из файла добавятся к текущим. Существующие чаты '
-                      'не перезаписываются; совпадающие будут пропущены.',
+            l10n.t(
+              isZip ? 'settings.importBodyZip' : 'settings.importBodyJson',
+            ),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
-              child: const Text('Отмена'),
+              child: Text(l10n.t('common.cancel')),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(context, true),
-              child: const Text('Импортировать'),
+              child: Text(l10n.t('settings.importAction')),
             ),
           ],
         ),
@@ -510,8 +587,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       _services.historyRevision.value++;
       if (!mounted) return;
       final countText = count == 0
-          ? 'Новых чатов нет: возможно, они уже есть в истории.'
-          : 'Импортировано $count ${pluralRu(count, 'чат', 'чата', 'чатов')}.';
+          ? l10n.t('settings.importJsonCountZero')
+          : l10n.t('settings.importJsonCount', {
+              'count': count,
+              'chats': l10n.plural('settings.chat', count),
+            });
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(countText)));
     } catch (error) {
@@ -519,10 +599,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            friendlyError(
-              error,
-              fallback: 'Не удалось импортировать. Проверьте, что это экспорт DeepChat или DeepSeek.',
-            ),
+            friendlyError(error, fallback: l10n.t('settings.importFailed')),
           ),
         ),
       );
@@ -530,26 +607,24 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   Future<void> _deleteAllChats() async {
+    final l10n = context.l10n;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Удалить все чаты?'),
-        content: const Text(
-          'Все чаты и вложения приложения будут удалены безвозвратно. '
-          'Ключ и настройки останутся. Файлы, сохранённые в '
-          '«Загрузки/DeepChat», нужно удалить отдельно.',
-        ),
+        title: Text(l10n.t('settings.deleteAllTitle')),
+        content: Text(l10n.t('settings.deleteAllBody')),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('Отмена'),
+            child: Text(l10n.t('common.cancel')),
           ),
           FilledButton(
             style: FilledButton.styleFrom(
-              backgroundColor: const Color(0xFFB3261E),
+              backgroundColor: Theme.of(context).colorScheme.error,
+              foregroundColor: Theme.of(context).colorScheme.onError,
             ),
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Удалить всё'),
+            child: Text(l10n.t('settings.deleteAllConfirm')),
           ),
         ],
       ),
@@ -566,14 +641,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final settings = _services.settings;
+    final l10n = context.l10n;
     return Scaffold(
-      appBar: AppBar(title: const Text('Настройки')),
+      appBar: AppBar(title: Text(l10n.t('settings.title'))),
       body: ListenableBuilder(
         listenable: settings,
         builder: (context, _) => ListView(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
           children: [
-            const _SectionTitle('API-ключ'),
+            _SectionTitle(l10n.t('settings.sectionApiKey')),
             _Card(
               child: Column(
                 children: [
@@ -581,28 +657,28 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     dense: true,
                     leading: const Icon(Icons.key_outlined),
                     title: Text(
-                      _loadingKey ? 'Загрузка…' : _maskedKey ?? 'Ключ не задан',
+                      _loadingKey
+                          ? l10n.t('common.loading')
+                          : _maskedKey ?? l10n.t('settings.keyNotSet'),
                       style: const TextStyle(
                         fontFamily: 'monospace',
                         fontSize: 14,
                       ),
                     ),
-                    subtitle: const Text(
-                      'Хранится на устройстве, передаётся только в DeepSeek',
-                    ),
+                    subtitle: Text(l10n.t('settings.keySubtitle')),
                   ),
                   Row(
                     children: [
                       TextButton(
                         onPressed: _replaceKey,
-                        child: const Text('Заменить ключ'),
+                        child: Text(l10n.t('settings.replaceKey')),
                       ),
                       TextButton(
                         onPressed: _maskedKey == null ? null : _deleteKey,
                         style: TextButton.styleFrom(
-                          foregroundColor: const Color(0xFFFF8A80),
+                          foregroundColor: Theme.of(context).colorScheme.error,
                         ),
-                        child: const Text('Удалить'),
+                        child: Text(l10n.t('common.delete')),
                       ),
                     ],
                   ),
@@ -610,19 +686,22 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ),
             ),
             const SizedBox(height: 20),
-            const _SectionTitle('Модель, размышления и инструменты'),
+            _SectionTitle(
+              l10n.t('settings.sectionModel'),
+              subtitle: l10n.t('settings.modelDefaults'),
+            ),
             _Card(
               child: Column(
                 children: [
                   _ModelTile(
-                    title: 'DeepSeek V4.1 Flash',
-                    subtitle: 'Быстрая, поддерживает фото и файлы',
+                    title: l10n.t('settings.modelFlash'),
+                    subtitle: l10n.t('settings.modelFlashSubtitle'),
                     selected: settings.model == 'deepseek-flash',
                     onTap: () => settings.setModel('deepseek-flash'),
                   ),
                   _ModelTile(
-                    title: 'DeepSeek V4 Pro',
-                    subtitle: 'Сильнее в сложных задачах, без фото',
+                    title: l10n.t('settings.modelPro'),
+                    subtitle: l10n.t('settings.modelProSubtitle'),
                     selected: settings.model == 'deepseek-v4-pro',
                     onTap: () => settings.setModel('deepseek-v4-pro'),
                   ),
@@ -633,10 +712,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       AppFeedback.selection();
                       settings.setThinking(value);
                     },
-                    title: const Text('DeepThink по умолчанию'),
-                    subtitle: const Text(
-                      'Модель сначала размышляет, потом отвечает',
-                    ),
+                    title: Text(l10n.t('settings.thinkingDefault')),
+                    subtitle: Text(l10n.t('settings.thinkingSubtitle')),
                     contentPadding: const EdgeInsets.symmetric(horizontal: 8),
                   ),
                   const Divider(height: 1),
@@ -646,11 +723,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       AppFeedback.selection();
                       settings.setTools(value);
                     },
-                    title: const Text('Инструменты'),
-                    subtitle: const Text(
-                      'Время, калькулятор и файлы. Каждый вызов требует '
-                      'подтверждения; при веб-поиске инструменты недоступны',
-                    ),
+                    title: Text(l10n.t('settings.tools')),
+                    subtitle: Text(l10n.t('settings.toolsSubtitle')),
                     contentPadding: const EdgeInsets.symmetric(horizontal: 8),
                   ),
                   Padding(
@@ -659,7 +733,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Глубина размышлений',
+                          l10n.t('settings.effort'),
                           style: Theme.of(context).textTheme.bodyMedium,
                         ),
                         const SizedBox(height: 8),
@@ -670,18 +744,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                             style: const ButtonStyle(
                               visualDensity: VisualDensity.compact,
                             ),
-                            segments: const [
+                            segments: [
                               ButtonSegment(
                                 value: 'low',
-                                label: Text('Низкая'),
+                                label: Text(l10n.t('settings.effortLow')),
                               ),
                               ButtonSegment(
                                 value: 'high',
-                                label: Text('Высокая'),
+                                label: Text(l10n.t('settings.effortHigh')),
                               ),
                               ButtonSegment(
                                 value: 'max',
-                                label: Text('Максимальная'),
+                                label: Text(l10n.t('settings.effortMax')),
                               ),
                             ],
                             selected: {settings.effort},
@@ -700,7 +774,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Лимит ответа',
+                          l10n.t('settings.maxTokens'),
                           style: Theme.of(context).textTheme.bodyMedium,
                         ),
                         const SizedBox(height: 8),
@@ -725,9 +799,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         ),
                         const SizedBox(height: 6),
                         Text(
-                          'Больше токенов — длиннее ответ и выше стоимость.',
+                          l10n.t('settings.maxTokensHint'),
                           style: Theme.of(context).textTheme.bodySmall
-                              ?.copyWith(color: AppColors.darkMuted),
+                              ?.copyWith(
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onSurfaceVariant,
+                              ),
                         ),
                       ],
                     ),
@@ -736,16 +814,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ),
             ),
             const SizedBox(height: 20),
-            const _SectionTitle('Системный промт'),
+            _SectionTitle(l10n.t('settings.sectionPrompt')),
             _Card(
               child: Column(
                 children: [
                   ListTile(
                     dense: true,
                     leading: const Icon(Icons.terminal, size: 20),
-                    title: const Text('Инструкция для модели'),
+                    title: Text(l10n.t('settings.prompt')),
                     subtitle: Text(
-                      _systemPromptPreview(settings),
+                      _systemPromptPreview(settings, l10n),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -764,16 +842,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                             AppFeedback.selection();
                             _editSystemPrompt();
                           },
-                          child: const Text('Изменить'),
+                          child: Text(l10n.t('common.edit')),
                         ),
                         TextButton(
-                          onPressed: settings.systemPromptIsDefault
+                          onPressed:
+                              isDefaultSystemPrompt(settings.systemPrompt)
                               ? null
                               : () {
                                   AppFeedback.selection();
                                   _resetSystemPrompt();
                                 },
-                          child: const Text('Вернуть исходный'),
+                          child: Text(l10n.t('settings.resetPrompt')),
                         ),
                       ],
                     ),
@@ -782,7 +861,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ),
             ),
             const SizedBox(height: 20),
-            const _SectionTitle('Оформление'),
+            _SectionTitle(l10n.t('settings.sectionAppearance')),
             _Card(
               child: Padding(
                 padding: const EdgeInsets.all(12),
@@ -794,11 +873,23 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       EdgeInsets.symmetric(horizontal: 6),
                     ),
                   ),
-                  segments: const [
-                    ButtonSegment(value: 'system', label: Text('Система')),
-                    ButtonSegment(value: 'light', label: Text('Светлая')),
-                    ButtonSegment(value: 'dark', label: Text('Тёмная')),
-                    ButtonSegment(value: 'oled', label: Text('OLED')),
+                  segments: [
+                    ButtonSegment(
+                      value: 'system',
+                      label: Text(l10n.t('settings.themeSystem')),
+                    ),
+                    ButtonSegment(
+                      value: 'light',
+                      label: Text(l10n.t('settings.themeLight')),
+                    ),
+                    ButtonSegment(
+                      value: 'dark',
+                      label: Text(l10n.t('settings.themeDark')),
+                    ),
+                    ButtonSegment(
+                      value: 'oled',
+                      label: Text(l10n.t('settings.themeOled')),
+                    ),
                   ],
                   selected: {_themeValue(settings)},
                   onSelectionChanged: (values) {
@@ -809,7 +900,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ),
             ),
             const SizedBox(height: 20),
-            const _SectionTitle('Тактильная отдача и звук'),
+            _SectionTitle(l10n.t('settings.sectionHaptics')),
             _Card(
               child: Column(
                 children: [
@@ -823,10 +914,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       );
                       if (value) AppFeedback.medium();
                     },
-                    title: const Text('Тактильная отдача'),
-                    subtitle: const Text(
-                      'Лёгкие импульсы при отправке, переключениях и ошибках',
-                    ),
+                    title: Text(l10n.t('settings.haptics')),
+                    subtitle: Text(l10n.t('settings.hapticsSubtitle')),
                     contentPadding: const EdgeInsets.symmetric(horizontal: 8),
                   ),
                   const Divider(height: 1),
@@ -840,17 +929,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       );
                       if (value) AppFeedback.success();
                     },
-                    title: const Text('Звуки интерфейса'),
-                    subtitle: const Text(
-                      'Тихие системные щелчки, как в iOS. Ничего лишнего',
-                    ),
+                    title: Text(l10n.t('settings.sounds')),
+                    subtitle: Text(l10n.t('settings.soundsSubtitle')),
                     contentPadding: const EdgeInsets.symmetric(horizontal: 8),
                   ),
                 ],
               ),
             ),
             const SizedBox(height: 20),
-            const _SectionTitle('Валюта и курс'),
+            _SectionTitle(l10n.t('settings.sectionCurrency')),
             _Card(
               child: Column(
                 children: [
@@ -874,17 +961,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   ListTile(
                     dense: true,
                     leading: const Icon(Icons.currency_exchange, size: 20),
-                    title: Text(_rateLine(settings)),
+                    title: Text(_rateLine(settings, l10n)),
                     subtitle: Text(
                       settings.ratesSource == null
-                          ? _ratesSubtitle(settings)
-                          : '${_ratesSubtitle(settings)}\n'
-                                'Источник: ${settings.ratesSource}',
+                          ? _ratesSubtitle(settings, l10n)
+                          : '${_ratesSubtitle(settings, l10n)}\n'
+                                '${l10n.t('settings.rateSource', {'source': settings.ratesSource})}',
                     ),
                     isThreeLine: settings.ratesSource != null,
                     trailing: IconButton(
                       icon: const Icon(Icons.refresh, size: 18),
-                      tooltip: 'Обновить курс',
+                      tooltip: l10n.t('settings.refreshRate'),
                       onPressed: _refreshRates,
                     ),
                   ),
@@ -892,101 +979,90 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ),
             ),
             const SizedBox(height: 20),
-            const _SectionTitle('О приложении'),
+            _SectionTitle(l10n.t('settings.sectionAbout')),
             _Card(
               child: Column(
                 children: [
                   ListTile(
                     dense: true,
                     leading: const Icon(Icons.info_outline),
-                    title: const Text('DeepChat — неофициальный клиент'),
+                    title: Text(l10n.t('settings.appTitle')),
                     subtitle: Text(
                       _packageInfo == null
-                          ? 'Загрузка версии…'
-                          : 'Версия ${_packageInfo!.version} (${_packageInfo!.buildNumber})\n'
-                                'Не связан с DeepSeek и не поддерживается компанией DeepSeek.',
+                          ? l10n.t('common.loading')
+                          : '${l10n.t('settings.version', {'version': _packageInfo!.version, 'build': _packageInfo!.buildNumber})}\n'
+                                '${l10n.t('settings.notAffiliated')}',
                     ),
                     isThreeLine: true,
                   ),
-                  const ListTile(
+                  ListTile(
                     dense: true,
-                    leading: Icon(Icons.auto_awesome_outlined),
-                    title: Text('Ответы генерирует ИИ'),
-                    subtitle: Text(
-                      'Они могут быть неточными. Проверяйте важную информацию.',
-                    ),
+                    leading: const Icon(Icons.auto_awesome_outlined),
+                    title: Text(l10n.t('settings.aiTitle')),
+                    subtitle: Text(l10n.t('settings.aiSubtitle')),
                   ),
                   ListTile(
                     dense: true,
                     leading: const Icon(Icons.privacy_tip_outlined),
-                    title: const Text('Политика конфиденциальности'),
-                    subtitle: const Text(
-                      'Что хранится на устройстве и что передаётся в DeepSeek',
-                    ),
+                    title: Text(l10n.t('settings.privacy')),
+                    subtitle: Text(l10n.t('settings.privacySubtitle')),
                     trailing: const Icon(Icons.open_in_new, size: 16),
-                    onTap: () => _openLink(privacyPolicyUrl),
+                    onTap: () => _openLink(
+                      privacyPolicyUrlFor(l10n.locale.languageCode),
+                    ),
                   ),
                   ListTile(
                     dense: true,
                     leading: const Icon(Icons.description_outlined),
-                    title: const Text('Условия использования'),
-                    subtitle: const Text(
-                      'Правила использования приложения и API DeepSeek',
-                    ),
+                    title: Text(l10n.t('settings.terms')),
+                    subtitle: Text(l10n.t('settings.termsSubtitle')),
                     trailing: const Icon(Icons.open_in_new, size: 16),
-                    onTap: () => _openLink(termsUrl),
+                    onTap: () =>
+                        _openLink(termsUrlFor(l10n.locale.languageCode)),
                   ),
                   ListTile(
                     dense: true,
                     leading: const Icon(Icons.code),
-                    title: const Text('Исходный код'),
-                    subtitle: const Text('GitHub · GPL-3.0'),
+                    title: Text(l10n.t('settings.source')),
+                    subtitle: Text(l10n.t('settings.sourceSubtitle')),
                     trailing: const Icon(Icons.open_in_new, size: 16),
                     onTap: () => _openLink(repositoryUrl),
                   ),
                   ListTile(
                     dense: true,
                     leading: const Icon(Icons.bug_report_outlined),
-                    title: const Text('Сообщить о проблеме'),
-                    subtitle: const Text('GitHub Issues'),
+                    title: Text(l10n.t('settings.report')),
+                    subtitle: Text(l10n.t('settings.reportSubtitle')),
                     trailing: const Icon(Icons.open_in_new, size: 16),
                     onTap: () => _openLink(issuesUrl),
                   ),
                   ListTile(
                     dense: true,
                     leading: const Icon(Icons.gavel),
-                    title: const Text('Лицензия GPL-3.0'),
-                    subtitle: const Text('Полный текст лицензии'),
+                    title: Text(l10n.t('settings.license')),
+                    subtitle: Text(l10n.t('settings.licenseSubtitle')),
                     trailing: const Icon(Icons.open_in_new, size: 16),
                     onTap: () => _openLink(licenseUrl),
                   ),
                   ListTile(
                     dense: true,
                     leading: const Icon(Icons.inventory_2_outlined),
-                    title: const Text('Лицензии компонентов'),
-                    subtitle: const Text('Сторонние open-source библиотеки'),
+                    title: Text(l10n.t('settings.licenses')),
+                    subtitle: Text(l10n.t('settings.licensesSubtitle')),
                     trailing: const Icon(Icons.chevron_right, size: 20),
                     onTap: _showLicenses,
                   ),
                   ListTile(
                     dense: true,
                     leading: const Icon(Icons.system_update_alt),
-                    title: const Text('Проверить обновления'),
+                    title: Text(l10n.t('settings.checkUpdates')),
                     subtitle: Text(
                       _checkingUpdate
-                          ? 'Проверяю обновления…'
-                          : 'Обновления скачиваются с GitHub',
+                          ? l10n.t('settings.checkingUpdates')
+                          : l10n.t('settings.updatesFromGitHub'),
                     ),
                     trailing: AnimatedSwitcher(
                       duration: const Duration(milliseconds: 220),
-                      transitionBuilder: (child, animation) =>
-                          RotationTransition(
-                            turns: animation,
-                            child: FadeTransition(
-                              opacity: animation,
-                              child: child,
-                            ),
-                          ),
                       child: _checkingUpdate
                           ? const SizedBox(
                               key: ValueKey('checking'),
@@ -1006,32 +1082,28 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ),
             ),
             const SizedBox(height: 20),
-            const _SectionTitle('Данные'),
+            _SectionTitle(l10n.t('settings.sectionData')),
             _Card(
               child: Column(
                 children: [
                   ListTile(
                     leading: const Icon(Icons.ios_share_outlined),
-                    title: const Text('Экспорт всех чатов'),
-                    subtitle: const Text('JSON-файл со всей перепиской'),
+                    title: Text(l10n.t('settings.exportAll')),
+                    subtitle: Text(l10n.t('settings.exportAllSubtitle')),
                     trailing: const Icon(Icons.chevron_right, size: 20),
                     onTap: _exportAll,
                   ),
                   ListTile(
                     leading: const Icon(Icons.file_download_outlined),
-                    title: const Text('Импорт чатов'),
-                    subtitle: const Text(
-                      'JSON DeepChat или ZIP из DeepSeek (до 1 ГБ)',
-                    ),
+                    title: Text(l10n.t('settings.import')),
+                    subtitle: Text(l10n.t('settings.importSubtitle')),
                     trailing: const Icon(Icons.chevron_right, size: 20),
                     onTap: _importChats,
                   ),
                   ListTile(
                     leading: const Icon(Icons.delete_sweep_outlined),
-                    title: const Text('Удалить все чаты'),
-                    subtitle: const Text(
-                      'Переписка хранится только на устройстве',
-                    ),
+                    title: Text(l10n.t('settings.deleteAll')),
+                    subtitle: Text(l10n.t('settings.deleteAllSubtitle')),
                     trailing: const Icon(Icons.chevron_right, size: 20),
                     onTap: _deleteAllChats,
                   ),
@@ -1041,11 +1113,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             const SizedBox(height: 24),
             Center(
               child: Text(
-                'DeepChat · GPL-3.0 · открытый исходный код\n'
-                'Неофициальный клиент DeepSeek · запросы идут напрямую в api.deepseek.com',
+                l10n.t('settings.footer'),
                 textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodySmall
-                    ?.copyWith(color: AppColors.darkMuted, height: 1.6),
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  height: 1.6,
+                ),
               ),
             ),
           ],
@@ -1078,7 +1151,9 @@ class _ModelTile extends StatelessWidget {
       trailing: Icon(
         selected ? Icons.radio_button_checked : Icons.radio_button_off,
         size: 20,
-        color: selected ? AppColors.accent : AppColors.darkMuted,
+        color: selected
+            ? AppColors.accent
+            : Theme.of(context).colorScheme.onSurfaceVariant,
       ),
       onTap: () {
         AppFeedback.selection();
@@ -1089,21 +1164,37 @@ class _ModelTile extends StatelessWidget {
 }
 
 class _SectionTitle extends StatelessWidget {
-  const _SectionTitle(this.text);
+  const _SectionTitle(this.text, {this.subtitle});
 
   final String text;
+  final String? subtitle;
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
-      child: Text(
-        text.toUpperCase(),
-        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-          color: AppColors.darkMuted,
-          letterSpacing: 1.1,
-          fontWeight: FontWeight.w600,
-        ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            text.toUpperCase(),
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+              letterSpacing: 1.1,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          if (subtitle != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              subtitle!,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }
@@ -1150,8 +1241,7 @@ class _ImportProgressDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    // Фиксированная ширина: иначе AlertDialog подстраивается под длину
-    // названия чата, и окно «прыгает» во время импорта.
+    final l10n = context.l10n;
     final width = (MediaQuery.sizeOf(context).width * 0.84)
         .clamp(0.0, 380.0)
         .toDouble();
@@ -1173,7 +1263,7 @@ class _ImportProgressDialog extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Импорт чатов',
+                l10n.t('settings.importProgressTitle'),
                 style: theme.textTheme.titleMedium?.copyWith(
                   fontWeight: FontWeight.w600,
                 ),
@@ -1187,7 +1277,10 @@ class _ImportProgressDialog extends StatelessWidget {
                       ? ''
                       : '${(progress * 100).round()}%';
                   final counter = value.total > 0
-                      ? 'Обработано ${value.done} из ${value.total}'
+                      ? l10n.t('settings.importProcessed', {
+                          'done': value.done,
+                          'total': value.total,
+                        })
                       : value.label;
                   final current = value.total > 0 ? value.label : '';
 
@@ -1196,7 +1289,6 @@ class _ImportProgressDialog extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       SizedBox(
-                        // Счётчик не должен менять высоту окна.
                         height: 24,
                         child: Row(
                           children: [
@@ -1237,19 +1329,13 @@ class _ImportProgressDialog extends StatelessWidget {
                       ),
                       const SizedBox(height: 10),
                       SizedBox(
-                        // Фиксированная высота под две строки: смена
-                        // названия чата не меняет размер окна. Без
-                        // AnimatedSwitcher, иначе на быстрых чатах текст
-                        // не успевает прочитаться и «плывёт».
                         height: 34,
                         child: Text(
                           current,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.bodySmall?.copyWith(
-                            color: theme.colorScheme.onSurface.withValues(
-                              alpha: 0.72,
-                            ),
+                            color: theme.colorScheme.onSurfaceVariant,
                             height: 1.25,
                           ),
                         ),

@@ -6,12 +6,12 @@ import 'package:image_picker/image_picker.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../app/app_services.dart';
-import '../../app/theme.dart';
 import '../../app/widgets/press_scale.dart';
 import '../../core/errors/friendly_error.dart';
 import '../../core/feedback/app_feedback.dart';
 import '../../core/models/models.dart';
 import '../../core/tools/client_tools.dart';
+import '../../l10n/app_strings.dart';
 import '../chat/chat_controller.dart';
 import 'widgets/composer.dart';
 import 'widgets/message_view.dart';
@@ -107,6 +107,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     if (!_follow) return;
     final delta = (max - position.pixels).abs();
     if (delta < 0.5) return;
+    // Не перезапускаем анимацию на каждом тике стрима: иначе она
+    // отменяется каждые ~90 мс и список дёргается.
+    if (_autoScrolling) return;
 
     final generation = ++_autoScrollGeneration;
     _autoScrolling = true;
@@ -126,6 +129,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         .whenComplete(() {
           if (generation != _autoScrollGeneration) return;
           _autoScrolling = false;
+          if (mounted && _follow) _scheduleScrollSync();
         });
   }
 
@@ -156,6 +160,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _toggleMic() async {
+    final l10n = context.l10n;
     if (_listening) {
       await widget.services.voice.stop();
       if (mounted) setState(() => _listening = false);
@@ -166,20 +171,16 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       final proceed = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: const Text('Голосовой ввод'),
-          content: const Text(
-            'Для голосового ввода нужен доступ к микрофону. '
-            'Аудио обрабатывает системный сервис распознавания речи; '
-            'на некоторых устройствах он может работать через облако.',
-          ),
+          title: Text(l10n.t('chat.voiceInput')),
+          content: Text(l10n.t('chat.voiceRationale')),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
-              child: const Text('Отмена'),
+              child: Text(l10n.t('common.cancel')),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(context, true),
-              child: const Text('Продолжить'),
+              child: Text(l10n.t('common.continue')),
             ),
           ],
         ),
@@ -202,20 +203,16 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       onError: (error) {
         if (!mounted) return;
         setState(() => _listening = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Не удалось распознать речь')),
-        );
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(l10n.t('chat.voiceFailed'))));
       },
     );
 
     if (!mounted) return;
     if (!started) {
       setState(() => _listening = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Разрешите доступ к микрофону в настройках приложения'),
-        ),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(l10n.t('chat.micSetup'))));
       return;
     }
     _baseText = _textController.text.trim();
@@ -230,11 +227,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _editMessage(ChatMessage message) async {
+    final l10n = context.l10n;
     final controller = TextEditingController(text: message.content);
     final result = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Редактировать сообщение'),
+        title: Text(l10n.t('chat.editMessage')),
         content: TextField(
           controller: controller,
           autofocus: true,
@@ -242,19 +240,19 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           maxLines: 8,
           textCapitalization: TextCapitalization.sentences,
           keyboardType: TextInputType.multiline,
-          decoration: const InputDecoration(
-            hintText: 'Текст сообщения',
-            border: OutlineInputBorder(),
+          decoration: InputDecoration(
+            hintText: l10n.t('chat.messageText'),
+            border: const OutlineInputBorder(),
           ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('Отмена'),
+            child: Text(l10n.t('common.cancel')),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, controller.text),
-            child: const Text('Отправить'),
+            child: Text(l10n.t('chat.sendEdited')),
           ),
         ],
       ),
@@ -276,6 +274,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     final name = call['name'] as String? ?? '';
 
     if (allow && name == 'read_local_file') {
+      final l10n = context.l10n;
       try {
         final files = await FilePicker.pickFiles();
         if (files.isEmpty) return;
@@ -285,36 +284,36 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         final length = await file.length();
         if (length > ClientTools.maxFileBytes) {
           if (!mounted) return;
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text(
-                'Файл слишком большой для передачи модели (максимум 512 КБ).',
-              ),
-            ),
-          );
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(l10n.t('chat.fileTooBig'))));
           return;
         }
         final text = await file.readAsString();
         if (!mounted) return;
         // Отдельное подтверждение после выбора файла: текст «причины» от
         // модели не должен быть единственным основанием для отправки.
+        final truncated = text.length > ClientTools.maxFileChars
+            ? l10n.t('chat.fileTruncated')
+            : '';
         final confirmed = await showDialog<bool>(
           context: context,
           builder: (context) => AlertDialog(
-            title: const Text('Отправить файл в DeepSeek?'),
+            title: Text(l10n.t('chat.sendFileTitle')),
             content: Text(
-              'Файл «${files.first.name}» (${text.length} символов) будет '
-              'передан модели целиком. Выбирайте только тот файл, который '
-              'готовы отправить.',
+              l10n.t('chat.sendFileBody', {
+                'name': files.first.name,
+                'chars': text.length,
+                'truncated': truncated,
+              }),
             ),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(context, false),
-                child: const Text('Отмена'),
+                child: Text(l10n.t('common.cancel')),
               ),
               FilledButton(
                 onPressed: () => Navigator.pop(context, true),
-                child: const Text('Отправить'),
+                child: Text(l10n.t('common.send')),
               ),
             ],
           ),
@@ -328,9 +327,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         );
       } catch (error) {
         if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Не удалось прочитать файл как текст')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(l10n.t('chat.readFileFailed'))));
       }
       return;
     }
@@ -339,19 +338,16 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _showAttachSheet(BuildContext context) async {
+    final l10n = context.l10n;
     final choice = await showModalBottomSheet<String>(
       context: context,
-      backgroundColor: Theme.of(context).colorScheme.surfaceContainerHighest,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
       builder: (context) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
               leading: const Icon(Icons.photo_library_outlined),
-              title: const Text('Фото из галереи'),
+              title: Text(l10n.t('chat.photoGallery')),
               onTap: () {
                 AppFeedback.selection();
                 Navigator.pop(context, 'gallery');
@@ -359,7 +355,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             ),
             ListTile(
               leading: const Icon(Icons.photo_camera_outlined),
-              title: const Text('Сделать фото'),
+              title: Text(l10n.t('chat.takePhoto')),
               onTap: () {
                 AppFeedback.selection();
                 Navigator.pop(context, 'camera');
@@ -367,10 +363,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             ),
             ListTile(
               leading: const Icon(Icons.attach_file),
-              title: const Text('Файл или документ'),
-              subtitle: const Text(
-                'PDF, Word, PowerPoint, таблицы, текст, книги',
-              ),
+              title: Text(l10n.t('chat.attachment')),
+              subtitle: Text(l10n.t('chat.attachmentTypes')),
               onTap: () {
                 AppFeedback.selection();
                 Navigator.pop(context, 'file');
@@ -379,10 +373,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
               child: Text(
-                'Выбранный файл или фото будет загружен в DeepSeek для обработки.',
+                l10n.t('chat.attachmentNotice'),
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: Theme.of(context).colorScheme.onSurface
-                      .withValues(alpha: 0.6),
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
                 ),
               ),
             ),
@@ -427,7 +420,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           content: Text(
             friendlyError(
               error,
-              fallback: 'Не удалось выбрать фото. Попробуйте ещё раз.',
+              fallback: context.l10n.t('chat.pickPhotoFailed'),
             ),
           ),
         ),
@@ -457,7 +450,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           content: Text(
             friendlyError(
               error,
-              fallback: 'Не удалось выбрать файл. Попробуйте ещё раз.',
+              fallback: context.l10n.t('chat.pickFileFailed'),
             ),
           ),
         ),
@@ -586,32 +579,45 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                             },
                           ),
                         ),
-                        if (!_follow && messages.isNotEmpty)
-                          Positioned(
-                            right: 8,
-                            bottom: 6,
-                            child: _ScrollToBottomButton(
-                              onTap: _scrollToBottom,
+                        Positioned(
+                          right: 8,
+                          bottom: 6,
+                          child: IgnorePointer(
+                            ignoring: _follow || messages.isEmpty,
+                            child: AnimatedOpacity(
+                              opacity: _follow || messages.isEmpty ? 0 : 1,
+                              duration: const Duration(milliseconds: 180),
+                              curve: Curves.easeOutCubic,
+                              child: _ScrollToBottomButton(
+                                onTap: _scrollToBottom,
+                              ),
                             ),
                           ),
+                        ),
                       ],
                     ),
             ),
-            if (streamingIndex == -1 && controller.conversationError != null)
-              _ErrorBanner(
-                message: controller.conversationError!,
-                onRetry: controller.messages.isEmpty
-                    ? null
-                    : () => controller.regenerate(),
-              ),
+            AnimatedSize(
+              duration: const Duration(milliseconds: 180),
+              curve: Curves.easeOutCubic,
+              alignment: Alignment.topCenter,
+              child:
+                  streamingIndex == -1 && controller.conversationError != null
+                  ? _ErrorBanner(
+                      message: controller.conversationError!,
+                      onRetry: controller.messages.isEmpty
+                          ? null
+                          : () => controller.regenerate(),
+                    )
+                  : const SizedBox(width: double.infinity),
+            ),
             if (controller.conversation.webSearch && controller.settings.tools)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
                 child: Text(
-                  'Веб-поиск включён: инструменты временно недоступны.',
+                  context.l10n.t('chat.webSearchToolsUnavailable'),
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurface
-                        .withValues(alpha: 0.6),
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
                   ),
                 ),
               ),
@@ -650,18 +656,17 @@ class _Welcome extends StatelessWidget {
   final bool thinking;
 
   static const _suggestions = [
-    'Объясни квантовую запутанность простыми словами',
-    'Составь план тренировок на неделю для новичка',
-    'Помоги разобраться с ошибкой в коде на Dart',
-    'Что важно учесть при выборе смартфона?',
+    'chat.suggestion1',
+    'chat.suggestion2',
+    'chat.suggestion3',
+    'chat.suggestion4',
   ];
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final muted = theme.brightness == Brightness.dark
-        ? AppColors.darkMuted
-        : AppColors.lightMuted;
+    final l10n = context.l10n;
+    final muted = theme.colorScheme.onSurfaceVariant;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.symmetric(horizontal: 24),
@@ -690,16 +695,14 @@ class _Welcome extends StatelessWidget {
             ),
             const SizedBox(height: 18),
             Text(
-              'Чем помочь?',
+              l10n.t('chat.welcomeTitle'),
               style: theme.textTheme.headlineSmall?.copyWith(
                 fontWeight: FontWeight.w700,
               ),
             ),
             const SizedBox(height: 6),
             Text(
-              thinking
-                  ? 'DeepThink включён — модель сначала подумает, потом ответит'
-                  : 'DeepThink выключен — быстрый ответ без размышлений',
+              l10n.t(thinking ? 'chat.thinkingOn' : 'chat.thinkingOff'),
               textAlign: TextAlign.center,
               style: theme.textTheme.bodySmall?.copyWith(color: muted),
             ),
@@ -709,11 +712,11 @@ class _Welcome extends StatelessWidget {
               runSpacing: 8,
               alignment: WrapAlignment.center,
               children: [
-                for (final text in _suggestions)
+                for (final key in _suggestions)
                   _Suggestion(
-                    text: text,
+                    text: l10n.t(key),
                     onTap: () {
-                      onPick(text);
+                      onPick(l10n.t(key));
                     },
                   ),
               ],
@@ -736,24 +739,27 @@ class _Suggestion extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return PressScale(
-      child: InkWell(
-        onTap: () {
-          AppFeedback.selection();
-          onTap();
-        },
-        borderRadius: BorderRadius.circular(14),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 240),
-          curve: Curves.easeOutCubic,
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          decoration: BoxDecoration(
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: theme.dividerColor),
+          color: theme.colorScheme.surfaceContainerHighest.withValues(
+            alpha: 0.35,
+          ),
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: () {
+              AppFeedback.selection();
+              onTap();
+            },
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: theme.dividerColor),
-            color: theme.colorScheme.surfaceContainerHighest.withValues(
-              alpha: 0.35,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              child: Text(text, style: theme.textTheme.bodySmall),
             ),
           ),
-          child: Text(text, style: theme.textTheme.bodySmall),
         ),
       ),
     );
@@ -768,19 +774,23 @@ class _ScrollToBottomButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Material(
-      color: theme.colorScheme.surfaceContainerHighest,
-      shape: CircleBorder(side: BorderSide(color: theme.dividerColor)),
-      elevation: 2,
-      child: InkWell(
-        customBorder: const CircleBorder(),
-        onTap: () {
-          AppFeedback.light();
-          onTap();
-        },
-        child: const Padding(
-          padding: EdgeInsets.all(8),
-          child: Icon(Icons.arrow_downward_rounded, size: 20),
+    return Semantics(
+      button: true,
+      label: context.l10n.t('chat.scrollToBottom'),
+      child: Material(
+        color: theme.colorScheme.surfaceContainerHighest,
+        shape: CircleBorder(side: BorderSide(color: theme.dividerColor)),
+        elevation: 2,
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: () {
+            AppFeedback.light();
+            onTap();
+          },
+          child: const Padding(
+            padding: EdgeInsets.all(8),
+            child: Icon(Icons.arrow_downward_rounded, size: 20),
+          ),
         ),
       ),
     );
@@ -795,36 +805,37 @@ class _ErrorBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Container(
       width: double.infinity,
       margin: const EdgeInsets.fromLTRB(12, 0, 12, 6),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: const Color(0xFF3A2226),
+        color: scheme.errorContainer,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFF5E3036)),
+        border: Border.all(color: scheme.error.withValues(alpha: 0.5)),
       ),
       child: Row(
         children: [
-          const Icon(Icons.error_outline, size: 16, color: Color(0xFFFF8A80)),
+          Icon(Icons.error_outline, size: 16, color: scheme.error),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
               message,
               style: Theme.of(context).textTheme.bodySmall
-                  ?.copyWith(color: const Color(0xFFFFC9C4)),
+                  ?.copyWith(color: scheme.onErrorContainer),
             ),
           ),
           if (onRetry != null)
             TextButton(
               onPressed: onRetry,
               style: TextButton.styleFrom(
-                foregroundColor: const Color(0xFFFFC9C4),
+                foregroundColor: scheme.onErrorContainer,
                 minimumSize: const Size(0, 32),
                 padding: const EdgeInsets.symmetric(horizontal: 8),
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
-              child: const Text('Повторить'),
+              child: Text(context.l10n.t('common.retry')),
             ),
         ],
       ),

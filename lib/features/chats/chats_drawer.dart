@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../app/theme.dart';
 import '../../core/feedback/app_feedback.dart';
 import '../../core/models/models.dart';
+import '../../l10n/app_strings.dart';
 import 'chats_controller.dart';
 
 class ChatsDrawer extends StatefulWidget {
@@ -52,31 +53,31 @@ class _ChatsDrawerState extends State<ChatsDrawer> {
   ) async {
     final action = await showModalBottomSheet<String>(
       context: context,
-      backgroundColor: Theme.of(context).colorScheme.surfaceContainerHighest,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
       builder: (context) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
               leading: const Icon(Icons.edit_outlined),
-              title: const Text('Переименовать'),
+              title: Text(context.l10n.t('chats.rename')),
               onTap: () => Navigator.pop(context, 'rename'),
             ),
             ListTile(
               leading: Icon(
                 conversation.pinned ? Icons.push_pin_outlined : Icons.push_pin,
               ),
-              title: Text(conversation.pinned ? 'Открепить' : 'Закрепить'),
+              title: Text(
+                context.l10n.t(
+                  conversation.pinned ? 'chats.unpin' : 'chats.pin',
+                ),
+              ),
               onTap: () => Navigator.pop(context, 'pin'),
             ),
             ListTile(
               leading: const Icon(Icons.delete_outline),
-              title: const Text('Удалить'),
-              textColor: const Color(0xFFFF8A80),
-              iconColor: const Color(0xFFFF8A80),
+              title: Text(context.l10n.t('chats.delete')),
+              textColor: Theme.of(context).colorScheme.error,
+              iconColor: Theme.of(context).colorScheme.error,
               onTap: () => Navigator.pop(context, 'delete'),
             ),
           ],
@@ -96,31 +97,41 @@ class _ChatsDrawerState extends State<ChatsDrawer> {
   }
 
   Future<void> _rename(BuildContext context, Conversation conversation) async {
+    final l10n = context.l10n;
     final controller = TextEditingController(text: conversation.title);
     final result = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Переименовать чат'),
+        title: Text(l10n.t('chats.renameTitle')),
         content: TextField(
           controller: controller,
           autofocus: true,
-          decoration: const InputDecoration(hintText: 'Название'),
-          onSubmitted: (value) => Navigator.pop(context, value),
+          decoration: InputDecoration(hintText: l10n.t('chats.nameHint')),
+          onSubmitted: (value) {
+            if (value.trim().isNotEmpty) Navigator.pop(context, value);
+          },
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('Отмена'),
+            child: Text(l10n.t('common.cancel')),
           ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, controller.text),
-            child: const Text('Сохранить'),
+          ValueListenableBuilder<TextEditingValue>(
+            valueListenable: controller,
+            builder: (context, value, _) {
+              return FilledButton(
+                onPressed: value.text.trim().isEmpty
+                    ? null
+                    : () => Navigator.pop(context, value.text),
+                child: Text(l10n.t('common.save')),
+              );
+            },
           ),
         ],
       ),
     );
     controller.dispose();
-    if (result != null && result.trim().isNotEmpty) {
+    if (result != null) {
       await onRename(conversation, result);
     }
   }
@@ -129,24 +140,24 @@ class _ChatsDrawerState extends State<ChatsDrawer> {
     BuildContext context,
     Conversation conversation,
   ) async {
+    final l10n = context.l10n;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Удалить чат?'),
-        content: const Text(
-          'Переписка будет удалена с устройства безвозвратно.',
-        ),
+        title: Text(l10n.t('chats.deleteTitle')),
+        content: Text(l10n.t('chats.deleteBody')),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('Отмена'),
+            child: Text(l10n.t('common.cancel')),
           ),
           FilledButton(
             style: FilledButton.styleFrom(
-              backgroundColor: const Color(0xFFB3261E),
+              backgroundColor: Theme.of(context).colorScheme.error,
+              foregroundColor: Theme.of(context).colorScheme.onError,
             ),
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Удалить'),
+            child: Text(l10n.t('common.delete')),
           ),
         ],
       ),
@@ -170,9 +181,8 @@ class _ChatsDrawerState extends State<ChatsDrawer> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final muted = theme.brightness == Brightness.dark
-        ? AppColors.darkMuted
-        : AppColors.lightMuted;
+    final l10n = context.l10n;
+    final muted = theme.colorScheme.onSurfaceVariant;
 
     return Drawer(
       child: SafeArea(
@@ -208,7 +218,7 @@ class _ChatsDrawerState extends State<ChatsDrawer> {
                   ),
                   const Spacer(),
                   IconButton(
-                    tooltip: 'Настройки',
+                    tooltip: l10n.t('common.settings'),
                     onPressed: onSettings,
                     icon: const Icon(Icons.settings_outlined, size: 21),
                   ),
@@ -226,7 +236,7 @@ class _ChatsDrawerState extends State<ChatsDrawer> {
                 child: FilledButton.tonalIcon(
                   onPressed: onNewChat,
                   icon: const Icon(Icons.add, size: 18),
-                  label: const Text('Новый чат'),
+                  label: Text(l10n.t('chats.newChat')),
                   style: FilledButton.styleFrom(
                     minimumSize: const Size.fromHeight(44),
                     shape: RoundedRectangleBorder(
@@ -249,9 +259,11 @@ class _ChatsDrawerState extends State<ChatsDrawer> {
                   : chats.conversations.isEmpty
                   ? Center(
                       child: Text(
-                        chats.query.isEmpty
-                            ? 'Пока нет чатов'
-                            : 'Ничего не найдено',
+                        l10n.t(
+                          chats.query.isEmpty
+                              ? 'chats.empty'
+                              : 'chats.noResults',
+                        ),
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: muted,
                         ),
@@ -347,6 +359,7 @@ class _ChatsDrawerState extends State<ChatsDrawer> {
                                 trailing: IconButton(
                                   iconSize: 18,
                                   visualDensity: VisualDensity.compact,
+                                  tooltip: l10n.t('chats.actions'),
                                   onPressed: () =>
                                       _showActions(context, conversation),
                                   icon: Icon(Icons.more_vert, color: muted),
@@ -363,7 +376,7 @@ class _ChatsDrawerState extends State<ChatsDrawer> {
               dense: true,
               leading: Icon(Icons.key_outlined, size: 18, color: muted),
               title: Text(
-                'Ключ и настройки',
+                l10n.t('chats.keySettings'),
                 style: theme.textTheme.bodySmall?.copyWith(color: muted),
               ),
               onTap: onSettings,
@@ -406,9 +419,8 @@ class _SearchFieldState extends State<_SearchField> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final muted = theme.brightness == Brightness.dark
-        ? AppColors.darkMuted
-        : AppColors.lightMuted;
+    final l10n = context.l10n;
+    final muted = theme.colorScheme.onSurfaceVariant;
 
     return TextField(
       controller: _controller,
@@ -416,7 +428,7 @@ class _SearchFieldState extends State<_SearchField> {
       style: theme.textTheme.bodySmall?.copyWith(fontSize: 13.5),
       decoration: InputDecoration(
         isDense: true,
-        hintText: 'Поиск по чатам',
+        hintText: l10n.t('chats.searchHint'),
         hintStyle: TextStyle(color: muted, fontSize: 13.5),
         prefixIcon: Icon(Icons.search, size: 18, color: muted),
         prefixIconConstraints: const BoxConstraints(minWidth: 34),
@@ -424,6 +436,7 @@ class _SearchFieldState extends State<_SearchField> {
             ? null
             : IconButton(
                 icon: const Icon(Icons.close, size: 16),
+                tooltip: l10n.t('chats.clearSearch'),
                 visualDensity: VisualDensity.compact,
                 onPressed: () {
                   _controller.clear();

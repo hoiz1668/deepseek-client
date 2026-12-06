@@ -25,6 +25,14 @@ class PressScale extends StatefulWidget {
 class _PressScaleState extends State<PressScale> {
   bool _pressed = false;
 
+  @override
+  void didUpdateWidget(covariant PressScale oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.enabled && _pressed) {
+      _pressed = false;
+    }
+  }
+
   void _setPressed(bool value) {
     if (!widget.enabled || _pressed == value) return;
     setState(() => _pressed = value);

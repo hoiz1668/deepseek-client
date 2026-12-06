@@ -9,6 +9,7 @@ import '../../core/billing/billing.dart';
 import '../../core/errors/friendly_error.dart';
 import '../../core/feedback/app_feedback.dart';
 import '../../core/models/models.dart';
+import '../../l10n/app_strings.dart';
 import '../chat/chat_controller.dart';
 import '../chat/chat_screen.dart';
 import '../chat/widgets/usage_sheet.dart';
@@ -52,7 +53,7 @@ class _HomeError extends StatelessWidget {
               onPressed: () {
                 onRetry();
               },
-              child: const Text('Повторить'),
+              child: Text(context.l10n.t('common.retry')),
             ),
           ],
         ),
@@ -138,7 +139,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     if (!mounted) return;
     final text = friendlyError(
       error,
-      fallback: 'Не удалось выполнить действие. Попробуйте ещё раз.',
+      fallback: context.l10n.t('common.retryAction'),
     );
     ScaffoldMessenger.maybeOf(context)
         ?.showSnackBar(SnackBar(content: Text(text)));
@@ -208,7 +209,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         _ready = true;
         _fatalError = friendlyError(
           error,
-          fallback: 'Не удалось открыть историю. Проверьте свободное место и повторите.',
+          fallback: context.l10n.t('chat.openHistoryFailed'),
         );
       });
     }
@@ -245,7 +246,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       if (!mounted) return;
       if (conversation == null) {
         setState(() {
-          _fatalError = 'Чат не найден. Возможно, он был удалён.';
+          _fatalError = context.l10n.t('chat.notFound');
         });
         return;
       }
@@ -274,7 +275,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       setState(() {
         _fatalError = friendlyError(
           error,
-          fallback: 'Не удалось открыть чат. Попробуйте ещё раз.',
+          fallback: context.l10n.t('chat.loadFailed'),
         );
       });
     }
@@ -293,7 +294,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       if (!mounted) return;
       final text = friendlyError(
         error,
-        fallback: 'Не удалось создать чат. Попробуйте ещё раз.',
+        fallback: context.l10n.t('chat.createFailed'),
       );
       setState(() => _fatalError = text);
       _showError(error);
@@ -350,10 +351,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            friendlyError(
-              error,
-              fallback: 'Не удалось поделиться чатом. Попробуйте ещё раз.',
-            ),
+            friendlyError(error, fallback: context.l10n.t('chat.shareFailed')),
           ),
         ),
       );
@@ -364,10 +362,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     AppFeedback.selection();
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: Theme.of(context).colorScheme.surfaceContainerHighest,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
       builder: (context) => UsageSheet(
         conversation: chat.conversation,
         messages: chat.allMessages,
@@ -394,6 +388,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   @override
   Widget build(BuildContext context) {
     final chat = _chat;
+    final l10n = context.l10n;
     return Scaffold(
       key: _scaffoldKey,
       onDrawerChanged: (opened) {
@@ -402,7 +397,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       },
       appBar: AppBar(
         leading: IconButton(
-          tooltip: 'Все чаты',
+          tooltip: l10n.t('common.allChats'),
           icon: const Icon(Icons.menu),
           onPressed: () {
             AppFeedback.light();
@@ -413,7 +408,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           },
         ),
         title: Text(
-          chat?.conversation.title ?? 'DeepChat',
+          chat?.conversation.title ?? l10n.t('app.title'),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),
@@ -423,42 +418,50 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             ListenableBuilder(
               listenable: Listenable.merge([chat, _services.settings]),
               builder: (context, _) {
-                if (chat.totalTokens == 0) return const SizedBox.shrink();
-                return TextButton(
-                  onPressed: () => _showUsage(chat),
-                  style: TextButton.styleFrom(
-                    foregroundColor: Theme.of(context).colorScheme.onSurface
-                        .withValues(alpha: 0.62),
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    minimumSize: const Size(0, 36),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                  child: Text(
-                    formatCost(
-                      usd: chat.totalCostUsd,
-                      code: _services.settings.currency,
-                      rates: _services.settings.rates,
-                    ),
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
+                return AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 220),
+                  child: chat.totalTokens == 0
+                      ? const SizedBox.shrink(key: ValueKey('empty-cost'))
+                      : Tooltip(
+                          key: const ValueKey('cost'),
+                          message: l10n.t('chat.usage'),
+                          child: TextButton(
+                            onPressed: () => _showUsage(chat),
+                            style: TextButton.styleFrom(
+                              foregroundColor: Theme.of(context)
+                                  .colorScheme
+                                  .onSurface
+                                  .withValues(alpha: 0.62),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                              ),
+                              minimumSize: const Size(0, 36),
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            child: Text(
+                              formatCost(
+                                usd: chat.totalCostUsd,
+                                code: _services.settings.currency,
+                                rates: _services.settings.rates,
+                              ),
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                        ),
                 );
               },
             ),
           if (chat != null)
-            PopupMenuButton<String>(
-              tooltip: 'Ещё',
-              onSelected: (value) {
-                if (value == 'share') _shareChat(chat);
-              },
-              itemBuilder: (context) => const [
-                PopupMenuItem(value: 'share', child: Text('Поделиться чатом')),
-              ],
+            IconButton(
+              tooltip: l10n.t('chat.shareChat'),
+              onPressed: () => _shareChat(chat),
+              icon: const Icon(Icons.ios_share_outlined, size: 20),
             ),
           IconButton(
-            tooltip: 'Новый чат',
+            tooltip: l10n.t('common.newChat'),
             onPressed: _newChat,
             icon: const Icon(Icons.add_comment_outlined, size: 21),
           ),

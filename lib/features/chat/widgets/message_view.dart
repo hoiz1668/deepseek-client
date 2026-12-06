@@ -11,7 +11,7 @@ import '../../../core/network/safe_link_launcher.dart';
 import '../../../core/storage/settings_controller.dart';
 import '../../../core/voice/tts_service.dart';
 import '../../../core/models/models.dart';
-import '../../../core/text/plural.dart';
+import '../../../l10n/app_strings.dart';
 import 'math_markdown.dart';
 import 'thinking_panel.dart';
 import 'tool_calls_panel.dart';
@@ -92,12 +92,9 @@ class _UserBubble extends StatelessWidget {
   bool get _hasText => message.content.trim().isNotEmpty;
 
   Future<void> _showActions(BuildContext context) async {
+    final l10n = context.l10n;
     final action = await showModalBottomSheet<String>(
       context: context,
-      backgroundColor: Theme.of(context).colorScheme.surfaceContainerHighest,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
       builder: (context) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -105,13 +102,13 @@ class _UserBubble extends StatelessWidget {
             if (onEdit != null)
               ListTile(
                 leading: const Icon(Icons.edit_outlined),
-                title: const Text('Редактировать'),
+                title: Text(l10n.t('common.edit')),
                 onTap: () => Navigator.pop(context, 'edit'),
               ),
             if (_hasText)
               ListTile(
                 leading: const Icon(Icons.copy_rounded),
-                title: const Text('Копировать'),
+                title: Text(l10n.t('common.copy')),
                 onTap: () => Navigator.pop(context, 'copy'),
               ),
           ],
@@ -127,7 +124,7 @@ class _UserBubble extends StatelessWidget {
       AppFeedback.light();
       if (!context.mounted) return;
       ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('Скопировано')));
+          .showSnackBar(SnackBar(content: Text(l10n.t('common.copied'))));
     }
   }
 
@@ -209,9 +206,7 @@ class _UserBubble extends StatelessWidget {
             _VariantSwitcher(
               index: variantIndex,
               count: variantCount,
-              color: theme.brightness == Brightness.dark
-                  ? AppColors.darkMuted
-                  : AppColors.lightMuted,
+              color: theme.colorScheme.onSurfaceVariant,
               onSwitch: onSwitchVariant,
             ),
           if (onEdit != null)
@@ -221,10 +216,8 @@ class _UserBubble extends StatelessWidget {
                 if (hasText)
                   _IconAction(
                     icon: Icons.copy_rounded,
-                    tooltip: 'Копировать',
-                    color: theme.brightness == Brightness.dark
-                        ? AppColors.darkMuted
-                        : AppColors.lightMuted,
+                    tooltip: context.l10n.t('common.copy'),
+                    color: theme.colorScheme.onSurfaceVariant,
                     onTap: () async {
                       await Clipboard.setData(
                         ClipboardData(text: message.content),
@@ -232,16 +225,16 @@ class _UserBubble extends StatelessWidget {
                       AppFeedback.light();
                       if (!context.mounted) return;
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Скопировано')),
+                        SnackBar(
+                          content: Text(context.l10n.t('common.copied')),
+                        ),
                       );
                     },
                   ),
                 _IconAction(
                   icon: Icons.edit_outlined,
-                  tooltip: 'Редактировать',
-                  color: theme.brightness == Brightness.dark
-                      ? AppColors.darkMuted
-                      : AppColors.lightMuted,
+                  tooltip: context.l10n.t('common.edit'),
+                  color: theme.colorScheme.onSurfaceVariant,
                   onTap: () {
                     AppFeedback.selection();
                     onEdit!();
@@ -291,9 +284,7 @@ class _FileChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final muted = theme.brightness == Brightness.dark
-        ? AppColors.darkMuted
-        : AppColors.lightMuted;
+    final muted = theme.colorScheme.onSurfaceVariant;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
@@ -349,9 +340,7 @@ class _AssistantMessage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final muted = theme.brightness == Brightness.dark
-        ? AppColors.darkMuted
-        : AppColors.lightMuted;
+    final muted = theme.colorScheme.onSurfaceVariant;
 
     final hasContent = message.content.trim().isNotEmpty;
     final isStreamingThis =
@@ -400,18 +389,20 @@ class _AssistantMessage extends StatelessWidget {
                 ),
                 const SizedBox(width: 10),
                 Text(
-                  showLive
-                      ? 'Ищу в интернете…'
-                      : message.hasReasoning
-                      ? 'Готовлю ответ…'
-                      : 'Думаю…',
+                  context.l10n.t(
+                    showLive
+                        ? 'chat.searching'
+                        : message.hasReasoning
+                        ? 'chat.preparing'
+                        : 'chat.thinking',
+                  ),
                   style: theme.textTheme.bodySmall?.copyWith(color: muted),
                 ),
               ],
             )
           else if (message.status == MessageStatus.cancelled)
             Text(
-              'Генерация остановлена',
+              context.l10n.t('chat.stopped'),
               style: theme.textTheme.bodySmall?.copyWith(color: muted),
             ),
           if (message.status != MessageStatus.error &&
@@ -495,17 +486,25 @@ class _ArrowButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap == null
-          ? null
-          : () {
-              AppFeedback.selection();
-              onTap!();
-            },
-      borderRadius: BorderRadius.circular(20),
-      child: Padding(
-        padding: const EdgeInsets.all(2),
-        child: Icon(icon, size: 18, color: color),
+    final label = icon == Icons.chevron_left
+        ? context.l10n.t('chat.previousBranch')
+        : context.l10n.t('chat.nextBranch');
+    return Semantics(
+      button: true,
+      enabled: onTap != null,
+      label: label,
+      child: InkWell(
+        onTap: onTap == null
+            ? null
+            : () {
+                AppFeedback.selection();
+                onTap!();
+              },
+        borderRadius: BorderRadius.circular(20),
+        child: Padding(
+          padding: const EdgeInsets.all(2),
+          child: Icon(icon, size: 18, color: color),
+        ),
       ),
     );
   }
@@ -605,7 +604,7 @@ class AssistantMarkdown extends StatelessWidget {
 MarkdownStyleSheet buildChatMarkdownStyleSheet(BuildContext context) {
   final theme = Theme.of(context);
   final isDark = theme.brightness == Brightness.dark;
-  final muted = isDark ? AppColors.darkMuted : AppColors.lightMuted;
+  final muted = theme.colorScheme.onSurfaceVariant;
 
   return MarkdownStyleSheet(
     p: theme.textTheme.bodyMedium?.copyWith(fontSize: 15, height: 1.5),
@@ -652,9 +651,7 @@ class _Sources extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final muted = theme.brightness == Brightness.dark
-        ? AppColors.darkMuted
-        : AppColors.lightMuted;
+    final muted = theme.colorScheme.onSurfaceVariant;
 
     final seen = <String>{};
     final unique = <Citation>[];
@@ -668,7 +665,7 @@ class _Sources extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Источники',
+            context.l10n.t('chat.sources'),
             style: theme.textTheme.bodySmall?.copyWith(
               color: muted,
               fontWeight: FontWeight.w600,
@@ -681,7 +678,9 @@ class _Sources extends StatelessWidget {
                 final opened = await openSafeExternalLink(unique[i].url);
                 if (!opened && context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Ссылка недоступна')),
+                    SnackBar(
+                      content: Text(context.l10n.t('common.linkUnavailable')),
+                    ),
                   );
                 }
               },
@@ -712,28 +711,25 @@ class _WarningBlock extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     return Container(
       margin: const EdgeInsets.only(top: 6, bottom: 4),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
-        color: const Color(0xFF3A3220),
+        color: scheme.tertiaryContainer,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: const Color(0xFF6A5A2E)),
+        border: Border.all(color: scheme.tertiary.withValues(alpha: 0.5)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(
-            Icons.warning_amber_rounded,
-            size: 15,
-            color: Color(0xFFFFD27A),
-          ),
+          Icon(Icons.warning_amber_rounded, size: 15, color: scheme.tertiary),
           const SizedBox(width: 7),
           Expanded(
             child: Text(
               message,
               style: theme.textTheme.bodySmall?.copyWith(
-                color: const Color(0xFFFFE2A8),
+                color: scheme.onTertiaryContainer,
                 height: 1.35,
               ),
             ),
@@ -753,29 +749,26 @@ class _ErrorBlock extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: const Color(0xFF3A2226),
+        color: scheme.errorContainer,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFF5C2E34)),
+        border: Border.all(color: scheme.error.withValues(alpha: 0.5)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Icon(
-                Icons.error_outline,
-                size: 18,
-                color: Color(0xFFFF8A80),
-              ),
+              Icon(Icons.error_outline, size: 18, color: scheme.error),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  message.error ?? 'Не удалось получить ответ',
+                  message.error ?? context.l10n.t('chat.answerFailed'),
                   style: theme.textTheme.bodySmall?.copyWith(
-                    color: const Color(0xFFFFC9C4),
+                    color: scheme.onErrorContainer,
                   ),
                 ),
               ),
@@ -786,8 +779,9 @@ class _ErrorBlock extends StatelessWidget {
             TextButton.icon(
               onPressed: onRegenerate,
               icon: const Icon(Icons.refresh, size: 16),
-              label: const Text('Повторить'),
+              label: Text(context.l10n.t('chat.retryAnswer')),
               style: TextButton.styleFrom(
+                foregroundColor: scheme.onErrorContainer,
                 padding: const EdgeInsets.symmetric(horizontal: 8),
                 minimumSize: const Size(0, 32),
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -819,9 +813,8 @@ class _Actions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final muted = Theme.of(context).brightness == Brightness.dark
-        ? AppColors.darkMuted
-        : AppColors.lightMuted;
+    final l10n = context.l10n;
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
 
     return Padding(
       padding: const EdgeInsets.only(top: 2),
@@ -830,14 +823,15 @@ class _Actions extends StatelessWidget {
           if (content.trim().isNotEmpty)
             _IconAction(
               icon: Icons.copy_rounded,
-              tooltip: 'Копировать',
+              tooltip: l10n.t('common.copy'),
               color: muted,
               onTap: () async {
                 await Clipboard.setData(ClipboardData(text: content));
                 AppFeedback.light();
                 if (!context.mounted) return;
-                ScaffoldMessenger.of(context)
-                    .showSnackBar(const SnackBar(content: Text('Скопировано')));
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text(l10n.t('common.copied'))),
+                );
               },
             ),
           if (content.trim().isNotEmpty)
@@ -845,7 +839,9 @@ class _Actions extends StatelessWidget {
               icon: tts.isSpeaking(messageId)
                   ? Icons.stop_circle_outlined
                   : Icons.volume_up_outlined,
-              tooltip: tts.isSpeaking(messageId) ? 'Остановить' : 'Озвучить',
+              tooltip: l10n.t(
+                tts.isSpeaking(messageId) ? 'chat.stopSpeaking' : 'chat.speak',
+              ),
               color: tts.isSpeaking(messageId) ? AppColors.accent : muted,
               onTap: () {
                 AppFeedback.selection();
@@ -855,7 +851,7 @@ class _Actions extends StatelessWidget {
           if (onRegenerate != null)
             _IconAction(
               icon: Icons.refresh_rounded,
-              tooltip: 'Перегенерировать',
+              tooltip: l10n.t('chat.regenerate'),
               color: muted,
               onTap: () {
                 AppFeedback.medium();
@@ -868,7 +864,7 @@ class _Actions extends StatelessWidget {
               padding: const EdgeInsets.only(right: 4),
               child: Text(
                 '${formatTokens(usage!.totalTokens)} '
-                '${pluralRu(usage!.totalTokens, 'токен', 'токена', 'токенов')} · '
+                '${l10n.plural('chat.tokens', usage!.totalTokens)} · '
                 '${formatCost(usd: usage!.costUsd, code: settings.currency, rates: settings.rates)}',
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
                   fontSize: 11,

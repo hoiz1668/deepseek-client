@@ -6,6 +6,7 @@ import '../../../app/theme.dart';
 import '../../../app/widgets/press_scale.dart';
 import '../../../core/feedback/app_feedback.dart';
 import '../../../core/models/models.dart';
+import '../../../l10n/app_strings.dart';
 import '../chat_controller.dart';
 
 class Composer extends StatefulWidget {
@@ -90,6 +91,7 @@ class _ComposerState extends State<Composer> {
   };
 
   Future<void> _showEffortMenu() async {
+    final l10n = context.l10n;
     final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
     final anchorContext = _thinkingKey.currentContext;
     var rect = Rect.fromCenter(
@@ -107,10 +109,10 @@ class _ComposerState extends State<Composer> {
     final selected = await showMenu<String>(
       context: context,
       position: RelativeRect.fromRect(rect, Offset.zero & overlay.size),
-      items: const [
-        PopupMenuItem(value: 'low', child: Text('Низкая — быстрее')),
-        PopupMenuItem(value: 'high', child: Text('Высокая — баланс')),
-        PopupMenuItem(value: 'max', child: Text('Максимальная — глубже')),
+      items: [
+        PopupMenuItem(value: 'low', child: Text(l10n.t('chat.effortLow'))),
+        PopupMenuItem(value: 'high', child: Text(l10n.t('chat.effortHigh'))),
+        PopupMenuItem(value: 'max', child: Text(l10n.t('chat.effortMax'))),
       ],
     );
     if (selected != null) {
@@ -122,9 +124,8 @@ class _ComposerState extends State<Composer> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final muted = theme.brightness == Brightness.dark
-        ? AppColors.darkMuted
-        : AppColors.lightMuted;
+    final l10n = context.l10n;
+    final muted = theme.colorScheme.onSurfaceVariant;
 
     final hasAttachments =
         widget.attachments.isNotEmpty ||
@@ -191,7 +192,7 @@ class _ComposerState extends State<Composer> {
             Padding(
               padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
               child: Text(
-                'Для изображений будет использован DeepSeek V4.1 Flash.',
+                l10n.t('chat.imageUsesFlash'),
                 style: theme.textTheme.bodySmall?.copyWith(color: muted),
               ),
             ),
@@ -208,7 +209,7 @@ class _ComposerState extends State<Composer> {
               decoration: InputDecoration(
                 isDense: true,
                 filled: false,
-                hintText: 'Спросите что-нибудь…',
+                hintText: l10n.t('chat.askHint'),
                 hintStyle: TextStyle(color: muted, fontSize: 15),
                 contentPadding: EdgeInsets.zero,
                 border: InputBorder.none,
@@ -222,9 +223,9 @@ class _ComposerState extends State<Composer> {
             child: Row(
               children: [
                 IconButton(
-                  tooltip: widget.listening
-                      ? 'Остановить запись'
-                      : 'Голосовой ввод',
+                  tooltip: l10n.t(
+                    widget.listening ? 'chat.stopRecording' : 'chat.voiceInput',
+                  ),
                   onPressed: () {
                     AppFeedback.light();
                     widget.onMicTap();
@@ -232,12 +233,12 @@ class _ComposerState extends State<Composer> {
                   icon: Icon(
                     widget.listening ? Icons.mic : Icons.mic_none_rounded,
                     size: 20,
-                    color: widget.listening ? const Color(0xFFFF6B6B) : muted,
+                    color: widget.listening ? theme.colorScheme.error : muted,
                   ),
                   visualDensity: VisualDensity.compact,
                 ),
                 IconButton(
-                  tooltip: 'Прикрепить',
+                  tooltip: l10n.t('chat.attach'),
                   onPressed: widget.streaming
                       ? null
                       : () {
@@ -251,9 +252,8 @@ class _ComposerState extends State<Composer> {
                 Expanded(
                   child: Align(
                     alignment: Alignment.centerLeft,
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -276,7 +276,7 @@ class _ComposerState extends State<Composer> {
                           const SizedBox(width: 6),
                           _Pill(
                             icon: Icons.travel_explore,
-                            label: 'Поиск',
+                            label: l10n.t('chat.toolPanel'),
                             selected: widget.webSearch,
                             onTap: () {
                               AppFeedback.selection();
@@ -378,20 +378,27 @@ class _AttachmentChip extends StatelessWidget {
           Positioned(
             top: -6,
             right: -6,
-            child: InkWell(
-              onTap: () {
-                AppFeedback.selection();
-                onRemove();
-              },
-              customBorder: const CircleBorder(),
-              child: Container(
-                padding: const EdgeInsets.all(3),
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.surfaceContainerHighest,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: theme.dividerColor),
+            child: Semantics(
+              button: true,
+              label: context.l10n.t('chat.removeAttachment'),
+              child: Material(
+                type: MaterialType.transparency,
+                child: InkWell(
+                  onTap: () {
+                    AppFeedback.selection();
+                    onRemove();
+                  },
+                  customBorder: const CircleBorder(),
+                  child: Container(
+                    padding: const EdgeInsets.all(3),
+                    decoration: BoxDecoration(
+                      color: theme.colorScheme.surfaceContainerHighest,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: theme.dividerColor),
+                    ),
+                    child: const Icon(Icons.close, size: 12),
+                  ),
                 ),
-                child: const Icon(Icons.close, size: 12),
               ),
             ),
           ),
@@ -495,50 +502,47 @@ class _Pill extends StatelessWidget {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final accent = AppColors.accent;
-    final muted = isDark ? AppColors.darkMuted : AppColors.lightMuted;
+    final muted = theme.colorScheme.onSurfaceVariant;
 
-    return PressScale(
-      child: InkWell(
-        onTap: onTap,
-        onLongPress: onLongPress,
-        borderRadius: BorderRadius.circular(20),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 240),
-          curve: Curves.easeOutCubic,
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
-          decoration: BoxDecoration(
-            color: selected
-                ? accent.withValues(alpha: isDark ? 0.18 : 0.12)
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(
+    return Semantics(
+      button: true,
+      toggled: selected,
+      label: label,
+      child: PressScale(
+        child: InkWell(
+          onTap: onTap,
+          onLongPress: onLongPress,
+          borderRadius: BorderRadius.circular(20),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 240),
+            curve: Curves.easeOutCubic,
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+            decoration: BoxDecoration(
               color: selected
-                  ? accent.withValues(alpha: 0.5)
-                  : theme.dividerColor,
+                  ? accent.withValues(alpha: isDark ? 0.18 : 0.12)
+                  : Colors.transparent,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: selected
+                    ? accent.withValues(alpha: 0.5)
+                    : theme.dividerColor,
+              ),
             ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              AnimatedSwitcher(
-                duration: const Duration(milliseconds: 240),
-                child: Icon(
-                  icon,
-                  key: ValueKey(selected),
-                  size: 15,
-                  color: selected ? accent : muted,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 15, color: selected ? accent : muted),
+                const SizedBox(width: 5),
+                Text(
+                  label,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: selected ? accent : muted,
+                    fontWeight: FontWeight.w500,
+                    fontSize: 12,
+                  ),
                 ),
-              ),
-              const SizedBox(width: 5),
-              Text(
-                label,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: selected ? accent : muted,
-                  fontWeight: FontWeight.w500,
-                  fontSize: 12,
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -555,22 +559,22 @@ class _ModelPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final muted = theme.brightness == Brightness.dark
-        ? AppColors.darkMuted
-        : AppColors.lightMuted;
+    final l10n = context.l10n;
+    final muted = theme.colorScheme.onSurfaceVariant;
 
     return PopupMenuButton<String>(
       onSelected: onSelected,
-      tooltip: 'Модель',
+      tooltip: l10n.t('common.model'),
       position: PopupMenuPosition.over,
-      color: theme.colorScheme.surfaceContainerHighest,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-      itemBuilder: (context) => const [
+      itemBuilder: (context) => [
         PopupMenuItem(
           value: 'deepseek-flash',
-          child: Text('DeepSeek V4.1 Flash'),
+          child: Text(l10n.t('settings.modelFlash')),
         ),
-        PopupMenuItem(value: 'deepseek-v4-pro', child: Text('DeepSeek V4 Pro')),
+        PopupMenuItem(
+          value: 'deepseek-v4-pro',
+          child: Text(l10n.t('settings.modelPro')),
+        ),
       ],
       child: PressScale(
         child: Container(
@@ -620,21 +624,25 @@ class _SendButton extends StatelessWidget {
       return SizedBox(
         width: 40,
         height: 40,
-        child: PressScale(
-          pressedScale: 0.9,
-          child: Material(
-            color: AppColors.accent.withValues(alpha: 0.15),
-            shape: const CircleBorder(),
-            child: InkWell(
-              customBorder: const CircleBorder(),
-              onTap: () {
-                AppFeedback.medium();
-                onStop();
-              },
-              child: const Icon(
-                Icons.stop_rounded,
-                color: AppColors.accent,
-                size: 22,
+        child: Semantics(
+          button: true,
+          label: context.l10n.t('chat.stop'),
+          child: PressScale(
+            pressedScale: 0.9,
+            child: Material(
+              color: AppColors.accent.withValues(alpha: 0.15),
+              shape: const CircleBorder(),
+              child: InkWell(
+                customBorder: const CircleBorder(),
+                onTap: () {
+                  AppFeedback.medium();
+                  onStop();
+                },
+                child: const Icon(
+                  Icons.stop_rounded,
+                  color: AppColors.accent,
+                  size: 22,
+                ),
               ),
             ),
           ),
@@ -646,38 +654,43 @@ class _SendButton extends StatelessWidget {
     return SizedBox(
       width: 40,
       height: 40,
-      child: PressScale(
-        pressedScale: 0.9,
+      child: Semantics(
+        button: true,
         enabled: active,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 260),
-          curve: Curves.easeOutCubic,
-          decoration: BoxDecoration(
-            color: active
-                ? AppColors.accent
-                : AppColors.accent.withValues(alpha: 0.18),
-            shape: BoxShape.circle,
-            boxShadow: [
-              if (active)
-                BoxShadow(
-                  color: AppColors.accent.withValues(alpha: 0.35),
-                  blurRadius: 10,
-                  offset: const Offset(0, 3),
+        label: context.l10n.t('common.send'),
+        child: PressScale(
+          pressedScale: 0.9,
+          enabled: active,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 260),
+            curve: Curves.easeOutCubic,
+            decoration: BoxDecoration(
+              color: active
+                  ? AppColors.accent
+                  : AppColors.accent.withValues(alpha: 0.18),
+              shape: BoxShape.circle,
+              boxShadow: [
+                if (active)
+                  BoxShadow(
+                    color: AppColors.accent.withValues(alpha: 0.35),
+                    blurRadius: 10,
+                    offset: const Offset(0, 3),
+                  ),
+              ],
+            ),
+            child: Material(
+              color: Colors.transparent,
+              shape: const CircleBorder(),
+              child: InkWell(
+                customBorder: const CircleBorder(),
+                onTap: active ? onSend : null,
+                child: Icon(
+                  Icons.arrow_upward_rounded,
+                  color: active
+                      ? Colors.white
+                      : Colors.white.withValues(alpha: 0.45),
+                  size: 21,
                 ),
-            ],
-          ),
-          child: Material(
-            color: Colors.transparent,
-            shape: const CircleBorder(),
-            child: InkWell(
-              customBorder: const CircleBorder(),
-              onTap: active ? onSend : null,
-              child: Icon(
-                Icons.arrow_upward_rounded,
-                color: active
-                    ? Colors.white
-                    : Colors.white.withValues(alpha: 0.45),
-                size: 21,
               ),
             ),
           ),

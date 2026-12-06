@@ -4,8 +4,11 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../../l10n/app_strings.dart';
+import '../billing/billing.dart';
 import '../db/chat_repository.dart';
 import '../errors/import_exception.dart';
+import '../models/model_names.dart';
 import '../models/models.dart';
 import '../storage/local_file_policy.dart';
 import 'message_tree_sanitizer.dart';
@@ -24,11 +27,12 @@ class ChatExportService {
     Conversation conversation,
     List<ChatMessage> messages,
   ) {
+    final l10n = AppStrings.current;
     final buffer = StringBuffer();
     buffer.writeln('# ${conversation.title}');
     buffer.writeln();
     buffer.writeln(
-      '_Модель: ${conversation.model} · ${_formatDate(conversation.createdAt)}_',
+      '_${l10n.t('export.model', {'model': modelDisplayName(conversation.model), 'date': _formatDate(conversation.createdAt)})}_',
     );
     buffer.writeln();
 
@@ -37,12 +41,14 @@ class ChatExportService {
       if (message.content.trim().isEmpty) continue;
 
       buffer.writeln(
-        message.role == MessageRole.user ? '## Вы' : '## DeepChat',
+        message.role == MessageRole.user
+            ? '## ${l10n.t('export.you')}'
+            : '## ${l10n.t('export.assistant')}',
       );
       buffer.writeln();
       if (message.attachments.isNotEmpty) {
         buffer.writeln(
-          '_Вложения: ${message.attachments.map((a) => a.filename).join(', ')}_',
+          '_${l10n.t('export.attachments', {'names': message.attachments.map((a) => a.filename).join(', ')})}_',
         );
         buffer.writeln();
       }
@@ -51,8 +57,11 @@ class ChatExportService {
       final usage = message.usage;
       if (usage != null && !usage.isEmpty) {
         buffer.writeln(
-          '> ${usage.totalTokens} ток · '
-          '${usage.costUsd.toStringAsFixed(6)} USD',
+          l10n.t('export.usage', {
+            'tokens': usage.totalTokens,
+            'tokensLabel': l10n.plural('chat.tokens', usage.totalTokens),
+            'cost': formatNumber(usage.costUsd, 6),
+          }),
         );
         buffer.writeln();
       }
@@ -112,9 +121,12 @@ class ChatExportService {
   Future<int> importAll(File file) async {
     final length = await file.length();
     if (length > maxImportBytes) {
+      final l10n = AppStrings.current;
       throw ImportTooLargeException(
-        'Файл экспорта весит ${_formatBytes(length)}, а поддерживается '
-        'до ${_formatBytes(maxImportBytes)}.',
+        l10n.t('import.jsonLimit', {
+          'size': _formatBytes(length),
+          'max': _formatBytes(maxImportBytes),
+        }),
       );
     }
 
@@ -210,7 +222,10 @@ class ChatExportService {
     final value = bytes / megabyte;
     var text = value.toStringAsFixed(value >= 100 ? 0 : 1);
     if (text.endsWith('.0')) text = text.substring(0, text.length - 2);
-    return '$text МБ';
+    if (AppStrings.current.locale.languageCode != 'en') {
+      text = text.replaceAll('.', ',');
+    }
+    return '$text ${AppStrings.current.locale.languageCode == 'en' ? 'MB' : 'МБ'}';
   }
 
   String _safeFileName(String title) {

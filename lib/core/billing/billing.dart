@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import '../../l10n/app_strings.dart';
+
 /// Тарифы DeepSeek в долларах за 1M токенов в часы пик.
 /// В остальное время цена вдвое ниже (off-peak).
 class ModelPrice {
@@ -147,17 +149,23 @@ String symbolFor(String code) {
 }
 
 String formatNumber(double value, int decimals) {
+  final english = AppStrings.current.locale.languageCode == 'en';
   final fixed = value.abs().toStringAsFixed(decimals);
   final parts = fixed.split('.');
   final integer = parts[0];
   final buffer = StringBuffer();
   for (var i = 0; i < integer.length; i++) {
-    if (i > 0 && (integer.length - i) % 3 == 0) buffer.write(' ');
+    if (i > 0 && (integer.length - i) % 3 == 0) {
+      buffer.write(english ? ',' : ' ');
+    }
     buffer.write(integer[i]);
   }
   final grouped = buffer.toString();
   final sign = value < 0 ? '−' : '';
-  return parts.length == 1 ? '$sign$grouped' : '$sign$grouped,${parts[1]}';
+  final decimal = english ? '.' : ',';
+  return parts.length == 1
+      ? '$sign$grouped'
+      : '$sign$grouped$decimal${parts[1]}';
 }
 
 /// «1 234,56 ₽» — стоимость в валюте пользователя.

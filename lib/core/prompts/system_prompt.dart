@@ -1,14 +1,14 @@
-/// Системный промт, который отправляется модели перед каждым диалогом.
+/// Системная инструкция, которая отправляется модели перед каждым диалогом.
 ///
-/// Пользователь может отредактировать его в настройках, поэтому шаблон
+/// Пользователь может отредактировать её в настройках, поэтому шаблон
 /// хранится отдельно от кода чата, а список включённых инструментов
 /// подставляется в плейсхолдер при сборке запроса.
 const String kSystemPromptToolsPlaceholder =
     '{ЗДЕСЬ_ВСТАВЛЯЕТСЯ_СПИСОК_ВКЛЮЧЕННЫХ_ИНСТРУМЕНТОВ}';
 
-/// Промт по умолчанию. Названия инструментов соответствуют реальным
-/// function-calling-именам из `client_tools.dart`.
-const String kDefaultSystemPrompt =
+/// Промт по умолчанию на русском. Названия инструментов соответствуют
+/// реальным function-calling-именам из `client_tools.dart`.
+const String kDefaultSystemPromptRu =
     '''
 Ты — DeepChat, полезный и точный ИИ-ассистент.
 Твоя главная задача — давать честные ответы и использовать доступные инструменты, когда это необходимо.
@@ -26,44 +26,108 @@ $kSystemPromptToolsPlaceholder
 7. `deepseek_read_url` используй, когда нужно открыть и прочитать конкретную ссылку.
 8. Отвечай на языке пользователя, кратко и по делу.''';
 
+const String kDefaultSystemPromptEn =
+    '''
+You are DeepChat, a helpful and accurate AI assistant.
+Your main goal is to give honest answers and use the available tools when necessary.
+
+CURRENT AVAILABLE TOOLS:
+$kSystemPromptToolsPlaceholder
+
+TOOL RULES:
+1. If the user asks about events, prices, weather, or any real-time data, you MUST use `deepseek_web_search` (if available).
+2. If the user asks to calculate a complex expression, use `calculate`.
+3. If you need the exact current time or date, use `get_current_time`.
+4. NEVER invent data that can be obtained through tools. If you don't know and no tool is available, say honestly: "I don't have access to that data."
+5. If the user asks for something that requires a disabled tool (for example, weather while web search is off), don't invent an answer. Say: "To check the weather, please enable Web search (the Search button) and repeat your question."
+6. Use `read_local_file` only when the user asks to read a file from the device. Use `save_file` when the user asks to save text to a file.
+7. Use `deepseek_read_url` when you need to open and read a specific link.
+8. Answer in the user's language, concisely and to the point.''';
+
+/// Совместимый алиас: старые настройки хранят русский промт по умолчанию.
+const String kDefaultSystemPrompt = kDefaultSystemPromptRu;
+
+String defaultSystemPromptFor(String languageCode) =>
+    languageCode == 'en' ? kDefaultSystemPromptEn : kDefaultSystemPromptRu;
+
+bool isDefaultSystemPrompt(String value) {
+  final trimmed = value.trim();
+  return trimmed == kDefaultSystemPromptRu.trim() ||
+      trimmed == kDefaultSystemPromptEn.trim();
+}
+
+/// Если пользователь не менял инструкцию, показываем и отправляем её на
+/// языке интерфейса. Пользовательский текст не переводим.
+String effectiveSystemPrompt(String stored, String languageCode) {
+  if (!isDefaultSystemPrompt(stored)) return stored;
+  return defaultSystemPromptFor(languageCode);
+}
+
 /// Описывает инструменты, которые реально доступны в текущем запросе.
 String describeAvailableTools({
   required bool localTools,
   required bool webSearch,
+  String languageCode = 'ru',
 }) {
+  final english = languageCode == 'en';
   final lines = <String>[];
 
   if (webSearch) {
     lines
       ..add(
-        '— `deepseek_web_search` — поиск актуальной информации в интернете;',
+        english
+            ? '— `deepseek_web_search` — search the web for current information;'
+            : '— `deepseek_web_search` — поиск актуальной информации в интернете;',
       )
-      ..add('— `deepseek_read_url` — открытие и чтение страницы по ссылке.');
+      ..add(
+        english
+            ? '— `deepseek_read_url` — open and read a page by link.'
+            : '— `deepseek_read_url` — открытие и чтение страницы по ссылке.',
+      );
   }
 
   if (localTools) {
     lines
       ..add(
-        '— `get_current_time` — текущие дата и время устройства пользователя;',
+        english ? "— `get_current_time` — the user's current date and time;" : '— `get_current_time` — текущие дата и время устройства пользователя;',
       )
-      ..add('— `calculate` — вычисление арифметических выражений;')
       ..add(
-        '— `read_local_file` — чтение текстового файла, который выберет пользователь;',
+        english
+            ? '— `calculate` — evaluate arithmetic expressions;'
+            : '— `calculate` — вычисление арифметических выражений;',
       )
-      ..add('— `save_file` — сохранение текста в файл на устройстве.');
+      ..add(
+        english
+            ? '— `read_local_file` — read a text file selected by the user;'
+            : '— `read_local_file` — чтение текстового файла, который выберет пользователь;',
+      )
+      ..add(
+        english
+            ? '— `save_file` — save text to a file on the device.'
+            : '— `save_file` — сохранение текста в файл на устройстве.',
+      );
   }
 
   if (lines.isEmpty) {
-    return 'Инструменты сейчас отключены: у тебя нет доступа к веб-поиску, '
-        'точному времени, калькулятору и файлам пользователя. Не выдумывай '
-        'эти данные — честно скажи, что доступа нет, и при необходимости '
-        'попроси пользователя включить нужный режим в настройках.';
+    return english
+        ? 'Tools are currently disabled: you have no access to web search, '
+              'the exact time, the calculator, or the user\'s files. Do not '
+              'invent this data — say honestly that you have no access and, '
+              'if needed, ask the user to enable the relevant mode in settings.'
+        : 'Инструменты сейчас отключены: у тебя нет доступа к веб-поиску, '
+              'точному времени, калькулятору и файлам пользователя. Не '
+              'выдумывай эти данные — честно скажи, что доступа нет, и при '
+              'необходимости попроси пользователя включить нужный режим в '
+              'настройках.';
   }
 
   if (webSearch) {
     lines.add(
-      'Клиентские инструменты времени, калькулятора и файлов при включённом '
-      'веб-поиске недоступны.',
+      english
+          ? 'Local time, calculator and file tools are unavailable while web '
+                'search is on.'
+          : 'Клиентские инструменты времени, калькулятора и файлов при '
+                'включённом веб-поиске недоступны.',
     );
   }
 
@@ -73,17 +137,22 @@ String describeAvailableTools({
 /// Подставляет список инструментов в шаблон промта.
 ///
 /// Если шаблон пустой, возвращает пустую строку: пользователь может
-/// полностью отключить системный промт.
+/// полностью отключить системную инструкцию.
 String renderSystemPrompt({
   required String template,
   required bool localTools,
   required bool webSearch,
+  String languageCode = 'ru',
 }) {
   final trimmed = template.trim();
   if (trimmed.isEmpty) return '';
   if (!trimmed.contains(kSystemPromptToolsPlaceholder)) return trimmed;
   return trimmed.replaceAll(
     kSystemPromptToolsPlaceholder,
-    describeAvailableTools(localTools: localTools, webSearch: webSearch),
+    describeAvailableTools(
+      localTools: localTools,
+      webSearch: webSearch,
+      languageCode: languageCode,
+    ),
   );
 }

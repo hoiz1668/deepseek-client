@@ -1,3 +1,4 @@
+import '../../l10n/app_strings.dart';
 import '../storage/download_service.dart';
 
 /// Описание клиентских функций, которые модель может попросить выполнить.
@@ -71,6 +72,80 @@ const List<Map<String, dynamic>> kClientTools = [
   },
 ];
 
+/// The same tool schemas with English descriptions for the English UI.
+const List<Map<String, dynamic>> kClientToolsEn = [
+  {
+    'type': 'function',
+    'function': {
+      'name': 'get_current_time',
+      'description': "Returns the user's current date and time.",
+      'parameters': {
+        'type': 'object',
+        'properties': <String, dynamic>{},
+        'required': <String>[],
+      },
+    },
+  },
+  {
+    'type': 'function',
+    'function': {
+      'name': 'calculate',
+      'description':
+          'Evaluates an arithmetic expression: numbers, + - * / % and '
+          'parentheses.',
+      'parameters': {
+        'type': 'object',
+        'properties': {
+          'expression': {
+            'type': 'string',
+            'description': 'For example: (17*23+5)/2',
+          },
+        },
+        'required': ['expression'],
+      },
+    },
+  },
+  {
+    'type': 'function',
+    'function': {
+      'name': 'read_local_file',
+      'description':
+          'Asks the user to choose a text file on the device and returns its '
+          'contents.',
+      'parameters': {
+        'type': 'object',
+        'properties': {
+          'reason': {
+            'type': 'string',
+            'description': 'Why the model needs this file',
+          },
+        },
+        'required': ['reason'],
+      },
+    },
+  },
+  {
+    'type': 'function',
+    'function': {
+      'name': 'save_file',
+      'description':
+          'Saves text to a file in Downloads/DeepChat on Android 10+ or in '
+          'the app folder on Android 9 and below. Returns the path.',
+      'parameters': {
+        'type': 'object',
+        'properties': {
+          'filename': {'type': 'string'},
+          'content': {'type': 'string'},
+        },
+        'required': ['filename', 'content'],
+      },
+    },
+  },
+];
+
+List<Map<String, dynamic>> clientToolsFor(String languageCode) =>
+    languageCode == 'en' ? kClientToolsEn : kClientTools;
+
 class ToolExecution {
   const ToolExecution(this.ok, this.content);
 
@@ -93,35 +168,48 @@ class ClientTools {
         final now = DateTime.now();
         return ToolExecution(
           true,
-          'Сейчас ${_format(now)} (часовой пояс устройства).',
+          '${AppStrings.current.t('tool.now')} ${_format(now)} '
+          '${AppStrings.current.t('tool.timezone')}',
         );
 
       case 'calculate':
         final expression = (arguments['expression'] as String? ?? '').trim();
         if (expression.isEmpty) {
-          return const ToolExecution(false, 'Пустое выражение');
+          return ToolExecution(
+            false,
+            AppStrings.current.t('tool.emptyExpression'),
+          );
         }
         try {
           final value = _ExpressionParser(expression).parse();
           return ToolExecution(true, '$expression = ${_trimNumber(value)}');
         } catch (error) {
           if (error is FormatException) {
-            return const ToolExecution(
+            return ToolExecution(
               false,
-              'Не удалось вычислить выражение. Проверьте синтаксис.',
+              AppStrings.current.t('tool.calculateSyntax'),
             );
           }
-          return const ToolExecution(false, 'Не удалось вычислить выражение.');
+          return ToolExecution(
+            false,
+            AppStrings.current.t('tool.calculateFailed'),
+          );
         }
 
       case 'read_local_file':
         if (fileContent == null) {
-          return const ToolExecution(false, 'Пользователь не выбрал файл');
+          return ToolExecution(false, AppStrings.current.t('tool.noFile'));
         }
         final text = fileContent.length > maxFileChars
             ? fileContent.substring(0, maxFileChars)
             : fileContent;
-        return ToolExecution(true, 'Файл ${fileName ?? ''}:\n$text');
+        return ToolExecution(
+          true,
+          AppStrings.current.t('tool.fileContent', {
+            'name': fileName ?? '',
+            'text': text,
+          }),
+        );
 
       case 'save_file':
         final filename = _safeName(
@@ -129,7 +217,7 @@ class ClientTools {
         );
         final content = arguments['content'] as String? ?? '';
         if (content.isEmpty) {
-          return const ToolExecution(false, 'Нечего сохранять: файл пустой');
+          return ToolExecution(false, AppStrings.current.t('tool.emptyFile'));
         }
         try {
           final path = await DownloadService.saveText(
@@ -138,31 +226,46 @@ class ClientTools {
           );
           return ToolExecution(
             true,
-            'Сохранено: $path (${content.length} символов)',
+            AppStrings.current.t('tool.saved', {
+              'path': path,
+              'count': content.length,
+              'chars': AppStrings.current.plural('chat.chars', content.length),
+            }),
           );
         } catch (_) {
-          return const ToolExecution(
-            false,
-            'Не удалось сохранить файл. Попробуйте другое имя.',
-          );
+          return ToolExecution(false, AppStrings.current.t('error.saveFailed'));
         }
 
       default:
-        return ToolExecution(false, 'Неизвестный инструмент: $name');
+        return ToolExecution(
+          false,
+          AppStrings.current.t('chat.toolUnknownName', {'name': name}),
+        );
     }
   }
 
   static String _format(DateTime date) {
     String two(int value) => value.toString().padLeft(2, '0');
-    const weekdays = [
-      'понедельник',
-      'вторник',
-      'среда',
-      'четверг',
-      'пятница',
-      'суббота',
-      'воскресенье',
-    ];
+    final english = AppStrings.current.locale.languageCode == 'en';
+    final weekdays = english
+        ? const [
+            'Monday',
+            'Tuesday',
+            'Wednesday',
+            'Thursday',
+            'Friday',
+            'Saturday',
+            'Sunday',
+          ]
+        : const [
+            'понедельник',
+            'вторник',
+            'среда',
+            'четверг',
+            'пятница',
+            'суббота',
+            'воскресенье',
+          ];
     return '${two(date.day)}.${two(date.month)}.${date.year} '
         '${two(date.hour)}:${two(date.minute)}, ${weekdays[date.weekday - 1]}';
   }

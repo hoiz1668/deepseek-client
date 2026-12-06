@@ -3,7 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:markdown/markdown.dart' as md;
 
-import '../../../app/theme.dart';
+import '../../../l10n/app_strings.dart';
 
 /// Блок кода с кнопкой копирования в углу.
 class CodeBlock extends StatelessWidget {
@@ -21,9 +21,7 @@ class CodeBlock extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final muted = theme.brightness == Brightness.dark
-        ? AppColors.darkMuted
-        : AppColors.lightMuted;
+    final muted = theme.colorScheme.onSurfaceVariant;
 
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 6),
@@ -57,7 +55,7 @@ class CodeBlock extends StatelessWidget {
             top: 2,
             right: 2,
             child: IconButton(
-              tooltip: 'Копировать код',
+              tooltip: context.l10n.t('common.copyCode'),
               icon: const Icon(Icons.copy_rounded, size: 16),
               color: muted,
               visualDensity: VisualDensity.compact,
@@ -66,9 +64,9 @@ class CodeBlock extends StatelessWidget {
               onPressed: () async {
                 await Clipboard.setData(ClipboardData(text: code));
                 if (!context.mounted) return;
-                ScaffoldMessenger.of(
-                  context,
-                ).showSnackBar(const SnackBar(content: Text('Код скопирован')));
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text(context.l10n.t('common.codeCopied'))),
+                );
               },
             ),
           ),

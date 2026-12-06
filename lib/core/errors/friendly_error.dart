@@ -3,48 +3,49 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 
+import '../../l10n/app_strings.dart';
 import '../api/api_exception.dart';
 import 'import_exception.dart';
 
 /// Превращает техническую ошибку в короткий пользовательский текст.
 /// Сырые детали (URL, SQL, PlatformException) в интерфейс не попадают.
-String friendlyError(
-  Object error, {
-  String fallback = 'Не удалось выполнить действие. Попробуйте ещё раз.',
-}) {
+String friendlyError(Object error, {String? fallback}) {
+  final l10n = AppStrings.current;
+  final effectiveFallback = fallback ?? l10n.t('error.generic');
   if (error is ApiException) return error.message;
   if (error is ImportTooLargeException) return error.message;
   if (error is SocketException) {
-    return 'Нет соединения с интернетом. Проверьте сеть и повторите.';
+    return l10n.t('error.noConnection');
   }
   if (error is TimeoutException) {
-    return 'Сервер не ответил вовремя. Попробуйте ещё раз.';
+    return l10n.t('error.timeout');
   }
   if (error is HandshakeException || error is TlsException) {
-    return 'Не удалось установить защищённое соединение. Попробуйте ещё раз.';
+    return l10n.t('error.tls');
   }
   if (error is PlatformException) {
     return switch (error.code) {
-      'verify_failed' => 'Файл обновления не прошёл проверку. Скачайте его с GitHub Releases ещё раз.',
-      'save_failed' => 'Не удалось сохранить файл. Попробуйте другое имя.',
-      _ => fallback,
+      'verify_failed' => l10n.t('update.verificationFailed'),
+      'save_failed' => l10n.t('error.saveFailed'),
+      _ => effectiveFallback,
     };
   }
   if (error is FormatException) {
     final text = error.message.toLowerCase();
-    if (text.contains('слишком больш')) {
-      return 'Файл слишком большой. Уменьшите его и повторите.';
+    if (text.contains('слишком больш') || text.contains('too large')) {
+      return l10n.t('error.fileTooLarge');
     }
-    if (text.contains('версия')) {
-      return 'Версия экспорта не поддерживается. Обновите приложение.';
+    if (text.contains('версия') || text.contains('version')) {
+      return l10n.t('error.exportVersion');
     }
     if (text.contains('zip') ||
         text.contains('архив') ||
         text.contains('экспорт') ||
+        text.contains('export') ||
         text.contains('manifest')) {
-      return 'Файл повреждён или имеет неподдерживаемый формат.';
+      return l10n.t('error.corruptFile');
     }
-    return fallback;
+    return effectiveFallback;
   }
 
   final text = error.toString().toLowerCase();
@@ -52,7 +53,7 @@ String friendlyError(
       text.contains('clientexception') ||
       text.contains('connection') ||
       text.contains('failed host lookup')) {
-    return 'Нет соединения с интернетом. Проверьте сеть и повторите.';
+    return l10n.t('error.noConnection');
   }
-  return fallback;
+  return effectiveFallback;
 }

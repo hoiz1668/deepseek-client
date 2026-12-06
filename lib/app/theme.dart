@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 class AppColors {
   static const Color accent = Color(0xFF4D6BFE);
+  static const Color success = Color(0xFF2E9D57);
 
   static const Color darkBg = Color(0xFF141518);
   static const Color darkSurface = Color(0xFF1D1F24);
@@ -21,6 +23,20 @@ class AppColors {
   static const Color lightBorder = Color(0xFFE0E4EA);
   static const Color lightText = Color(0xFF17181A);
   static const Color lightMuted = Color(0xFF6C727A);
+
+  static const Color darkError = Color(0xFFFF8A80);
+  static const Color darkErrorContainer = Color(0xFF3A2226);
+  static const Color darkOnErrorContainer = Color(0xFFFFC9C4);
+  static const Color lightError = Color(0xFFB3261E);
+  static const Color lightErrorContainer = Color(0xFFFFDAD6);
+  static const Color lightOnErrorContainer = Color(0xFF410002);
+
+  static const Color darkWarning = Color(0xFFFFD27A);
+  static const Color darkWarningContainer = Color(0xFF3A3220);
+  static const Color darkOnWarningContainer = Color(0xFFFFE2A8);
+  static const Color lightWarning = Color(0xFF7A5A00);
+  static const Color lightWarningContainer = Color(0xFFFFF1CC);
+  static const Color lightOnWarningContainer = Color(0xFF4A3A00);
 }
 
 class AppTheme {
@@ -64,24 +80,72 @@ class AppTheme {
     required Color text,
     required Color muted,
   }) {
+    final isDark = brightness == Brightness.dark;
     final base = ColorScheme.fromSeed(
       seedColor: AppColors.accent,
       brightness: brightness,
     );
+    final error = isDark ? AppColors.darkError : AppColors.lightError;
+    final errorContainer = isDark
+        ? AppColors.darkErrorContainer
+        : AppColors.lightErrorContainer;
+    final onErrorContainer = isDark
+        ? AppColors.darkOnErrorContainer
+        : AppColors.lightOnErrorContainer;
+    final warning = isDark ? AppColors.darkWarning : AppColors.lightWarning;
+    final warningContainer = isDark
+        ? AppColors.darkWarningContainer
+        : AppColors.lightWarningContainer;
+    final onWarningContainer = isDark
+        ? AppColors.darkOnWarningContainer
+        : AppColors.lightOnWarningContainer;
+
     final scheme = base.copyWith(
       primary: AppColors.accent,
       onPrimary: Colors.white,
+      primaryContainer: Color.alphaBlend(
+        AppColors.accent.withValues(alpha: isDark ? 0.22 : 0.14),
+        surfaceAlt,
+      ),
+      onPrimaryContainer: text,
+      secondary: AppColors.accent,
+      onSecondary: Colors.white,
+      secondaryContainer: Color.alphaBlend(
+        AppColors.accent.withValues(alpha: isDark ? 0.18 : 0.12),
+        surfaceAlt,
+      ),
+      onSecondaryContainer: text,
       surface: background,
-      onSurface: text,
+      surfaceContainerLowest: background,
+      surfaceContainerLow: surface,
+      surfaceContainer: surface,
+      surfaceContainerHigh: surfaceAlt,
       surfaceContainerHighest: surfaceAlt,
+      onSurface: text,
+      onSurfaceVariant: muted,
       outline: border,
       outlineVariant: border,
+      error: error,
+      onError: isDark ? const Color(0xFF3A0A08) : Colors.white,
+      errorContainer: errorContainer,
+      onErrorContainer: onErrorContainer,
+      tertiary: warning,
+      onTertiary: isDark ? const Color(0xFF3A2A00) : Colors.white,
+      tertiaryContainer: warningContainer,
+      onTertiaryContainer: onWarningContainer,
     );
 
-    final textTheme = ThemeData(brightness: brightness).textTheme.apply(
-      bodyColor: text,
-      displayColor: text,
-    );
+    final textTheme = ThemeData(brightness: brightness).textTheme
+        .apply(bodyColor: text, displayColor: text);
+    final overlayStyle =
+        (isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark)
+            .copyWith(
+              statusBarColor: Colors.transparent,
+              systemNavigationBarColor: background,
+              systemNavigationBarIconBrightness: isDark
+                  ? Brightness.light
+                  : Brightness.dark,
+            );
 
     return ThemeData(
       useMaterial3: true,
@@ -102,6 +166,7 @@ class AppTheme {
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         centerTitle: false,
+        systemOverlayStyle: overlayStyle,
         titleTextStyle: textTheme.titleMedium?.copyWith(
           fontSize: 17,
           fontWeight: FontWeight.w600,
@@ -110,6 +175,34 @@ class AppTheme {
         iconTheme: IconThemeData(color: text),
       ),
       drawerTheme: DrawerThemeData(backgroundColor: surface),
+      dialogTheme: DialogThemeData(
+        backgroundColor: surfaceAlt,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+          side: BorderSide(color: border),
+        ),
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: surfaceAlt,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: border),
+        ),
+      ),
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: surfaceAlt,
+        surfaceTintColor: Colors.transparent,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        ),
+      ),
+      textSelectionTheme: TextSelectionThemeData(
+        cursorColor: AppColors.accent,
+        selectionColor: AppColors.accent.withValues(alpha: 0.28),
+        selectionHandleColor: AppColors.accent,
+      ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: surface,
@@ -133,13 +226,11 @@ class AppTheme {
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
-        backgroundColor: brightness == Brightness.dark
+        backgroundColor: isDark
             ? AppColors.darkSurfaceAlt
             : const Color(0xFF2A2D34),
         contentTextStyle: const TextStyle(color: Colors.white),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
       splashFactory: InkSparkle.splashFactory,
     );

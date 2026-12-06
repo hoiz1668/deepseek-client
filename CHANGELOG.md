@@ -1,6 +1,27 @@
 # Changelog
 
 All notable changes to this project are documented here.
+
+## [2.3.1] — 2026-12-06
+
+### Added
+
+- Full Russian/English localization, including system Material strings, API errors, update/import flows and English legal documents.
+- English system instruction and tool descriptions.
+
+### Fixed
+
+- API key deletion now explains that history stays encrypted but requires a key to open.
+- Onboarding opens the DeepSeek key page; API keys can be saved with a warning on 402/429/network errors.
+- JSON import limit is described correctly (256 MB, ZIP up to 1 GB).
+- File confirmation discloses the 120,000-character model limit instead of promising the whole file.
+- Images use Flash only for the image turn; Pro remains the chat model and text requests continue on Pro.
+- Settings explain which options apply to new chats and which apply globally.
+- Duplicate chat error banner and error message removed.
+- OTA dialog explains APK source, signature verification and install permission; downloads can be cancelled.
+- Light theme contrast, dialog/popup surfaces, OLED dialogs and native splash/status bar colors fixed.
+- Auto-scroll, update-check chevron, pill cross-fades, ripples, banner/composer shifts and scroll-to-bottom appearance fixed.
+- Added accessibility labels for icon-only controls and toggle state semantics.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 

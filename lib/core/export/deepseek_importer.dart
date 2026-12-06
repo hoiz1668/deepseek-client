@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../../l10n/app_strings.dart';
 import '../db/chat_repository.dart';
 import '../errors/import_exception.dart';
 import '../models/models.dart';
@@ -53,12 +54,14 @@ class DeepSeekImporter {
     File file, {
     ImportProgressCallback? onProgress,
   }) async {
-    onProgress?.call(0, 0, 'Читаю архив…');
+    onProgress?.call(0, 0, AppStrings.current.t('import.reading'));
     final fileLength = await file.length();
     if (fileLength > maxArchiveBytes) {
       throw ImportTooLargeException(
-        'ZIP весит ${_formatBytes(fileLength)}, а поддерживается до '
-        '${_formatBytes(maxArchiveBytes)}. Импортируйте архив меньшего размера.',
+        AppStrings.current.t('import.zipTooLarge', {
+          'size': _formatBytes(fileLength),
+          'max': _formatBytes(maxArchiveBytes),
+        }),
       );
     }
     // Читаем только центральный каталог ZIP: так размеры известны до
@@ -75,7 +78,7 @@ class DeepSeekImporter {
     await staging.create(recursive: true);
 
     try {
-      onProgress?.call(0, 0, 'Распаковываю архив…');
+      onProgress?.call(0, 0, AppStrings.current.t('import.extracting'));
       // Распаковка и CRC-проверка ZIP выполняются в отдельном изоляте:
       // большой экспорт не блокирует UI-поток.
       final extracted = await compute(_extractArchive, {
@@ -92,18 +95,20 @@ class DeepSeekImporter {
 
       final manifestPath = entries['manifest.json'];
       if (manifestPath == null) {
-        throw const FormatException('В архиве нет manifest.json');
+        throw FormatException(AppStrings.current.t('import.noManifest'));
       }
       final manifestFile = File(manifestPath);
       final manifestLength = await manifestFile.length();
       if (manifestLength > maxJsonBytes) {
         throw ImportTooLargeException(
-          'manifest.json слишком большой: ${_formatBytes(manifestLength)}.',
+          AppStrings.current.t('import.manifestTooLarge', {
+            'size': _formatBytes(manifestLength),
+          }),
         );
       }
       final manifestJson = await compute(_readJsonFile, manifestPath);
       if (manifestJson is! Map || manifestJson['export_format_version'] != 3) {
-        throw const FormatException('Неизвестная версия экспорта DeepSeek');
+        throw FormatException(AppStrings.current.t('import.unknownVersion'));
       }
 
       final imageRoot = await _imageRoot();
@@ -129,7 +134,9 @@ class DeepSeekImporter {
           final sessionLength = await sessionFile.length();
           if (sessionLength > maxJsonBytes) {
             throw ImportTooLargeException(
-              'JSON диалога слишком большой: ${_formatBytes(sessionLength)}.',
+              AppStrings.current.t('import.jsonTooLarge', {
+                'size': _formatBytes(sessionLength),
+              }),
             );
           }
           final session = await compute(_readJsonFile, entry.value);
@@ -139,8 +146,11 @@ class DeepSeekImporter {
             done,
             total,
             title == null || title.isEmpty
-                ? 'Импортирую диалог ${done + 1} из $total…'
-                : 'Импортирую «$title»…',
+                ? AppStrings.current.t('import.dialogN', {
+                    'n': done + 1,
+                    'total': total,
+                  })
+                : AppStrings.current.t('import.dialogNamed', {'title': title}),
           );
           final result = await _importSession(session, entries, imageRoot);
           if (result.messages > 0) {
@@ -155,7 +165,11 @@ class DeepSeekImporter {
           skipped++;
         }
         done++;
-        onProgress?.call(done, total, 'Импортировано $done из $total');
+        onProgress?.call(
+          done,
+          total,
+          AppStrings.current.t('import.doneN', {'done': done, 'total': total}),
+        );
         // Даём интерфейсу перерисовать прогресс.
         await Future<void>.delayed(Duration.zero);
       }
@@ -180,8 +194,10 @@ class DeepSeekImporter {
       final archive = ZipDecoder().decodeStream(input);
       if (archive.length > maxArchiveEntries) {
         throw ImportTooLargeException(
-          'В архиве ${archive.length} файлов, а поддерживается до '
-          '$maxArchiveEntries.',
+          AppStrings.current.t('import.tooManyEntries', {
+            'count': archive.length,
+            'max': maxArchiveEntries,
+          }),
         );
       }
 
@@ -191,15 +207,19 @@ class DeepSeekImporter {
         totalUncompressed += entry.size;
         if (entry.size > maxEntryBytes) {
           throw ImportTooLargeException(
-            'Файл «${_shortName(entry.name)}» после распаковки весит '
-            '${_formatBytes(entry.size)}, а поддерживается до '
-            '${_formatBytes(maxEntryBytes)}.',
+            AppStrings.current.t('import.entryTooLarge', {
+              'name': _shortName(entry.name),
+              'size': _formatBytes(entry.size),
+              'max': _formatBytes(maxEntryBytes),
+            }),
           );
         }
         if (totalUncompressed > maxUncompressedBytes) {
           throw ImportTooLargeException(
-            'Архив после распаковки занимает ${_formatBytes(totalUncompressed)}, '
-            'а поддерживается до ${_formatBytes(maxUncompressedBytes)}.',
+            AppStrings.current.t('import.totalTooLarge', {
+              'size': _formatBytes(totalUncompressed),
+              'max': _formatBytes(maxUncompressedBytes),
+            }),
           );
         }
       }
@@ -216,7 +236,7 @@ class DeepSeekImporter {
 
   static String _shortName(String value) {
     final name = p.basename(value);
-    if (name.isEmpty) return 'без имени';
+    if (name.isEmpty) return AppStrings.current.t('import.unnamedFile');
     return name.length > 60 ? '${name.substring(0, 60)}…' : name;
   }
 
@@ -227,7 +247,14 @@ class DeepSeekImporter {
     final value = bytes / (useGigabytes ? gigabyte : megabyte);
     var text = value.toStringAsFixed(value >= 100 ? 0 : 1);
     if (text.endsWith('.0')) text = text.substring(0, text.length - 2);
-    return '$text ${useGigabytes ? 'ГБ' : 'МБ'}';
+    if (AppStrings.current.locale.languageCode != 'en') {
+      text = text.replaceAll('.', ',');
+    }
+    final english = AppStrings.current.locale.languageCode == 'en';
+    final unit = useGigabytes
+        ? (english ? 'GB' : 'ГБ')
+        : (english ? 'MB' : 'МБ');
+    return '$text $unit';
   }
 
   Future<Directory> _imageRoot() async {
@@ -243,7 +270,8 @@ class DeepSeekImporter {
     Directory imageRoot,
   ) async {
     final sessionId = (session['id'] as String? ?? '').trim();
-    if (sessionId.isEmpty) throw const FormatException('Нет id диалога');
+    if (sessionId.isEmpty)
+      throw FormatException(AppStrings.current.t('import.noId'));
 
     // Повторный импорт не должен молча перезаписывать уже существующий
     // диалог (ID приходят из архива и не являются доверенными).
@@ -252,7 +280,9 @@ class DeepSeekImporter {
     }
 
     final rawMessages = session['messages'];
-    if (rawMessages is! List) throw const FormatException('Нет сообщений');
+    if (rawMessages is! List) {
+      throw FormatException(AppStrings.current.t('import.noMessages'));
+    }
 
     final now = DateTime.now();
     final inserted = _parseDate(session['inserted_at']) ?? now;
@@ -319,7 +349,7 @@ class DeepSeekImporter {
         blocksJson: isUser ? null : _toolBlocks(fragments, '$rawId'),
         status: status,
         error: status == MessageStatus.error
-            ? 'Импортированный ответ: ${raw['status']}'
+            ? AppStrings.current.t('import.importedError')
             : null,
         parentId: parentId == null ? null : 'imp_${sessionId}_$parentId',
         createdAt: _parseDate(raw['inserted_at']) ?? now,
@@ -332,7 +362,9 @@ class DeepSeekImporter {
       ..clear()
       ..addAll(sanitized);
 
-    if (imported.isEmpty) throw const FormatException('Пустой диалог');
+    if (imported.isEmpty) {
+      throw FormatException(AppStrings.current.t('import.emptyDialog'));
+    }
 
     final currentRaw = session['current_message_id'];
     var currentId = currentRaw == null ? null : 'imp_${sessionId}_$currentRaw';
@@ -366,7 +398,7 @@ class DeepSeekImporter {
       id: 'imp_$sessionId',
       title: (session['title'] as String?)?.trim().isNotEmpty == true
           ? (session['title'] as String).trim()
-          : 'Импортированный чат',
+          : AppStrings.current.t('import.importedChat'),
       titleAuto: false,
       model: 'deepseek-flash',
       thinking: rawLast['thinking_enabled'] == true,

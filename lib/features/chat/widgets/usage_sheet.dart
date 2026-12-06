@@ -4,7 +4,7 @@ import '../../../core/billing/billing.dart';
 import '../../../core/models/model_names.dart';
 import '../../../core/models/models.dart';
 import '../../../core/storage/settings_controller.dart';
-import '../../../core/text/plural.dart';
+import '../../../l10n/app_strings.dart';
 
 /// Нижняя панель с расходом токенов и стоимостью текущего чата.
 class UsageSheet extends StatelessWidget {
@@ -22,6 +22,7 @@ class UsageSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final l10n = context.l10n;
 
     var prompt = 0;
     var completion = 0;
@@ -39,6 +40,16 @@ class UsageSheet extends StatelessWidget {
       cacheHit += usage.cacheHitTokens;
     }
 
+    final models = messages
+        .map((message) => message.usage?.model ?? '')
+        .where((model) => model.isNotEmpty)
+        .toSet();
+    final modelLabel = models.length == 1
+        ? modelDisplayName(models.first)
+        : models.isEmpty
+        ? modelDisplayName(conversation.model)
+        : l10n.t('chat.multipleModels');
+
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
@@ -47,37 +58,37 @@ class UsageSheet extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Расход по чату',
+              l10n.t('chat.usage'),
               style: theme.textTheme.titleMedium?.copyWith(
                 fontWeight: FontWeight.w600,
               ),
             ),
             const SizedBox(height: 16),
-            _Row(label: 'Модель', value: modelDisplayName(conversation.model)),
+            _Row(label: l10n.t('common.model'), value: modelLabel),
             _Row(
-              label: 'Вход',
+              label: l10n.t('chat.usageInput'),
               value:
-                  '${formatTokens(prompt)} ${pluralRu(prompt, 'токен', 'токена', 'токенов')}',
+                  '${formatTokens(prompt)} ${l10n.plural('chat.tokens', prompt)}',
             ),
             if (cacheHit > 0)
               _Row(
-                label: 'из кэша',
+                label: l10n.t('chat.usageCache'),
                 value:
-                    '${formatTokens(cacheHit)} ${pluralRu(cacheHit, 'токен', 'токена', 'токенов')}',
+                    '${formatTokens(cacheHit)} ${l10n.plural('chat.tokens', cacheHit)}',
               ),
             _Row(
-              label: 'Выход',
+              label: l10n.t('chat.usageOutput'),
               value:
-                  '${formatTokens(completion)} ${pluralRu(completion, 'токен', 'токена', 'токенов')}',
+                  '${formatTokens(completion)} ${l10n.plural('chat.tokens', completion)}',
             ),
             _Row(
-              label: 'Всего',
+              label: l10n.t('chat.usageTotal'),
               value:
-                  '${formatTokens(total)} ${pluralRu(total, 'токен', 'токена', 'токенов')}',
+                  '${formatTokens(total)} ${l10n.plural('chat.tokens', total)}',
             ),
             const Divider(height: 24),
             _Row(
-              label: 'Стоимость',
+              label: l10n.t('chat.usageCost'),
               value: formatCost(
                 usd: cost,
                 code: settings.currency,
@@ -87,12 +98,11 @@ class UsageSheet extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             Text(
-              'Учтены все ответы диалога, включая перегенерированные. '
-              'Оценка по тарифам DeepSeek от $kPricingVersion с учётом '
-              'пиковых часов; это не официальный счёт DeepSeek. '
-              'Курс валют обновляется автоматически.',
+              l10n.t('chat.usageDisclaimer', {
+                'date': _formatPricingDate(kPricingVersion),
+              }),
               style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurface.withValues(alpha: 0.55),
+                color: theme.colorScheme.onSurfaceVariant,
                 height: 1.4,
               ),
             ),
@@ -100,6 +110,12 @@ class UsageSheet extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  String _formatPricingDate(String value) {
+    final parts = value.split('-');
+    if (parts.length != 3) return value;
+    return '${parts[2]}.${parts[1]}.${parts[0]}';
   }
 }
 

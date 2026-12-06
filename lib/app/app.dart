@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/feedback/app_feedback.dart';
+import '../l10n/app_strings.dart';
 import '../features/home/home_screen.dart';
 import '../features/onboarding/onboarding_screen.dart';
 import 'app_services.dart';
@@ -21,13 +24,42 @@ class DeepChatApp extends ConsumerWidget {
           sounds: services.settings.sounds,
         );
         return MaterialApp(
-          title: 'DeepChat',
+          onGenerateTitle: (context) => context.l10n.t('app.title'),
           debugShowCheckedModeBanner: false,
           theme: AppTheme.light,
           darkTheme: services.settings.oled ? AppTheme.oled : AppTheme.dark,
           themeMode: services.settings.themeMode,
           themeAnimationDuration: const Duration(milliseconds: 320),
           themeAnimationCurve: Curves.easeOutCubic,
+          localizationsDelegates: const [
+            AppStrings.delegate,
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          supportedLocales: AppStrings.supportedLocales,
+          builder: (context, child) {
+            final strings = context.l10n;
+            AppStrings.current = strings;
+            final brightness = Theme.of(context).brightness;
+            final overlay =
+                (brightness == Brightness.dark
+                        ? SystemUiOverlayStyle.light
+                        : SystemUiOverlayStyle.dark)
+                    .copyWith(
+                      statusBarColor: Colors.transparent,
+                      systemNavigationBarColor: Theme.of(context)
+                          .scaffoldBackgroundColor,
+                      systemNavigationBarIconBrightness:
+                          brightness == Brightness.dark
+                          ? Brightness.light
+                          : Brightness.dark,
+                    );
+            return AnnotatedRegion<SystemUiOverlayStyle>(
+              value: overlay,
+              child: child ?? const SizedBox.shrink(),
+            );
+          },
           home: ValueListenableBuilder<bool>(
             valueListenable: services.hasKey,
             builder: (context, hasKey, _) =>

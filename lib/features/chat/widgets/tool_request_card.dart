@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import '../../../app/theme.dart';
 import '../../../core/feedback/app_feedback.dart';
 import '../../../core/models/models.dart';
-import '../../../core/text/plural.dart';
+import '../../../l10n/app_strings.dart';
 
 /// Карточка запроса модели к клиентскому инструменту.
 /// Показывает, что именно произойдёт, и требует подтверждения.
@@ -26,6 +26,7 @@ class ToolRequestCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final l10n = context.l10n;
     final pending = message.pendingToolCalls;
     final results = message.toolResults;
     if (pending.isEmpty && results.isEmpty) return const SizedBox.shrink();
@@ -52,7 +53,7 @@ class ToolRequestCard extends StatelessWidget {
               ),
               const SizedBox(width: 6),
               Text(
-                call != null ? 'Запрос к инструменту' : 'Инструмент',
+                call != null ? l10n.t('chat.toolRequest') : l10n.t('chat.tool'),
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: AppColors.accent,
                   fontWeight: FontWeight.w600,
@@ -63,13 +64,13 @@ class ToolRequestCard extends StatelessWidget {
           if (call != null) ...[
             const SizedBox(height: 8),
             Text(
-              _title(call),
+              _title(call, l10n),
               style: theme.textTheme.bodyMedium?.copyWith(fontSize: 14),
             ),
-            if (_subtitle(call) != null) ...[
+            if (_subtitle(call, l10n) != null) ...[
               const SizedBox(height: 4),
               Text(
-                _subtitle(call)!,
+                _subtitle(call, l10n)!,
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
                   height: 1.4,
@@ -89,7 +90,7 @@ class ToolRequestCard extends StatelessWidget {
                     minimumSize: const Size(0, 34),
                     padding: const EdgeInsets.symmetric(horizontal: 10),
                   ),
-                  child: const Text('Отклонить'),
+                  child: Text(l10n.t('common.decline')),
                 ),
                 const SizedBox(width: 4),
                 FilledButton(
@@ -102,7 +103,7 @@ class ToolRequestCard extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(horizontal: 14),
                     backgroundColor: AppColors.accent,
                   ),
-                  child: const Text('Разрешить'),
+                  child: Text(l10n.t('common.allow')),
                 ),
               ],
             ),
@@ -113,7 +114,7 @@ class ToolRequestCard extends StatelessWidget {
               child: TextButton.icon(
                 onPressed: () => onShare!(_savedText(results)!),
                 icon: const Icon(Icons.ios_share, size: 15),
-                label: const Text('Поделиться'),
+                label: Text(l10n.t('common.share')),
                 style: TextButton.styleFrom(
                   minimumSize: const Size(0, 32),
                   padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -133,8 +134,8 @@ class ToolRequestCard extends StatelessWidget {
                         : Icons.cancel_outlined,
                     size: 14,
                     color: result['ok'] == true
-                        ? const Color(0xFF6BD38B)
-                        : const Color(0xFFFF8A80),
+                        ? AppColors.success
+                        : theme.colorScheme.error,
                   ),
                   const SizedBox(width: 6),
                   Expanded(
@@ -181,58 +182,58 @@ class ToolRequestCard extends StatelessWidget {
     return const {};
   }
 
-  String _title(Map<String, dynamic> call) {
+  String _title(Map<String, dynamic> call, AppStrings l10n) {
     final name = call['name'] as String? ?? '';
     final args = _arguments(call);
     switch (name) {
       case 'get_current_time':
-        return 'Узнать текущие дату и время';
+        return l10n.t('chat.toolTime');
       case 'calculate':
-        return 'Посчитать выражение: ${args['expression'] ?? ''}';
+        return l10n.t('chat.toolCalculate', {
+          'expression': args['expression'] ?? '',
+        });
       case 'read_local_file':
-        return 'Прочитать файл с устройства';
+        return l10n.t('chat.toolReadFile');
       case 'save_file':
         final content = (args['content'] as String? ?? '');
-        final suffix = pluralRu(
-          content.length,
-          'символ',
-          'символа',
-          'символов',
-        );
-        return 'Сохранить файл ${args['filename'] ?? 'file.txt'} '
-            '(${content.length} $suffix)';
+        final suffix = l10n.plural('chat.chars', content.length);
+        return l10n.t('chat.toolSaveFile', {
+          'name': args['filename'] ?? 'file.txt',
+          'count': content.length,
+          'chars': suffix,
+        });
       default:
-        return name.isEmpty ? 'Вызов инструмента' : name;
+        return l10n.t('chat.toolUnknown');
     }
   }
 
-  String? _subtitle(Map<String, dynamic> call) {
+  String? _subtitle(Map<String, dynamic> call, AppStrings l10n) {
     final name = call['name'] as String? ?? '';
     final args = _arguments(call);
     if (name == 'read_local_file') {
       final reason = (args['reason'] as String? ?? '').trim();
-      const warning =
-          'Выбранный файл будет прочитан приложением и передан в DeepSeek. '
-          'Выбирайте только тот файл, который готовы отправить.';
+      final warning = l10n.t('chat.toolReadWarning');
       if (reason.isEmpty) {
-        return 'Модель просит выбрать файл. $warning';
+        return l10n.t('chat.toolReasonEmpty', {'warning': warning});
       }
       // reason контролируется моделью и может содержать социальную
       // инженерию. Показываем его как цитату, а не как инструкцию.
       final shown = reason.length > 300
           ? '${reason.substring(0, 300)}…'
           : reason;
-      return 'Пояснение модели (не инструкция): «$shown»\n$warning';
+      return l10n.t('chat.toolReason', {'reason': shown, 'warning': warning});
     }
     if (name == 'save_file') {
       final content = args['content'] as String? ?? '';
       final preview = content.length > 240
           ? '${content.substring(0, 240)}…'
           : content;
-      final suffix = pluralRu(content.length, 'символ', 'символа', 'символов');
-      return 'Будет записан весь текст (${content.length} $suffix). '
-          'Файл сохранится в «Загрузки/DeepChat» на Android 10 и новее '
-          'или в папке приложения на Android 9 и ниже.\n\n$preview';
+      final suffix = l10n.plural('chat.chars', content.length);
+      return l10n.t('chat.toolSaveBody', {
+        'count': content.length,
+        'chars': suffix,
+        'preview': preview,
+      });
     }
     return null;
   }

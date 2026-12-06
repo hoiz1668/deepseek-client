@@ -52,7 +52,7 @@ A Flutter client that talks to `api.deepseek.com` directly. No account with us, 
 
 1. Download the latest `deepchat-*.apk` from [Releases](https://github.com/hoiz1668/deepseek-client/releases/latest).
 2. Allow installing from unknown sources for your file manager.
-3. Open the app, paste your DeepSeek API key and tap **«Проверить и начать»** (the UI is currently in Russian).
+3. Open the app, paste your DeepSeek API key and tap **Validate and start**. The UI follows the system language: Russian or English.
 
 The key is validated with `GET /models` before it is stored. It is stored on your device and sent only to `api.deepseek.com` in the `Authorization` header.
 
@@ -142,11 +142,11 @@ Local environment setup: [`docs/SETUP.md`](docs/SETUP.md) (Russian).
 - Conversations and attachments metadata live in a local SQLCipher-encrypted SQLite database; the database key is stored separately in the Android Keystore.
 - Network calls are made to `api.deepseek.com` (your requests), `open.er-api.com` and currency-rate mirrors (`latest.currency-api.pages.dev`, jsDelivr, the Bank of Russia daily feed) for daily FX rates, and `api.github.com` plus GitHub download hosts such as `objects.githubusercontent.com` (update checks and APK download). Voice input uses the system speech recognition service, which may process audio in the cloud depending on the device. External links open in your browser, and sharing opens the app you choose.
 - No analytics, no crash reporting, no advertising SDKs. The app uses open-source Flutter libraries only.
-- Full policy: [PRIVACY.md](PRIVACY.md). It describes local storage, data sent to DeepSeek, retention, deletion and contacts.
+- Full policy: [PRIVACY.md](PRIVACY.md) / [PRIVACY.en.md](PRIVACY.en.md). It describes local storage, data sent to DeepSeek, retention, deletion and contacts.
 
 ## Disclaimer
 
-This is an independent, community-built client. It is **not affiliated with, endorsed by, or supported by DeepSeek**. DeepSeek and the DeepSeek logo are trademarks of their respective owners. You are responsible for your own API usage and for complying with the DeepSeek Open Platform Terms of Service. See [PRIVACY.md](PRIVACY.md) for how data is handled and [TERMS.md](TERMS.md) for the terms of use.
+This is an independent, community-built client. It is **not affiliated with, endorsed by, or supported by DeepSeek**. DeepSeek and the DeepSeek logo are trademarks of their respective owners. You are responsible for your own API usage and for complying with the DeepSeek Open Platform Terms of Service. See [PRIVACY.md](PRIVACY.md) / [PRIVACY.en.md](PRIVACY.en.md) for how data is handled and [TERMS.md](TERMS.md) / [TERMS.en.md](TERMS.en.md) for the terms of use.
 
 ## License
 

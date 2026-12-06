@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
+import '../../l10n/app_strings.dart';
 import '../models/models.dart';
 import 'api_exception.dart';
 
@@ -316,8 +317,8 @@ class DeepSeekApi {
 
         if (!disposed && !sawTerminator) {
           emit(
-            const ChatFailed(
-              'Соединение прервалось. Попробуйте ещё раз.',
+            ChatFailed(
+              AppStrings.current.t('chat.connectionLost'),
               retryable: true,
             ),
           );
@@ -430,21 +431,21 @@ class DeepSeekApi {
       debugPrint('DeepSeek transport error: $error');
     }
     if (error is SocketException) {
-      return 'Нет соединения с интернетом. Проверьте сеть и повторите.';
+      return AppStrings.current.t('error.noConnection');
     }
     if (error is TimeoutException) {
-      return 'Сервер не ответил вовремя. Попробуйте ещё раз.';
+      return AppStrings.current.t('error.timeout');
     }
     if (error is HandshakeException || error is TlsException) {
-      return 'Соединение прервалось. Попробуйте ещё раз.';
+      return AppStrings.current.t('chat.connectionLost');
     }
     final text = error.toString();
     if (text.contains('DECRYPT') ||
         text.contains('ClientException') ||
         text.contains('Connection closed') ||
         text.contains('Connection reset')) {
-      return 'Соединение прервалось. Попробуйте ещё раз.';
+      return AppStrings.current.t('chat.connectionLost');
     }
-    return 'Не удалось получить ответ. Попробуйте ещё раз.';
+    return AppStrings.current.t('chat.answerFailed');
   }
 }

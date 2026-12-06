@@ -26,7 +26,9 @@ class ApkVerificationResult {
 /// Проверяет скачанный APK нативным `PackageManager`: имя пакета, подпись
 /// и отсутствие downgrade. Это защищает от подмены файла обновления.
 class ApkVerifier {
-  static const MethodChannel _channel = MethodChannel('ai.deepchat.app/storage');
+  static const MethodChannel _channel = MethodChannel(
+    'ai.deepchat.app/storage',
+  );
 
   static Future<ApkVerificationResult> verify(String path) async {
     final raw = await _channel.invokeMethod<Object?>('verifyApk', {

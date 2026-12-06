@@ -18,7 +18,10 @@ void main() {
     });
 
     test('мусорный тег игнорируется', () {
-      expect(UpdateService.isNewer(latest: 'nightly', current: '1.0.0'), isFalse);
+      expect(
+        UpdateService.isNewer(latest: 'nightly', current: '1.0.0'),
+        isFalse,
+      );
       expect(UpdateService.isNewer(latest: '', current: '1.0.0'), isFalse);
     });
   });
@@ -46,7 +49,9 @@ void main() {
         isFalse,
       );
       expect(
-        UpdateService.isTrustedApkUrl('https://github.com.evil.example/file.apk'),
+        UpdateService.isTrustedApkUrl(
+          'https://github.com.evil.example/file.apk',
+        ),
         isFalse,
       );
     });
