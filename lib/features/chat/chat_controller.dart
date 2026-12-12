@@ -99,6 +99,12 @@ class ChatController extends ChangeNotifier {
   /// Не пишем в SQLCipher каждый тик: минимальный прирост текста.
   static const int _draftMinChars = 256;
 
+  /// Ограничения одного агентного хода: защищают от бесконечных циклов
+  /// инструментов и неожиданно большого счёта.
+  static const int _maxToolRounds = 8;
+  static const double _maxTurnCostUsd = 0.25;
+  static const int _maxTurnTokens = 250000;
+
   Conversation conversation;
 
   /// Сообщения текущей ветки в загруженном окне (от самого старого
@@ -158,6 +164,9 @@ class ChatController extends ChangeNotifier {
   bool _finalizing = false;
   int _streamGeneration = 0;
   int _transportRetries = 0;
+  int _toolRounds = 0;
+  double _turnCostUsd = 0;
+  int _turnTokens = 0;
 
   bool get _toolsActive => settings.tools;
 
@@ -751,6 +760,30 @@ class ChatController extends ChangeNotifier {
     return true;
   }
 
+  void _resetTurnBudget() {
+    _toolRounds = 0;
+    _turnCostUsd = 0;
+    _turnTokens = 0;
+  }
+
+  /// Возвращает текст причины, если агентный ход исчерпал лимит.
+  String? _agentBudgetProblem() {
+    if (_toolRounds >= _maxToolRounds) {
+      return AppStrings.current.t('chat.agentStepLimit', {
+        'steps': _maxToolRounds,
+      });
+    }
+    if (_turnCostUsd >= _maxTurnCostUsd) {
+      return AppStrings.current.t('chat.agentCostLimit');
+    }
+    if (_turnTokens >= _maxTurnTokens) {
+      return AppStrings.current.t('chat.agentTokenLimit', {
+        'tokens': _maxTurnTokens,
+      });
+    }
+    return null;
+  }
+
   /// Быстрая проверка сети перед платным запросом: в авиарежиме не ждём
   /// 30–90-секундный таймаут, а сразу показываем понятную ошибку.
   Future<bool> _hasNetwork() async {
@@ -800,6 +833,7 @@ class ChatController extends ChangeNotifier {
       _retryAction = ChatRetry.none;
       _failedUpload = null;
       _transportRetries = 0;
+      _resetTurnBudget();
       final now = DateTime.now();
       final baseSeq = await repository.nextSeq(conversation.id);
       if (_disposed) return false;
@@ -945,6 +979,7 @@ class ChatController extends ChangeNotifier {
       conversationError = null;
       _retryAction = ChatRetry.none;
       _transportRetries = 0;
+      _resetTurnBudget();
 
       // Неудачная попытка — не полноценная ветка: переиспользуем её строку,
       // чтобы счётчик вариантов не рос и в истории не оставалось «мёртвой»
@@ -1037,6 +1072,7 @@ class ChatController extends ChangeNotifier {
       conversationError = null;
       _retryAction = ChatRetry.none;
       _transportRetries = 0;
+      _resetTurnBudget();
       final now = DateTime.now();
       final variant =
           await repository.maxVariant(conversation.id, original.seq) + 1;
@@ -1354,6 +1390,15 @@ class ChatController extends ChangeNotifier {
                 await _flushDraft();
                 if (generation != _streamGeneration) return;
                 final hasToolCalls = toolCalls != null && toolCalls.isNotEmpty;
+                final pricedUsage = _priceUsage(
+                  usage,
+                  index,
+                  model: requestModel,
+                );
+                if (pricedUsage != null) {
+                  _turnCostUsd += pricedUsage.costUsd;
+                  _turnTokens += pricedUsage.totalTokens;
+                }
                 await _persistAssistant(
                   index,
                   content: content.toString(),
@@ -1364,7 +1409,7 @@ class ChatController extends ChangeNotifier {
                   error: _finishWarning(finishReason),
                   blocksJson: blocksJson,
                   citationsJson: citationsJson,
-                  usage: _priceUsage(usage, index, model: requestModel),
+                  usage: pricedUsage,
                   toolCallsJson: hasToolCalls ? jsonEncode(toolCalls) : null,
                 );
               } catch (error) {
@@ -1682,6 +1727,14 @@ class ChatController extends ChangeNotifier {
   }
 
   Future<void> _continueAfterTools(String parentId) async {
+    final budgetProblem = _agentBudgetProblem();
+    if (budgetProblem != null) {
+      conversationError = budgetProblem;
+      _retryAction = ChatRetry.none;
+      _safeNotify();
+      return;
+    }
+    _toolRounds++;
     final apiKey = await keyStore.read();
     if (_disposed) return;
     if (apiKey == null) {

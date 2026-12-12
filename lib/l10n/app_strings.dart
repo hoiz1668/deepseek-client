@@ -331,6 +331,8 @@ const Map<String, Map<String, String>> _strings = {
     'chat.workspaceWriteBody':
         'Будет создан или перезаписан файл в приватной рабочей области '
         'Ownkey.\n\n{preview}',
+    'chat.workspaceDiffNew': 'Новый файл — будет создан:',
+    'chat.workspaceDiffUnchanged': 'Содержимое файла не изменится.',
     'chat.toolUnknown': 'Неизвестный инструмент',
     'chat.unknownModel': 'Неизвестная модель',
     'chat.multipleModels': 'Несколько моделей',
@@ -346,6 +348,15 @@ const Map<String, Map<String, String>> _strings = {
         '«Загрузки/Ownkey» на Android 10 и новее или в папке приложения на '
         'Android 9 и ниже.\n\n{preview}',
     'chat.toolUnknownName': 'Неизвестный инструмент: {name}',
+    'chat.agentStepLimit':
+        'Агент остановлен: достигнут лимит {steps} шагов на один запрос. '
+        'Отправьте новое сообщение, чтобы продолжить.',
+    'chat.agentCostLimit':
+        'Агент остановлен: достигнут лимит стоимости на один запрос. '
+        'Отправьте новое сообщение, чтобы продолжить.',
+    'chat.agentTokenLimit':
+        'Агент остановлен: достигнут лимит {tokens} токенов на один запрос. '
+        'Отправьте новое сообщение, чтобы продолжить.',
     'tool.now': 'Сейчас',
     'tool.timezone': '(часовой пояс устройства).',
     'tool.emptyExpression': 'Пустое выражение',
@@ -981,6 +992,8 @@ const Map<String, Map<String, String>> _strings = {
     'chat.workspaceWriteBody':
         'A file in the private Ownkey workspace will be created or '
         'overwritten.\n\n{preview}',
+    'chat.workspaceDiffNew': 'New file — will be created:',
+    'chat.workspaceDiffUnchanged': 'The file contents will not change.',
     'chat.toolUnknown': 'Unknown tool',
     'chat.unknownModel': 'Unknown model',
     'chat.multipleModels': 'Multiple models',
@@ -997,6 +1010,15 @@ const Map<String, Map<String, String>> _strings = {
         'saved to Downloads/Ownkey on Android 10+ or the app folder on '
         'Android 9 and below.\n\n{preview}',
     'chat.toolUnknownName': 'Unknown tool: {name}',
+    'chat.agentStepLimit':
+        'The agent stopped: the limit of {steps} steps per request was '
+        'reached. Send a new message to continue.',
+    'chat.agentCostLimit':
+        'The agent stopped: the cost limit per request was reached. '
+        'Send a new message to continue.',
+    'chat.agentTokenLimit':
+        'The agent stopped: the limit of {tokens} tokens per request was '
+        'reached. Send a new message to continue.',
     'tool.now': 'It is',
     'tool.timezone': '(device time zone).',
     'tool.emptyExpression': 'Empty expression',

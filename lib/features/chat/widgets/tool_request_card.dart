@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import '../../../app/theme.dart';
 import '../../../core/feedback/app_feedback.dart';
 import '../../../core/models/models.dart';
+import '../../../core/text/line_diff.dart';
+import '../../../core/workspace/workspace_service.dart';
 import '../../../l10n/app_strings.dart';
 
 /// Карточка запроса модели к клиентскому инструменту.
@@ -15,10 +17,12 @@ class ToolRequestCard extends StatelessWidget {
     required this.message,
     required this.onResolve,
     this.onShare,
+    this.workspace,
   });
 
   final ChatMessage message;
   final void Function(String text)? onShare;
+  final WorkspaceService? workspace;
 
   /// allow = true — разрешить, false — отклонить.
   final void Function(Map<String, dynamic> call, bool allow) onResolve;
@@ -77,6 +81,14 @@ class ToolRequestCard extends StatelessWidget {
                   color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
                   height: 1.4,
                 ),
+              ),
+            ],
+            if (call['name'] == 'workspace_write' && workspace != null) ...[
+              const SizedBox(height: 8),
+              _WorkspaceWritePreview(
+                workspace: workspace!,
+                path: _arguments(call)['path'] as String? ?? '',
+                content: _arguments(call)['content'] as String? ?? '',
               ),
             ],
             const SizedBox(height: 6),
@@ -275,5 +287,116 @@ class ToolRequestCard extends StatelessWidget {
     final single = content.replaceAll(RegExp(r'\s+'), ' ').trim();
     if (single.length <= 160) return single;
     return '${single.substring(0, 160)}…';
+  }
+}
+
+class _WorkspaceWritePreview extends StatefulWidget {
+  const _WorkspaceWritePreview({
+    required this.workspace,
+    required this.path,
+    required this.content,
+  });
+
+  final WorkspaceService workspace;
+  final String path;
+  final String content;
+
+  @override
+  State<_WorkspaceWritePreview> createState() => _WorkspaceWritePreviewState();
+}
+
+class _WorkspaceWritePreviewState extends State<_WorkspaceWritePreview> {
+  late final Future<String?> _existing = _readExisting();
+
+  Future<String?> _readExisting() async {
+    try {
+      return await widget.workspace.readText(widget.path);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final l10n = context.l10n;
+    return Container(
+      width: double.infinity,
+      constraints: const BoxConstraints(maxHeight: 240),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surface.withValues(alpha: 0.6),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: theme.dividerColor),
+      ),
+      child: FutureBuilder<String?>(
+        future: _existing,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState != ConnectionState.done) {
+            return const Padding(
+              padding: EdgeInsets.all(10),
+              child: SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            );
+          }
+          final existing = snapshot.data;
+          if (existing == null) {
+            return _buildLines(theme, [
+              DiffLine(DiffKind.added, l10n.t('chat.workspaceDiffNew')),
+              for (final line in widget.content.split('\n').take(14))
+                DiffLine(DiffKind.added, line),
+            ]);
+          }
+          if (existing == widget.content) {
+            return Padding(
+              padding: const EdgeInsets.all(10),
+              child: Text(
+                l10n.t('chat.workspaceDiffUnchanged'),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            );
+          }
+          return _buildLines(theme, lineDiff(existing, widget.content));
+        },
+      ),
+    );
+  }
+
+  Widget _buildLines(ThemeData theme, List<DiffLine> lines) {
+    final added = theme.colorScheme.primary.withValues(alpha: 0.12);
+    final removed = theme.colorScheme.error.withValues(alpha: 0.12);
+    return SingleChildScrollView(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final line in lines.take(60))
+            Container(
+              color: switch (line.kind) {
+                DiffKind.added => added,
+                DiffKind.removed => removed,
+                DiffKind.context => null,
+              },
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
+              child: Text(
+                '${switch (line.kind) {
+                  DiffKind.added => '+',
+                  DiffKind.removed => '−',
+                  DiffKind.context => ' ',
+                }} ${line.text}',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  fontFamily: 'monospace',
+                  fontSize: 12,
+                  height: 1.3,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
   }
 }

@@ -10,6 +10,7 @@ import '../../../core/feedback/app_feedback.dart';
 import '../../../core/network/safe_link_launcher.dart';
 import '../../../core/storage/settings_controller.dart';
 import '../../../core/voice/tts_service.dart';
+import '../../../core/workspace/workspace_service.dart';
 import '../../../core/models/models.dart';
 import '../../../l10n/app_strings.dart';
 import 'image_gallery.dart';
@@ -33,12 +34,14 @@ class MessageView extends StatelessWidget {
     this.onResolveTool,
     this.onShareText,
     this.onEdit,
+    this.workspace,
   });
 
   final ChatMessage message;
   final bool streaming;
   final SettingsController settings;
   final TtsService tts;
+  final WorkspaceService? workspace;
   final List<Map<String, dynamic>> liveToolCalls;
   final VoidCallback? onRegenerate;
   final int variantCount;
@@ -71,6 +74,7 @@ class MessageView extends StatelessWidget {
       onSwitchVariant: onSwitchVariant,
       onResolveTool: onResolveTool,
       onShareText: onShareText,
+      workspace: workspace,
     );
   }
 }
@@ -342,6 +346,7 @@ class _AssistantMessage extends StatelessWidget {
     this.onSwitchVariant,
     this.onResolveTool,
     this.onShareText,
+    this.workspace,
   });
 
   final ChatMessage message;
@@ -355,6 +360,7 @@ class _AssistantMessage extends StatelessWidget {
   final void Function(int delta)? onSwitchVariant;
   final void Function(Map<String, dynamic> call, bool allow)? onResolveTool;
   final void Function(String text)? onShareText;
+  final WorkspaceService? workspace;
 
   @override
   Widget build(BuildContext context) {
@@ -389,6 +395,7 @@ class _AssistantMessage extends StatelessWidget {
               message: message,
               onResolve: (call, allow) => onResolveTool!(call, allow),
               onShare: onShareText,
+              workspace: workspace,
             ),
           if (message.status == MessageStatus.error)
             _ErrorBlock(message: message, onRegenerate: onRegenerate)

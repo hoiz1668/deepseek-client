@@ -602,6 +602,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                                         streaming: controller.streaming,
                                         settings: controller.settings,
                                         tts: widget.services.tts,
+                                        workspace: widget.services.workspace,
                                         liveToolCalls: controller.liveToolCalls,
                                         variantCount: variants,
                                         variantIndex: variants > 1
