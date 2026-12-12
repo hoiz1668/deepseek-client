@@ -224,6 +224,10 @@ class ToolRequestCard extends StatelessWidget {
           'count': content.length,
           'chars': suffix,
         });
+      case 'workspace_run':
+        return l10n.t('chat.toolWorkspaceRun', {
+          'path': args['path'] ?? '',
+        });
       default:
         return l10n.t('chat.toolUnknown');
     }

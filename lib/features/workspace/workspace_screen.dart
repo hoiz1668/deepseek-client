@@ -6,7 +6,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/app_services.dart';
 import '../../app/widgets/adaptive_layout.dart';
+import '../../app/widgets/app_bottom_sheet.dart';
 import '../../core/feedback/app_feedback.dart';
+import '../../core/workspace/js_runner.dart';
 import '../../core/workspace/workspace_service.dart';
 import '../../l10n/app_strings.dart';
 
@@ -403,6 +405,14 @@ class _WorkspaceEditorScreenState extends State<WorkspaceEditorScreen> {
   bool _loading = true;
   bool _saving = false;
   bool _dirty = false;
+  bool _running = false;
+
+  static final _jsExtension = RegExp(
+    r'\.(js|mjs|cjs)$',
+    caseSensitive: false,
+  );
+
+  bool get _canRun => _jsExtension.hasMatch(widget.path);
 
   @override
   void initState() {
@@ -453,6 +463,26 @@ class _WorkspaceEditorScreenState extends State<WorkspaceEditorScreen> {
       _showError(context.l10n.t('workspace.saveFailed'));
     }
     return false;
+  }
+
+  Future<void> _run() async {
+    if (_running || _loading) return;
+    if (_dirty) {
+      final saved = await _save();
+      if (!saved || !mounted) return;
+    }
+    setState(() => _running = true);
+    final result = await JsRunner().run(
+      _controller.text,
+      timeout: const Duration(seconds: 10),
+      filename: widget.path,
+    );
+    if (!mounted) return;
+    setState(() => _running = false);
+    await showAppBottomSheet<void>(
+      context: context,
+      builder: (context) => _RunOutputSheet(result: result),
+    );
   }
 
   Future<void> _close() async {
@@ -517,6 +547,20 @@ class _WorkspaceEditorScreenState extends State<WorkspaceEditorScreen> {
             overflow: TextOverflow.ellipsis,
           ),
           actions: [
+            if (_canRun)
+              IconButton(
+                tooltip: _running
+                    ? l10n.t('workspace.running')
+                    : l10n.t('workspace.run'),
+                onPressed: _running || _loading ? null : _run,
+                icon: _running
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.play_arrow_rounded),
+              ),
             if (_dirty)
               Padding(
                 padding: const EdgeInsets.only(right: 4),
@@ -581,6 +625,114 @@ class _WorkspaceEditorScreenState extends State<WorkspaceEditorScreen> {
                       ],
                     ),
                   ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RunOutputSheet extends StatelessWidget {
+  const _RunOutputSheet({required this.result});
+
+  final JsRunResult result;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final l10n = context.l10n;
+    final logs = result.logs.isEmpty
+        ? l10n.t('workspace.runNoOutput')
+        : result.logs.join('\n');
+    final error = result.error;
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 560),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    result.ok ? Icons.check_circle_outline : Icons.error_outline,
+                    size: 20,
+                    color: result.ok
+                        ? theme.colorScheme.primary
+                        : theme.colorScheme.error,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      l10n.t('workspace.runResult'),
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    l10n.t('workspace.runDuration', {
+                      'ms': result.duration.inMilliseconds,
+                    }),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              if (error != null) ...[
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.errorContainer.withValues(
+                      alpha: 0.5,
+                    ),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: SelectableText(
+                    error,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      fontFamily: 'monospace',
+                      color: theme.colorScheme.onErrorContainer,
+                      height: 1.4,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ],
+              Container(
+                width: double.infinity,
+                constraints: const BoxConstraints(maxHeight: 320),
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.surfaceContainerHighest.withValues(
+                    alpha: 0.4,
+                  ),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: SingleChildScrollView(
+                  child: SelectableText(
+                    logs,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      fontFamily: 'monospace',
+                      height: 1.4,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: Text(l10n.t('common.close')),
+                ),
+              ),
+            ],
           ),
         ),
       ),

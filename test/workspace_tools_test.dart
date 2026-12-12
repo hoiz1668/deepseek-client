@@ -64,4 +64,14 @@ void main() {
     final result = await ClientTools.execute('workspace_list', const {});
     expect(result.ok, isFalse);
   });
+
+  test('workspace_run отклоняет не-JS файлы', () async {
+    await workspace.writeText('notes.txt', 'hello');
+    final result = await ClientTools.execute(
+      'workspace_run',
+      {'path': 'notes.txt'},
+      workspace: workspace,
+    );
+    expect(result.ok, isFalse);
+  });
 }

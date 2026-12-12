@@ -1,5 +1,6 @@
 import '../../l10n/app_strings.dart';
 import '../storage/download_service.dart';
+import '../workspace/js_runner.dart';
 import '../workspace/workspace_service.dart';
 
 /// Описание клиентских функций, которые модель может попросить выполнить.
@@ -139,6 +140,27 @@ const List<Map<String, dynamic>> kClientTools = [
       },
     },
   },
+  {
+    'type': 'function',
+    'function': {
+      'name': 'workspace_run',
+      'description':
+          'Запускает JavaScript-файл из локальной рабочей области в песочнице '
+          'QuickJS и возвращает console.log, ошибки и время выполнения. '
+          'Поддерживаются файлы .js, .mjs и .cjs. Пользователь должен '
+          'подтвердить запуск.',
+      'parameters': {
+        'type': 'object',
+        'properties': {
+          'path': {
+            'type': 'string',
+            'description': 'Путь к JS-файлу, например src/main.js',
+          },
+        },
+        'required': ['path'],
+      },
+    },
+  },
 ];
 
 /// The same tool schemas with English descriptions for the English UI.
@@ -274,6 +296,26 @@ const List<Map<String, dynamic>> kClientToolsEn = [
           'content': {'type': 'string', 'description': 'Full file contents'},
         },
         'required': ['path', 'content'],
+      },
+    },
+  },
+  {
+    'type': 'function',
+    'function': {
+      'name': 'workspace_run',
+      'description':
+          'Runs a JavaScript file from the local workspace in the QuickJS '
+          'sandbox and returns console.log output, errors and execution time. '
+          'Supports .js, .mjs and .cjs. The user must approve the run.',
+      'parameters': {
+        'type': 'object',
+        'properties': {
+          'path': {
+            'type': 'string',
+            'description': 'Path to a JS file, e.g. src/main.js',
+          },
+        },
+        'required': ['path'],
       },
     },
   },
@@ -530,6 +572,59 @@ class ClientTools {
           );
         }
 
+      case 'workspace_run':
+        if (workspace == null) {
+          return ToolExecution(
+            false,
+            AppStrings.current.t('tool.workspaceUnavailable'),
+          );
+        }
+        final scriptPath = (arguments['path'] as String? ?? '').trim();
+        if (scriptPath.isEmpty) {
+          return ToolExecution(
+            false,
+            AppStrings.current.t('tool.workspacePathRequired'),
+          );
+        }
+        if (!_isJavaScript(scriptPath)) {
+          return ToolExecution(
+            false,
+            AppStrings.current.t('tool.workspaceRunUnsupported'),
+          );
+        }
+        try {
+          final source = await workspace.readText(scriptPath);
+          final result = await JsRunner().run(
+            source,
+            filename: scriptPath,
+          );
+          final logs = result.logs.isEmpty
+              ? AppStrings.current.t('tool.workspaceNoOutput')
+              : result.logs.join('\n');
+          return ToolExecution(
+            result.ok,
+            result.ok
+                ? AppStrings.current.t('tool.workspaceRunOk', {
+                    'path': scriptPath,
+                    'logs': logs,
+                    'ms': result.duration.inMilliseconds,
+                  })
+                : AppStrings.current.t('tool.workspaceRunResult', {
+                    'path': scriptPath,
+                    'logs': logs,
+                    'ms': result.duration.inMilliseconds,
+                    'error': result.error ?? '',
+                  }),
+          );
+        } on WorkspaceException catch (error) {
+          return ToolExecution(false, error.message);
+        } catch (_) {
+          return ToolExecution(
+            false,
+            AppStrings.current.t('tool.workspaceRunFailed'),
+          );
+        }
+
       default:
         return ToolExecution(
           false,
@@ -567,6 +662,13 @@ class ClientTools {
   static String _trimNumber(double value) {
     if (value == value.roundToDouble()) return value.toInt().toString();
     return value.toStringAsFixed(6).replaceFirst(RegExp(r'0+$'), '');
+  }
+
+  static bool _isJavaScript(String path) {
+    final lower = path.toLowerCase();
+    return lower.endsWith('.js') ||
+        lower.endsWith('.mjs') ||
+        lower.endsWith('.cjs');
   }
 
   static String _formatBytes(int bytes) {

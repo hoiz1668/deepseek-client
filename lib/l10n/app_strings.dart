@@ -191,6 +191,11 @@ const Map<String, Map<String, String>> _strings = {
     'workspace.unsavedBody': 'Закрыть файл без сохранения?',
     'workspace.discard': 'Закрыть без сохранения',
     'workspace.unsaved': 'Не сохранено',
+    'workspace.run': 'Запустить',
+    'workspace.running': 'Выполняю…',
+    'workspace.runResult': 'Результат запуска',
+    'workspace.runNoOutput': 'Код выполнен без вывода.',
+    'workspace.runDuration': '{ms} мс',
     'chat.welcomeTitle': 'Чем помочь?',
     'chat.thinkingOn':
         'DeepThink включён — модель сначала подумает, потом ответит',
@@ -322,6 +327,7 @@ const Map<String, Map<String, String>> _strings = {
     'chat.toolWorkspaceSearch': 'Найти «{query}» в рабочей области',
     'chat.toolWorkspaceWrite':
         'Записать файл {path} ({count} {chars})',
+    'chat.toolWorkspaceRun': 'Запустить скрипт {path}',
     'chat.workspaceWriteBody':
         'Будет создан или перезаписан файл в приватной рабочей области '
         'Ownkey.\n\n{preview}',
@@ -361,6 +367,14 @@ const Map<String, Map<String, String>> _strings = {
     'tool.workspaceNoMatches': 'Совпадений не найдено.',
     'tool.workspaceMatches': 'Найдено {count} совпадений:\n{matches}',
     'tool.workspaceSaved': 'Сохранено: {path} ({count} {chars})',
+    'tool.workspaceRunUnsupported':
+        'Запускать можно только .js, .mjs и .cjs файлы.',
+    'tool.workspaceRunFailed': 'Не удалось запустить скрипт.',
+    'tool.workspaceNoOutput': 'Код выполнен без вывода.',
+    'tool.workspaceRunOk':
+        'Запуск {path} ({ms} мс).\n\nВывод:\n{logs}',
+    'tool.workspaceRunResult':
+        'Запуск {path} ({ms} мс).\n\nВывод:\n{logs}\n\nОшибка:\n{error}',
     'chat.toolNoAnswer': 'Пользователь не ответил на запрос инструмента.',
     'chat.toolDenied': 'Пользователь запретил выполнение инструмента.',
     'chat.fileNameQuoted': '«{name}»',
@@ -829,6 +843,11 @@ const Map<String, Map<String, String>> _strings = {
     'workspace.unsavedBody': 'Close the file without saving?',
     'workspace.discard': 'Close without saving',
     'workspace.unsaved': 'Unsaved',
+    'workspace.run': 'Run',
+    'workspace.running': 'Running…',
+    'workspace.runResult': 'Run result',
+    'workspace.runNoOutput': 'The code finished with no output.',
+    'workspace.runDuration': '{ms} ms',
     'chat.welcomeTitle': 'How can I help?',
     'chat.thinkingOn': 'DeepThink is on — the model thinks before answering',
     'chat.thinkingOff': 'DeepThink is off — fast answers without reasoning',
@@ -958,6 +977,7 @@ const Map<String, Map<String, String>> _strings = {
     'chat.toolWorkspaceRead': 'Read file {path}',
     'chat.toolWorkspaceSearch': 'Search “{query}” in the workspace',
     'chat.toolWorkspaceWrite': 'Write file {path} ({count} {chars})',
+    'chat.toolWorkspaceRun': 'Run script {path}',
     'chat.workspaceWriteBody':
         'A file in the private Ownkey workspace will be created or '
         'overwritten.\n\n{preview}',
@@ -998,6 +1018,13 @@ const Map<String, Map<String, String>> _strings = {
     'tool.workspaceNoMatches': 'No matches found.',
     'tool.workspaceMatches': 'Found {count} matches:\n{matches}',
     'tool.workspaceSaved': 'Saved: {path} ({count} {chars})',
+    'tool.workspaceRunUnsupported':
+        'Only .js, .mjs and .cjs files can be run.',
+    'tool.workspaceRunFailed': "Couldn't run the script.",
+    'tool.workspaceNoOutput': 'The code finished with no output.',
+    'tool.workspaceRunOk': 'Ran {path} ({ms} ms).\n\nOutput:\n{logs}',
+    'tool.workspaceRunResult':
+        'Ran {path} ({ms} ms).\n\nOutput:\n{logs}\n\nError:\n{error}',
     'chat.toolNoAnswer': 'The user did not respond to the tool request.',
     'chat.toolDenied': 'The user denied the tool call.',
     'chat.fileNameQuoted': '"{name}"',

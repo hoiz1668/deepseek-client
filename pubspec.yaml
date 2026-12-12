@@ -57,6 +57,7 @@ dependencies:
   sqflite_sqlcipher: ^3.4.1
   shared_preferences: ^2.5.6
   connectivity_plus: ^7.3.2
+  flutter_js: ^0.8.7
 
 dev_dependencies:
   flutter_test:
