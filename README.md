@@ -41,7 +41,19 @@ A Flutter client that talks to `api.deepseek.com` directly. No account with us, 
 - **Voice input** through the system speech recognition service (depending on the device, audio may be processed in the cloud by that service) and **read aloud** via system TTS.
 - **Local history** in SQLCipher-encrypted SQLite: search by text, rename, pin, animated delete, restore after restart; unsent drafts are stored in the same encrypted database and survive force-stop.
 - **Message branches**: regenerate keeps previous answers, switch with ‹ 1/2 ›.
-- **Export / import**: a chat as Markdown, the whole history as JSON.
+- **Ownkey Workspace**: a private on-device folder for code and notes with a
+  file browser, editor and run console. The agent can list, search, read, write
+  and run files, always with explicit confirmation; writes show a diff and runs
+  show the source.
+- **Three local runtimes**: JavaScript via QuickJS, Python 3.14 via an embedded
+  CPython, and Lua 5.3 in pure Dart. Every run has a timeout and captured
+  output; Python also returns tracebacks and runs inside the workspace folder.
+- **Export / import**: a chat as Markdown, the whole history as JSON, or a
+  password-protected `.ownkey` file (PBKDF2 + AES-256-GCM). Import supports
+  Ownkey JSON, `.ownkey` and DeepSeek ZIP.
+- **Wi-Fi sync**: transfer history directly to another device on the same
+  network using mDNS discovery, TCP, X25519 key exchange, a six-digit
+  comparison code and AES-256-GCM frames. No internet server is involved.
 - **DeepSeek export import**: `deepseek_data-*.zip` up to 1 GB, streamed to disk,
   with the full message tree, branches and images. Progress shows
   “processed X of Y” and the current chat title.
@@ -69,22 +81,44 @@ Ownkey Chat is distributed via GitHub Releases. If you plan to publish it on Goo
 
 ## Build from source
 
-Requirements: Flutter 3.50+, JDK 17, Android SDK 36.
+Requirements: Flutter 3.50+, JDK 17, Android SDK 36, and Python 3 for the
+`serious_python` packaging helper.
 
 ```bash
 git clone https://github.com/hoiz1668/deepseek-client.git
 cd deepseek-client
 flutter pub get
-flutter run
 ```
 
-Release build:
+Any Android build, including `flutter run`, needs the packaged Python payload
+and the environment variables described below. On Windows the quickest path is
+`.\tool\build_android_release.ps1`; for a debug run set the same variables and
+run `dart run serious_python:main package python_app -p Android` first.
+
+The app embeds CPython for the Workspace runner. Android builds therefore need
+the Python payload packaged first and two environment variables, otherwise
+Gradle fails with `SERIOUS_PYTHON_SITE_PACKAGES environment variable is not set`.
+
+Windows release build:
+
+```powershell
+.\tool\build_android_release.ps1
+```
+
+Manual Linux/macOS build:
 
 ```bash
-flutter build apk --release
+export SERIOUS_PYTHON_VERSION=3.14
+export SERIOUS_PYTHON_APP="$PWD/build/serious_python_app"
+export SERIOUS_PYTHON_SITE_PACKAGES="$PWD/build/serious_python_site_packages"
+mkdir -p "$SERIOUS_PYTHON_APP" "$SERIOUS_PYTHON_SITE_PACKAGES"
+dart run serious_python:main package python_app -p Android
+flutter build apk --release --target-platform android-arm64
 ```
 
-The output is `build/app/outputs/flutter-apk/app-release.apk`.
+The output is `build/app/outputs/flutter-apk/app-release.apk`. A release APK is
+about 51 MB because it includes CPython; only `arm64-v8a` is packaged. See
+[docs/WORKSPACE.md](docs/WORKSPACE.md) for the runner details and limitations.
 
 Debug builds use the `io.github.hoiz1668.ownkey.debug` application id, so they
 can be installed alongside a release build without replacing its data.
@@ -107,7 +141,9 @@ flutter test integration_test/large_chat_seed_test.dart -d <device-id>
 
 Release builds are signed with `android/key.properties` + `android/app/release.jks`, both git-ignored. To keep signing material out of the project tree, the build also looks for `key.properties` + `release.jks` in `OWNKEY_SIGNING_DIR` (default: `~/.ownkey-signing`). There is **no fallback to the debug signature**: `flutter build apk --release` fails if the release keystore is not configured. Debug builds (`flutter build apk --debug`) work without it.
 
-The release workflow derives `versionCode` as `1000 + github.run_number`, so every published APK has a monotonically increasing build number and can update the previous one.
+The release workflow packages the Python payload, builds only `arm64-v8a`, and
+derives `versionCode` as `1025 + github.run_number`, so every published APK has
+a monotonically increasing build number and can update the previous one.
 
 The release workflow expects these repository secrets:
 
@@ -123,8 +159,8 @@ The release workflow expects these repository secrets:
 Every release is built by GitHub Actions and signed with the same release certificate. The certificate SHA-256 fingerprint is `31e73eb58536b1440284e44121116647600812e6260525e916652af9c249042f`. See [docs/SIGNING.md](docs/SIGNING.md) for the full verification steps and safety rules.
 
 ```bash
-apksigner verify --print-certs ownkey-v3.0.1.apk
-sha256sum ownkey-v3.0.1.apk
+apksigner verify --print-certs ownkey-v3.1.0.apk
+sha256sum ownkey-v3.1.0.apk
 ```
 
 Download APKs only from [GitHub Releases](https://github.com/hoiz1668/deepseek-client/releases/latest). Do not install builds from mirrors or file-sharing sites.

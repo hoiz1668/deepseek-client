@@ -42,4 +42,11 @@ jobs:
         run: flutter test --reporter expanded
 
       - name: Build debug APK
-        run: flutter build apk --debug
+        env:
+          SERIOUS_PYTHON_VERSION: "3.14"
+          SERIOUS_PYTHON_APP: ${{ github.workspace }}/build/serious_python_app
+          SERIOUS_PYTHON_SITE_PACKAGES: ${{ github.workspace }}/build/serious_python_site_packages
+        run: |
+          mkdir -p "$SERIOUS_PYTHON_APP" "$SERIOUS_PYTHON_SITE_PACKAGES"
+          dart run serious_python:main package python_app -p Android
+          flutter build apk --debug --target-platform android-arm64

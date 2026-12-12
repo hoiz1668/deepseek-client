@@ -1,6 +1,6 @@
 # Ownkey Chat Privacy Policy
 
-_Effective December 6, 2026._
+_Effective December 12, 2026._
 
 Ownkey Chat is an unofficial Android client for the DeepSeek API. It is not affiliated with or supported by DeepSeek. This policy describes what data the app stores on your device, what it sends and to whom, and how to delete it.
 
@@ -27,6 +27,7 @@ If you write in GitHub Issues, you voluntarily publish the text of your request,
 - **Chat history.** Messages, branches, titles, citations, tool results and attachment metadata are stored in a local SQLCipher database. The database key is stored separately in Android secure storage.
 - **Settings.** The selected model, theme, currency, reasoning effort and switches are stored in local app settings. They are not secret.
 - **Files.** Images selected for a message may be stored locally until sent. Imported images are saved in the app folder. Files created by the `save_file` tool are saved to `Downloads/Ownkey` on Android 10+; on Android 9 and below they go to the app folder.
+- **Workspace.** Workspace files are stored in the app's private folder. They are not sent to DeepSeek until the agent reads them with your approval. JavaScript and Lua run in isolated engines without network or file access. Python is full CPython inside the app process: it can use the network and files within the app's permissions, so each run requires confirmation and shows the source.
 
 The local database and settings are not synchronized with a server. Android backup for the app is disabled.
 
@@ -57,7 +58,9 @@ The app has no analytics, advertising SDKs or crash reporting. It uses only open
 ## 5. Import, export and updates
 
 - **Export.** The JSON file contains all chat history and attachment metadata. The Markdown file contains a single chat. These files are not encrypted by the app — store them safely and do not publish them.
-- **Import.** When importing JSON or ZIP, the app reads the file locally. Imported chats are added to the current ones; existing chats with matching IDs are not overwritten.
+- **Encrypted export.** A `.ownkey` file is encrypted on the device with PBKDF2-HMAC-SHA256 and AES-256-GCM. The password is never stored or transmitted.
+- **Wi-Fi sync.** History is transferred directly to another device on the local network; no internet server is involved. The channel uses X25519 and AES-256-GCM, and both devices compare a six-digit code.
+- **Import.** When importing JSON, ZIP or `.ownkey`, the app reads and decrypts the file locally. Imported chats are added to the current ones; existing chats with matching IDs are not overwritten.
 - **Updates.** The app checks the latest GitHub release and, after your confirmation, downloads an APK. Before opening the system installer, it verifies the package name, signature and versionCode. Installation requires Android permission.
 
 ## 6. Retention and deletion

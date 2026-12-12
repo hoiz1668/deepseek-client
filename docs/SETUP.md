@@ -35,14 +35,29 @@ flutter config --jdk-dir "<JDK 17>"
 
 ## Сборка
 
+В приложение встроен CPython для Python-раннера. Поэтому перед **любой**
+Android-сборкой нужно упаковать `python_app` и выставить переменные
+`SERIOUS_PYTHON_APP` и `SERIOUS_PYTHON_SITE_PACKAGES`, иначе Gradle завершится
+ошибкой. Для release на Windows:
+
 ```powershell
 flutter pub get
-flutter build apk --debug                          # debug APK
-flutter build apk --release                        # release (key.properties в android/ или OWNKEY_SIGNING_DIR)
-flutter build appbundle --release                  # AAB для Google Play
+.\tool\build_android_release.ps1
+```
+
+Для debug/`flutter run`:
+
+```powershell
+$env:SERIOUS_PYTHON_VERSION = "3.14"
+$env:SERIOUS_PYTHON_APP = (Join-Path (Get-Location) "build\serious_python_app")
+$env:SERIOUS_PYTHON_SITE_PACKAGES = (Join-Path (Get-Location) "build\serious_python_site_packages")
+New-Item -ItemType Directory -Force -Path $env:SERIOUS_PYTHON_APP, $env:SERIOUS_PYTHON_SITE_PACKAGES | Out-Null
+dart run serious_python:main package python_app -p Android
+flutter run
 ```
 
 Готовый debug-файл: `build\app\outputs\flutter-apk\app-debug.apk`.
+Release-APK собирается только под `arm64-v8a` и весит около 51 МБ.
 
 Debug-сборка использует `applicationId` `io.github.hoiz1668.ownkey.debug`, поэтому
 ставится рядом с release-версией и не заменяет её данные.
@@ -61,10 +76,9 @@ Device-тест большого чата (5 000 сообщений в реал�
 flutter test integration_test/large_chat_seed_test.dart -d <id-устройства>
 ```
 
-Первая сборка занимает несколько минут: Gradle скачивает зависимости.
-Debug-APK содержит все ABI и отладочные символы, поэтому весит заметно
-больше release-сборки; для распространения используйте `--split-per-abi`
-или APK из GitHub Releases.
+Первая сборка занимает несколько минут: Gradle скачивает зависимости и
+Python-рантайм. Debug-APK содержит отладочные символы и весит больше
+release-сборки; для распространения используйте APK из GitHub Releases.
 
 ## Телефон
 
