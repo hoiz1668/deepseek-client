@@ -91,6 +91,13 @@ class ToolRequestCard extends StatelessWidget {
                 content: _arguments(call)['content'] as String? ?? '',
               ),
             ],
+            if (call['name'] == 'workspace_run' && workspace != null) ...[
+              const SizedBox(height: 8),
+              _ScriptRunPreview(
+                workspace: workspace!,
+                path: _arguments(call)['path'] as String? ?? '',
+              ),
+            ],
             const SizedBox(height: 6),
             Row(
               mainAxisAlignment: MainAxisAlignment.end,
@@ -221,9 +228,7 @@ class ToolRequestCard extends StatelessWidget {
       case 'workspace_list':
         return l10n.t('chat.toolWorkspaceList');
       case 'workspace_read':
-        return l10n.t('chat.toolWorkspaceRead', {
-          'path': args['path'] ?? '',
-        });
+        return l10n.t('chat.toolWorkspaceRead', {'path': args['path'] ?? ''});
       case 'workspace_search':
         return l10n.t('chat.toolWorkspaceSearch', {
           'query': args['query'] ?? '',
@@ -237,9 +242,7 @@ class ToolRequestCard extends StatelessWidget {
           'chars': suffix,
         });
       case 'workspace_run':
-        return l10n.t('chat.toolWorkspaceRun', {
-          'path': args['path'] ?? '',
-        });
+        return l10n.t('chat.toolWorkspaceRun', {'path': args['path'] ?? ''});
       default:
         return l10n.t('chat.toolUnknown');
     }
@@ -287,6 +290,121 @@ class ToolRequestCard extends StatelessWidget {
     final single = content.replaceAll(RegExp(r'\s+'), ' ').trim();
     if (single.length <= 160) return single;
     return '${single.substring(0, 160)}…';
+  }
+}
+
+/// Показывает исходник файла перед разрешением `workspace_run`: модель может
+/// предложить запуск, но пользователь должен увидеть, что именно выполнится.
+class _ScriptRunPreview extends StatefulWidget {
+  const _ScriptRunPreview({required this.workspace, required this.path});
+
+  final WorkspaceService workspace;
+  final String path;
+
+  @override
+  State<_ScriptRunPreview> createState() => _ScriptRunPreviewState();
+}
+
+class _ScriptRunPreviewState extends State<_ScriptRunPreview> {
+  late final Future<String?> _source = _read();
+
+  Future<String?> _read() async {
+    try {
+      return await widget.workspace.readText(widget.path);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final l10n = context.l10n;
+    return Container(
+      width: double.infinity,
+      constraints: const BoxConstraints(maxHeight: 220),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surface.withValues(alpha: 0.6),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: theme.dividerColor),
+      ),
+      child: FutureBuilder<String?>(
+        future: _source,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState != ConnectionState.done) {
+            return const Padding(
+              padding: EdgeInsets.all(10),
+              child: SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            );
+          }
+          final source = snapshot.data;
+          if (source == null) {
+            return Padding(
+              padding: const EdgeInsets.all(10),
+              child: Text(
+                l10n.t('chat.workspaceRunPreviewMissing'),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.error,
+                ),
+              ),
+            );
+          }
+          if (source.trim().isEmpty) {
+            return Padding(
+              padding: const EdgeInsets.all(10),
+              child: Text(
+                l10n.t('chat.workspaceRunPreviewEmpty'),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            );
+          }
+          final lines = source.split('\n');
+          final shown = lines.take(80).toList(growable: false);
+          return SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var index = 0; index < shown.length; index++)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 1,
+                    ),
+                    child: Text(
+                      '${(index + 1).toString().padLeft(3)} '
+                      '${shown[index]}',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        fontFamily: 'monospace',
+                        fontSize: 12,
+                        height: 1.3,
+                      ),
+                    ),
+                  ),
+                if (lines.length > shown.length)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 4, 8, 2),
+                    child: Text(
+                      l10n.t('chat.workspaceRunPreviewMore', {
+                        'count': lines.length - shown.length,
+                      }),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
   }
 }
 

@@ -652,6 +652,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.3.0"
+  lua_dardo_plus:
+    dependency: "direct main"
+    description:
+      name: lua_dardo_plus
+      sha256: "61a2c0a124b0354242fdc6cd424fd30c42463812f62a463f3cf77433f7d75408"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.3.1"
   markdown:
     dependency: "direct main"
     description:
@@ -744,10 +752,10 @@ packages:
     dependency: transitive
     description:
       name: package_config
-      sha256: ffcf4cf3d6c0b74ac43708d9f56625506e8a68aa935abe9d267a7330f320eb5d
+      sha256: f096c55ebb7deb7e384101542bfba8c52696c1b56fca2eb62827989ef2353bbc
       url: "https://pub.dev"
     source: hosted
-    version: "3.0.0"
+    version: "2.2.0"
   package_info_plus:
     dependency: "direct main"
     description:
@@ -900,6 +908,54 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "3.5.0"
+  serious_python:
+    dependency: "direct main"
+    description:
+      name: serious_python
+      sha256: "592fedd15475c45ec492c8e17f7be41176e16b5f250e29447f20100643fc4ffa"
+      url: "https://pub.dev"
+    source: hosted
+    version: "6.1.4"
+  serious_python_android:
+    dependency: transitive
+    description:
+      name: serious_python_android
+      sha256: fddbb57ba0cc95f05720d23138e35ec5ab618bbd79dac6d00b0820d368d3288b
+      url: "https://pub.dev"
+    source: hosted
+    version: "6.1.4"
+  serious_python_darwin:
+    dependency: transitive
+    description:
+      name: serious_python_darwin
+      sha256: "3306363d82945154aba897586723240800774a5e24ccef78815972aaa1ac76bf"
+      url: "https://pub.dev"
+    source: hosted
+    version: "6.1.4"
+  serious_python_linux:
+    dependency: transitive
+    description:
+      name: serious_python_linux
+      sha256: "53eaaf1e7a98b61d383fcaa7417a1f8b463c15c5525583722fa0e2c0d32f89a8"
+      url: "https://pub.dev"
+    source: hosted
+    version: "6.1.4"
+  serious_python_platform_interface:
+    dependency: transitive
+    description:
+      name: serious_python_platform_interface
+      sha256: c8b586ba3e911ede24c4d815e812b505a86c5586b9d457e8e3d3ec0c5c669a33
+      url: "https://pub.dev"
+    source: hosted
+    version: "6.1.4"
+  serious_python_windows:
+    dependency: transitive
+    description:
+      name: serious_python_windows
+      sha256: a9ec03ea896442a1a4cea763c70f94506d9468d1d6f465e24aab0d56d2f426e0
+      url: "https://pub.dev"
+    source: hosted
+    version: "6.1.4"
   share_plus:
     dependency: "direct main"
     description:
@@ -972,6 +1028,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.4.1"
+  shelf:
+    dependency: transitive
+    description:
+      name: shelf
+      sha256: e75e9cf311d7fd712048038cc17c25199c38536c20330d53e7db058b543d5a48
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.4.3"
   sky_engine:
     dependency: transitive
     description: flutter
@@ -1009,6 +1073,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.0.1"
+  sprintf:
+    dependency: transitive
+    description:
+      name: sprintf
+      sha256: "1fc9ffe69d4df602376b52949af107d8f5703b77cda567c4d7d86a0693120f23"
+      url: "https://pub.dev"
+    source: hosted
+    version: "7.0.0"
   sqflite:
     dependency: "direct main"
     description:

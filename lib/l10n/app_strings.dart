@@ -194,12 +194,13 @@ const Map<String, Map<String, String>> _strings = {
     'workspace.run': 'Запустить',
     'workspace.running': 'Выполняю…',
     'workspace.runResult': 'Результат запуска',
+    'workspace.runUnsupported':
+        'Этот язык пока не поддерживается. Доступно: {extensions}.',
     'workspace.runNoOutput': 'Код выполнен без вывода.',
     'workspace.runDuration': '{ms} мс',
     'workspace.console': 'Консоль запусков',
     'workspace.consoleEmpty': 'Запусков пока нет',
-    'workspace.consoleEmptyHint':
-        'Запустите .js-файл из редактора или попросите агента выполнить код.',
+    'workspace.consoleEmptyHint': 'Запустите .js, .py или .lua файл из редактора или попросите агента выполнить код.',
     'workspace.consoleClear': 'Очистить историю',
     'workspace.consoleCleared': 'История запусков очищена',
     'workspace.consoleSourceEditor': 'Редактор',
@@ -342,7 +343,11 @@ const Map<String, Map<String, String>> _strings = {
     'chat.workspaceWriteBody':
         'Будет создан или перезаписан файл в приватной рабочей области '
         'Ownkey.\n\n{preview}',
-    'chat.workspaceDiffNew': 'Новый файл — будет создан:',
+    'chat.workspaceRunPreviewMissing':
+        'Файл не найден: запуск завершится ошибкой.',
+    'chat.workspaceRunPreviewEmpty': 'Файл пуст.',
+    'chat.workspaceRunPreviewMore': '…и ещё {count} строк',
+    'chat.workspaceDiffNew': 'Новый файл - будет создан:',
     'chat.workspaceDiffUnchanged': 'Содержимое файла не изменится.',
     'chat.toolUnknown': 'Неизвестный инструмент',
     'chat.unknownModel': 'Неизвестная модель',
@@ -390,7 +395,7 @@ const Map<String, Map<String, String>> _strings = {
     'tool.workspaceMatches': 'Найдено {count} совпадений:\n{matches}',
     'tool.workspaceSaved': 'Сохранено: {path} ({count} {chars})',
     'tool.workspaceRunUnsupported':
-        'Запускать можно только .js, .mjs и .cjs файлы.',
+        'Запускать можно .js, .mjs, .cjs, .py и .lua файлы.',
     'tool.workspaceRunFailed': 'Не удалось запустить скрипт.',
     'tool.workspaceNoOutput': 'Код выполнен без вывода.',
     'tool.workspaceRunOk': 'Запуск {path} ({ms} мс).\n\nВывод:\n{logs}',
@@ -942,12 +947,13 @@ const Map<String, Map<String, String>> _strings = {
     'workspace.run': 'Run',
     'workspace.running': 'Running…',
     'workspace.runResult': 'Run result',
+    'workspace.runUnsupported':
+        'This language is not supported yet. Available: {extensions}.',
     'workspace.runNoOutput': 'The code finished with no output.',
     'workspace.runDuration': '{ms} ms',
     'workspace.console': 'Run console',
     'workspace.consoleEmpty': 'No runs yet',
-    'workspace.consoleEmptyHint':
-        'Run a .js file from the editor or ask the agent to execute code.',
+    'workspace.consoleEmptyHint': 'Run a .js, .py or .lua file from the editor or ask the agent to execute code.',
     'workspace.consoleClear': 'Clear history',
     'workspace.consoleCleared': 'Run history cleared',
     'workspace.consoleSourceEditor': 'Editor',
@@ -1089,7 +1095,10 @@ const Map<String, Map<String, String>> _strings = {
     'chat.workspaceWriteBody':
         'A file in the private Ownkey workspace will be created or '
         'overwritten.\n\n{preview}',
-    'chat.workspaceDiffNew': 'New file — will be created:',
+    'chat.workspaceRunPreviewMissing': 'File not found: the run will fail.',
+    'chat.workspaceRunPreviewEmpty': 'The file is empty.',
+    'chat.workspaceRunPreviewMore': '…and {count} more lines',
+    'chat.workspaceDiffNew': 'New file - will be created:',
     'chat.workspaceDiffUnchanged': 'The file contents will not change.',
     'chat.toolUnknown': 'Unknown tool',
     'chat.unknownModel': 'Unknown model',
@@ -1137,7 +1146,8 @@ const Map<String, Map<String, String>> _strings = {
     'tool.workspaceNoMatches': 'No matches found.',
     'tool.workspaceMatches': 'Found {count} matches:\n{matches}',
     'tool.workspaceSaved': 'Saved: {path} ({count} {chars})',
-    'tool.workspaceRunUnsupported': 'Only .js, .mjs and .cjs files can be run.',
+    'tool.workspaceRunUnsupported':
+        'Only .js, .mjs, .cjs, .py and .lua files can be run.',
     'tool.workspaceRunFailed': "Couldn't run the script.",
     'tool.workspaceNoOutput': 'The code finished with no output.',
     'tool.workspaceRunOk': 'Ran {path} ({ms} ms).\n\nOutput:\n{logs}',

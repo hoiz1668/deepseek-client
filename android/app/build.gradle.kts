@@ -58,6 +58,13 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+
+        // Python-рантайм содержит библиотеки под несколько ABI. Оставляем
+        // только arm64, иначе APK раздувается почти вдвое.
+        ndk {
+            abiFilters.clear()
+            abiFilters += listOf("arm64-v8a")
+        }
     }
 
     signingConfigs {

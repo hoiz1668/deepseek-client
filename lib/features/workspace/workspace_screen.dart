@@ -8,8 +8,8 @@ import '../../app/app_services.dart';
 import '../../app/widgets/adaptive_layout.dart';
 import '../../app/widgets/app_bottom_sheet.dart';
 import '../../core/feedback/app_feedback.dart';
-import '../../core/workspace/js_runner.dart';
 import '../../core/workspace/run_history.dart';
+import '../../core/workspace/script_runner.dart';
 import '../../core/workspace/workspace_service.dart';
 import '../../l10n/app_strings.dart';
 
@@ -425,9 +425,7 @@ class _WorkspaceEditorScreenState extends State<WorkspaceEditorScreen> {
   bool _dirty = false;
   bool _running = false;
 
-  static final _jsExtension = RegExp(r'\.(js|mjs|cjs)$', caseSensitive: false);
-
-  bool get _canRun => _jsExtension.hasMatch(widget.path);
+  bool get _canRun => ScriptLanguage.fromPath(widget.path) != null;
 
   @override
   void initState() {
@@ -486,27 +484,45 @@ class _WorkspaceEditorScreenState extends State<WorkspaceEditorScreen> {
       final saved = await _save();
       if (!saved || !mounted) return;
     }
+    final language = ScriptLanguage.fromPath(widget.path);
+    if (language == null) {
+      _showError(
+        context.l10n.t('workspace.runUnsupported', {
+          'extensions': ScriptRunnerRegistry.supportedExtensions,
+        }),
+      );
+      return;
+    }
     setState(() => _running = true);
-    final result = await JsRunner().run(
-      _controller.text,
-      timeout: const Duration(seconds: 10),
-      filename: widget.path,
-    );
-    RunHistory.instance.record(
-      path: widget.path,
-      source: RunSource.editor,
-      ok: result.ok,
-      timedOut: result.timedOut,
-      duration: result.duration,
-      logs: result.logs,
-      error: result.error,
-    );
-    if (!mounted) return;
-    setState(() => _running = false);
-    await showAppBottomSheet<void>(
-      context: context,
-      builder: (context) => _RunOutputSheet(result: result),
-    );
+    try {
+      final root = await widget.workspace.root();
+      final result = await ScriptRunnerRegistry.run(
+        _controller.text,
+        path: widget.path,
+        workingDirectory: root.path,
+        timeout: const Duration(seconds: 10),
+      );
+      RunHistory.instance.record(
+        path: widget.path,
+        source: RunSource.editor,
+        language: language.label,
+        ok: result.ok,
+        timedOut: result.timedOut,
+        duration: result.duration,
+        logs: result.logs,
+        error: result.error,
+      );
+      if (!mounted) return;
+      setState(() => _running = false);
+      await showAppBottomSheet<void>(
+        context: context,
+        builder: (context) => _RunOutputSheet(result: result),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _running = false);
+      _showError(error.toString());
+    }
   }
 
   Future<void> _close() async {
@@ -673,7 +689,7 @@ class _WorkspaceEditorScreenState extends State<WorkspaceEditorScreen> {
 class _RunOutputSheet extends StatelessWidget {
   const _RunOutputSheet({required this.result});
 
-  final JsRunResult result;
+  final ScriptRunResult result;
 
   @override
   Widget build(BuildContext context) {
@@ -706,7 +722,8 @@ class _RunOutputSheet extends StatelessWidget {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      l10n.t('workspace.runResult'),
+                      '${l10n.t('workspace.runResult')} · '
+                      '${result.language.label}',
                       style: theme.textTheme.titleMedium?.copyWith(
                         fontWeight: FontWeight.w600,
                       ),
@@ -927,7 +944,7 @@ class _RunRecordTile extends StatelessWidget {
         style: theme.textTheme.bodyMedium?.copyWith(fontFamily: 'monospace'),
       ),
       subtitle: Text(
-        '$status · $source · '
+        '$status · $source · ${record.language} · '
         '${l10n.t('workspace.runDuration', {'ms': record.duration.inMilliseconds})}\n'
         '${_formatRunTime(record.at)} · '
         '${l10n.t('workspace.consoleLogs', {'count': record.logs.length})}',
@@ -981,7 +998,7 @@ class _RunRecordDialog extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                '$status · $source · '
+                '$status · $source · ${record.language} · '
                 '${l10n.t('workspace.runDuration', {'ms': record.duration.inMilliseconds})} · '
                 '${_formatRunTime(record.at)}',
                 style: theme.textTheme.bodySmall?.copyWith(

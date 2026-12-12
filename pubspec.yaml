@@ -60,6 +60,8 @@ dependencies:
   flutter_js: ^0.8.7
   cryptography: ^2.9.0
   bonsoir: ^7.1.6
+  serious_python: ^6.1.4
+  lua_dardo_plus: ^0.3.1
 
 dev_dependencies:
   flutter_test:

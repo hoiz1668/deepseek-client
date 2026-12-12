@@ -35,7 +35,9 @@ class JsRunner {
     String? filename,
   }) async {
     if (source.length > maxSourceChars) {
-      return const JsRunResult(error: 'Скрипт слишком большой: максимум 512 КБ.');
+      return const JsRunResult(
+        error: 'Скрипт слишком большой: максимум 512 КБ.',
+      );
     }
     final started = DateTime.now();
     try {

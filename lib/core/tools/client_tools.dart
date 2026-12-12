@@ -1,7 +1,7 @@
 import '../../l10n/app_strings.dart';
 import '../storage/download_service.dart';
-import '../workspace/js_runner.dart';
 import '../workspace/run_history.dart';
+import '../workspace/script_runner.dart';
 import '../workspace/workspace_service.dart';
 
 /// Описание клиентских функций, которые модель может попросить выполнить.
@@ -150,10 +150,10 @@ const List<Map<String, dynamic>> kClientTools = [
     'function': {
       'name': 'workspace_run',
       'description':
-          'Запускает JavaScript-файл из локальной рабочей области в песочнице '
-          'QuickJS и возвращает console.log, ошибки и время выполнения. '
-          'Поддерживаются файлы .js, .mjs и .cjs. Пользователь должен '
-          'подтвердить запуск.',
+          'Запускает скрипт из локальной рабочей области и возвращает вывод, '
+          'ошибки и время выполнения. Поддерживаются .js/.mjs/.cjs '
+          '(QuickJS), .py (встроенный Python) и .lua (Lua 5.3). '
+          'Пользователь должен подтвердить запуск.',
       'parameters': {
         'type': 'object',
         'properties': {
@@ -310,9 +310,10 @@ const List<Map<String, dynamic>> kClientToolsEn = [
     'function': {
       'name': 'workspace_run',
       'description':
-          'Runs a JavaScript file from the local workspace in the QuickJS '
-          'sandbox and returns console.log output, errors and execution time. '
-          'Supports .js, .mjs and .cjs. The user must approve the run.',
+          'Runs a script from the local workspace and returns its output, '
+          'errors and execution time. Supports .js/.mjs/.cjs (QuickJS), '
+          '.py (embedded Python) and .lua (Lua 5.3). The user must approve '
+          'the run.',
       'parameters': {
         'type': 'object',
         'properties': {
@@ -589,7 +590,8 @@ class ClientTools {
             AppStrings.current.t('tool.workspacePathRequired'),
           );
         }
-        if (!_isJavaScript(scriptPath)) {
+        final language = ScriptLanguage.fromPath(scriptPath);
+        if (language == null) {
           return ToolExecution(
             false,
             AppStrings.current.t('tool.workspaceRunUnsupported'),
@@ -597,10 +599,16 @@ class ClientTools {
         }
         try {
           final source = await workspace.readText(scriptPath);
-          final result = await JsRunner().run(source, filename: scriptPath);
+          final root = await workspace.root();
+          final result = await ScriptRunnerRegistry.run(
+            source,
+            path: scriptPath,
+            workingDirectory: root.path,
+          );
           RunHistory.instance.record(
             path: scriptPath,
             source: RunSource.agent,
+            language: language.label,
             ok: result.ok,
             timedOut: result.timedOut,
             duration: result.duration,
@@ -671,13 +679,6 @@ class ClientTools {
   static String _trimNumber(double value) {
     if (value == value.roundToDouble()) return value.toInt().toString();
     return value.toStringAsFixed(6).replaceFirst(RegExp(r'0+$'), '');
-  }
-
-  static bool _isJavaScript(String path) {
-    final lower = path.toLowerCase();
-    return lower.endsWith('.js') ||
-        lower.endsWith('.mjs') ||
-        lower.endsWith('.cjs');
   }
 
   static String _formatBytes(int bytes) {
