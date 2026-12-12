@@ -99,11 +99,11 @@ class ChatController extends ChangeNotifier {
   /// Не пишем в SQLCipher каждый тик: минимальный прирост текста.
   static const int _draftMinChars = 256;
 
-  /// Ограничения одного агентного хода: защищают от бесконечных циклов
-  /// инструментов и неожиданно большого счёта.
-  static const int _maxToolRounds = 8;
-  static const double _maxTurnCostUsd = 0.25;
-  static const int _maxTurnTokens = 250000;
+  /// Ограничения одного агентного хода берутся из настроек и защищают от
+  /// бесконечных циклов инструментов и неожиданно большого счёта.
+  int get _maxToolRounds => settings.agentMaxSteps;
+  double get _maxTurnCostUsd => settings.agentMaxCostUsd;
+  int get _maxTurnTokens => settings.agentMaxTokens;
 
   Conversation conversation;
 

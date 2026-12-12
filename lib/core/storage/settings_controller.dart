@@ -21,6 +21,9 @@ class AppSettings {
     this.haptics = true,
     this.sounds = true,
     this.systemPrompt = kDefaultSystemPrompt,
+    this.agentMaxSteps = defaultAgentMaxSteps,
+    this.agentMaxTokens = defaultAgentMaxTokens,
+    this.agentMaxCostUsd = defaultAgentMaxCostUsd,
   });
 
   static const List<int> maxTokensOptions = [8192, 32768, 131072];
@@ -28,6 +31,38 @@ class AppSettings {
   static int normalizeMaxTokens(Object? value) {
     if (value is int && maxTokensOptions.contains(value)) return value;
     return 8192;
+  }
+
+  /// Лимиты одного агентного хода. Значения выбраны с запасом: обычный
+  /// диалог с инструментами укладывается в них с головой, а бесконечный
+  /// цикл или случайно огромный счёт останавливаются.
+  static const int defaultAgentMaxSteps = 8;
+  static const int defaultAgentMaxTokens = 250000;
+  static const double defaultAgentMaxCostUsd = 0.25;
+
+  static const List<int> agentMaxStepsOptions = [4, 8, 16, 32];
+  static const List<int> agentMaxTokensOptions = [
+    100000,
+    250000,
+    500000,
+    1000000,
+  ];
+  static const List<double> agentMaxCostOptions = [0.10, 0.25, 0.50, 1.00];
+
+  static int normalizeAgentMaxSteps(Object? value) {
+    if (value is int && agentMaxStepsOptions.contains(value)) return value;
+    return defaultAgentMaxSteps;
+  }
+
+  static int normalizeAgentMaxTokens(Object? value) {
+    if (value is int && agentMaxTokensOptions.contains(value)) return value;
+    return defaultAgentMaxTokens;
+  }
+
+  static double normalizeAgentMaxCost(Object? value) {
+    final number = value is num ? value.toDouble() : null;
+    if (number != null && agentMaxCostOptions.contains(number)) return number;
+    return defaultAgentMaxCostUsd;
   }
 
   final String model;
@@ -49,6 +84,15 @@ class AppSettings {
   /// Пустая строка — системный промт отключён.
   final String systemPrompt;
 
+  /// Максимум шагов инструментов за один запрос пользователя.
+  final int agentMaxSteps;
+
+  /// Максимум токенов за один агентный ход.
+  final int agentMaxTokens;
+
+  /// Максимум стоимости одного агентного хода в USD.
+  final double agentMaxCostUsd;
+
   AppSettings copyWith({
     String? model,
     bool? thinking,
@@ -61,6 +105,9 @@ class AppSettings {
     bool? haptics,
     bool? sounds,
     String? systemPrompt,
+    int? agentMaxSteps,
+    int? agentMaxTokens,
+    double? agentMaxCostUsd,
   }) {
     return AppSettings(
       model: model ?? this.model,
@@ -74,6 +121,9 @@ class AppSettings {
       haptics: haptics ?? this.haptics,
       sounds: sounds ?? this.sounds,
       systemPrompt: systemPrompt ?? this.systemPrompt,
+      agentMaxSteps: agentMaxSteps ?? this.agentMaxSteps,
+      agentMaxTokens: agentMaxTokens ?? this.agentMaxTokens,
+      agentMaxCostUsd: agentMaxCostUsd ?? this.agentMaxCostUsd,
     );
   }
 
@@ -93,6 +143,9 @@ class AppSettings {
     'haptics': haptics,
     'sounds': sounds,
     'system_prompt': systemPrompt,
+    'agent_max_steps': agentMaxSteps,
+    'agent_max_tokens': agentMaxTokens,
+    'agent_max_cost_usd': agentMaxCostUsd,
   };
 
   static AppSettings fromJson(Map<String, dynamic> json) {
@@ -112,6 +165,15 @@ class AppSettings {
       haptics: json['haptics'] as bool? ?? true,
       sounds: json['sounds'] as bool? ?? true,
       systemPrompt: json['system_prompt'] as String? ?? kDefaultSystemPrompt,
+      agentMaxSteps: AppSettings.normalizeAgentMaxSteps(
+        json['agent_max_steps'],
+      ),
+      agentMaxTokens: AppSettings.normalizeAgentMaxTokens(
+        json['agent_max_tokens'],
+      ),
+      agentMaxCostUsd: AppSettings.normalizeAgentMaxCost(
+        json['agent_max_cost_usd'],
+      ),
     );
   }
 }
@@ -148,6 +210,9 @@ class SettingsController extends ChangeNotifier {
   String get systemPrompt => _settings.systemPrompt;
   bool get systemPromptIsDefault =>
       isDefaultSystemPrompt(_settings.systemPrompt);
+  int get agentMaxSteps => _settings.agentMaxSteps;
+  int get agentMaxTokens => _settings.agentMaxTokens;
+  double get agentMaxCostUsd => _settings.agentMaxCostUsd;
   Map<String, double> get rates => _rates;
   DateTime? get ratesUpdatedAt => _ratesAt;
   String? get ratesSource => _ratesSource;
@@ -235,6 +300,12 @@ class SettingsController extends ChangeNotifier {
       update(_settings.copyWith(sounds: value));
   Future<void> setSystemPrompt(String value) =>
       update(_settings.copyWith(systemPrompt: value));
+  Future<void> setAgentMaxSteps(int value) =>
+      update(_settings.copyWith(agentMaxSteps: value));
+  Future<void> setAgentMaxTokens(int value) =>
+      update(_settings.copyWith(agentMaxTokens: value));
+  Future<void> setAgentMaxCostUsd(double value) =>
+      update(_settings.copyWith(agentMaxCostUsd: value));
   Future<void> resetSystemPrompt() =>
       update(_settings.copyWith(systemPrompt: kDefaultSystemPrompt));
 

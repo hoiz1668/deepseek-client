@@ -178,14 +178,14 @@ const Map<String, Map<String, String>> _strings = {
     'workspace.rename': 'Переименовать',
     'workspace.delete': 'Удалить',
     'workspace.deleteTitle': 'Удалить файл?',
-    'workspace.deleteBody': 'Файл «{name}» будет удалён без возможности восстановления.',
+    'workspace.deleteBody':
+        'Файл «{name}» будет удалён без возможности восстановления.',
     'workspace.loadFailed': 'Не удалось открыть рабочую область.',
     'workspace.operationFailed': 'Не удалось выполнить действие.',
     'workspace.empty': 'Рабочая область пуста',
     'workspace.emptyHint':
         'Создайте файл — он останется на устройстве и будет доступен агенту.',
-    'workspace.localHint':
-        'Файлы хранятся локально в приватной папке приложения и не отправляются в DeepSeek, пока вы не попросите агента с ними работать.',
+    'workspace.localHint': 'Файлы хранятся локально в приватной папке приложения и не отправляются в DeepSeek, пока вы не попросите агента с ними работать.',
     'workspace.saveFailed': 'Не удалось сохранить файл.',
     'workspace.unsavedTitle': 'Есть несохранённые изменения',
     'workspace.unsavedBody': 'Закрыть файл без сохранения?',
@@ -196,6 +196,18 @@ const Map<String, Map<String, String>> _strings = {
     'workspace.runResult': 'Результат запуска',
     'workspace.runNoOutput': 'Код выполнен без вывода.',
     'workspace.runDuration': '{ms} мс',
+    'workspace.console': 'Консоль запусков',
+    'workspace.consoleEmpty': 'Запусков пока нет',
+    'workspace.consoleEmptyHint':
+        'Запустите .js-файл из редактора или попросите агента выполнить код.',
+    'workspace.consoleClear': 'Очистить историю',
+    'workspace.consoleCleared': 'История запусков очищена',
+    'workspace.consoleSourceEditor': 'Редактор',
+    'workspace.consoleSourceAgent': 'Агент',
+    'workspace.consoleOk': 'Успешно',
+    'workspace.consoleFailed': 'Ошибка',
+    'workspace.consoleTimedOut': 'Таймаут',
+    'workspace.consoleLogs': 'Строк вывода: {count}',
     'chat.welcomeTitle': 'Чем помочь?',
     'chat.thinkingOn':
         'DeepThink включён — модель сначала подумает, потом ответит',
@@ -325,8 +337,7 @@ const Map<String, Map<String, String>> _strings = {
     'chat.toolWorkspaceList': 'Показать файлы рабочей области',
     'chat.toolWorkspaceRead': 'Прочитать файл {path}',
     'chat.toolWorkspaceSearch': 'Найти «{query}» в рабочей области',
-    'chat.toolWorkspaceWrite':
-        'Записать файл {path} ({count} {chars})',
+    'chat.toolWorkspaceWrite': 'Записать файл {path} ({count} {chars})',
     'chat.toolWorkspaceRun': 'Запустить скрипт {path}',
     'chat.workspaceWriteBody':
         'Будет создан или перезаписан файл в приватной рабочей области '
@@ -382,8 +393,7 @@ const Map<String, Map<String, String>> _strings = {
         'Запускать можно только .js, .mjs и .cjs файлы.',
     'tool.workspaceRunFailed': 'Не удалось запустить скрипт.',
     'tool.workspaceNoOutput': 'Код выполнен без вывода.',
-    'tool.workspaceRunOk':
-        'Запуск {path} ({ms} мс).\n\nВывод:\n{logs}',
+    'tool.workspaceRunOk': 'Запуск {path} ({ms} мс).\n\nВывод:\n{logs}',
     'tool.workspaceRunResult':
         'Запуск {path} ({ms} мс).\n\nВывод:\n{logs}\n\nОшибка:\n{error}',
     'chat.toolNoAnswer': 'Пользователь не ответил на запрос инструмента.',
@@ -458,6 +468,14 @@ const Map<String, Map<String, String>> _strings = {
     'settings.maxTokens': 'Лимит ответа',
     'settings.maxTokensHint':
         'Больше токенов — длиннее ответ и выше стоимость.',
+    'settings.sectionAgent': 'Агент и лимиты',
+    'settings.agentLimitsHint':
+        'Лимиты одного запроса. Если агент упрётся в ограничение, он '
+        'остановится и предложит отправить новое сообщение. Это защищает от '
+        'зацикливания и больших счетов.',
+    'settings.agentSteps': 'Шагов инструментов',
+    'settings.agentTokens': 'Токенов на запрос',
+    'settings.agentCost': 'Стоимость на запрос',
     'settings.sectionPrompt': 'Системная инструкция',
     'settings.prompt': 'Инструкция для модели',
     'settings.promptOff': 'Отключена — модель не получает инструкций',
@@ -847,8 +865,7 @@ const Map<String, Map<String, String>> _strings = {
     'workspace.empty': 'Workspace is empty',
     'workspace.emptyHint':
         'Create a file — it stays on the device and is available to the agent.',
-    'workspace.localHint':
-        'Files are stored locally in the app private folder and are not sent to DeepSeek until you ask the agent to work with them.',
+    'workspace.localHint': 'Files are stored locally in the app private folder and are not sent to DeepSeek until you ask the agent to work with them.',
     'workspace.saveFailed': "Couldn't save the file.",
     'workspace.unsavedTitle': 'Unsaved changes',
     'workspace.unsavedBody': 'Close the file without saving?',
@@ -859,6 +876,18 @@ const Map<String, Map<String, String>> _strings = {
     'workspace.runResult': 'Run result',
     'workspace.runNoOutput': 'The code finished with no output.',
     'workspace.runDuration': '{ms} ms',
+    'workspace.console': 'Run console',
+    'workspace.consoleEmpty': 'No runs yet',
+    'workspace.consoleEmptyHint':
+        'Run a .js file from the editor or ask the agent to execute code.',
+    'workspace.consoleClear': 'Clear history',
+    'workspace.consoleCleared': 'Run history cleared',
+    'workspace.consoleSourceEditor': 'Editor',
+    'workspace.consoleSourceAgent': 'Agent',
+    'workspace.consoleOk': 'Succeeded',
+    'workspace.consoleFailed': 'Failed',
+    'workspace.consoleTimedOut': 'Timed out',
+    'workspace.consoleLogs': 'Output lines: {count}',
     'chat.welcomeTitle': 'How can I help?',
     'chat.thinkingOn': 'DeepThink is on — the model thinks before answering',
     'chat.thinkingOff': 'DeepThink is off — fast answers without reasoning',
@@ -1040,8 +1069,7 @@ const Map<String, Map<String, String>> _strings = {
     'tool.workspaceNoMatches': 'No matches found.',
     'tool.workspaceMatches': 'Found {count} matches:\n{matches}',
     'tool.workspaceSaved': 'Saved: {path} ({count} {chars})',
-    'tool.workspaceRunUnsupported':
-        'Only .js, .mjs and .cjs files can be run.',
+    'tool.workspaceRunUnsupported': 'Only .js, .mjs and .cjs files can be run.',
     'tool.workspaceRunFailed': "Couldn't run the script.",
     'tool.workspaceNoOutput': 'The code finished with no output.',
     'tool.workspaceRunOk': 'Ran {path} ({ms} ms).\n\nOutput:\n{logs}',
@@ -1119,6 +1147,14 @@ const Map<String, Map<String, String>> _strings = {
     'settings.maxTokens': 'Response limit',
     'settings.maxTokensHint':
         'More tokens mean a longer answer and a higher cost.',
+    'settings.sectionAgent': 'Agent and limits',
+    'settings.agentLimitsHint':
+        'Limits for a single request. If the agent hits one, it stops and '
+        'asks you to send a new message. This protects against loops and '
+        'unexpected charges.',
+    'settings.agentSteps': 'Tool steps',
+    'settings.agentTokens': 'Tokens per request',
+    'settings.agentCost': 'Cost per request',
     'settings.sectionPrompt': 'System instruction',
     'settings.prompt': 'Model instruction',
     'settings.promptOff': 'Off — the model gets no instructions',

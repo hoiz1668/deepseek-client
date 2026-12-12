@@ -853,6 +853,85 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ),
               ),
               const SizedBox(height: 20),
+              _SectionTitle(l10n.t('settings.sectionAgent')),
+              _Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        l10n.t('settings.agentSteps'),
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
+                      const SizedBox(height: 8),
+                      _AdaptiveChoiceGroup<int>(
+                        options: [
+                          for (final step in AppSettings.agentMaxStepsOptions)
+                            _AdaptiveChoice(step, '$step'),
+                        ],
+                        selected: settings.agentMaxSteps,
+                        onSelected: (value) {
+                          AppFeedback.selection();
+                          settings.setAgentMaxSteps(value);
+                        },
+                      ),
+                      const SizedBox(height: 14),
+                      Text(
+                        l10n.t('settings.agentTokens'),
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
+                      const SizedBox(height: 8),
+                      _AdaptiveChoiceGroup<int>(
+                        options: [
+                          for (final tokens
+                              in AppSettings.agentMaxTokensOptions)
+                            _AdaptiveChoice(
+                              tokens,
+                              tokens >= 1000000
+                                  ? '${tokens ~/ 1000000}M'
+                                  : '${tokens ~/ 1000}K',
+                            ),
+                        ],
+                        selected: settings.agentMaxTokens,
+                        onSelected: (value) {
+                          AppFeedback.selection();
+                          settings.setAgentMaxTokens(value);
+                        },
+                      ),
+                      const SizedBox(height: 14),
+                      Text(
+                        l10n.t('settings.agentCost'),
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
+                      const SizedBox(height: 8),
+                      _AdaptiveChoiceGroup<double>(
+                        options: [
+                          for (final cost in AppSettings.agentMaxCostOptions)
+                            _AdaptiveChoice(
+                              cost,
+                              '\$${cost.toStringAsFixed(2)}',
+                            ),
+                        ],
+                        selected: settings.agentMaxCostUsd,
+                        onSelected: (value) {
+                          AppFeedback.selection();
+                          settings.setAgentMaxCostUsd(value);
+                        },
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        l10n.t('settings.agentLimitsHint'),
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                          height: 1.4,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 20),
               _SectionTitle(l10n.t('settings.sectionPrompt')),
               _Card(
                 child: Column(

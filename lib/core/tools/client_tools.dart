@@ -1,6 +1,7 @@
 import '../../l10n/app_strings.dart';
 import '../storage/download_service.dart';
 import '../workspace/js_runner.dart';
+import '../workspace/run_history.dart';
 import '../workspace/workspace_service.dart';
 
 /// Описание клиентских функций, которые модель может попросить выполнить.
@@ -97,7 +98,8 @@ const List<Map<String, dynamic>> kClientTools = [
         'properties': {
           'path': {
             'type': 'string',
-            'description': 'Путь относительно корня workspace, например src/main.js',
+            'description':
+                'Путь относительно корня workspace, например src/main.js',
           },
         },
         'required': ['path'],
@@ -134,7 +136,10 @@ const List<Map<String, dynamic>> kClientTools = [
             'type': 'string',
             'description': 'Путь относительно корня workspace',
           },
-          'content': {'type': 'string', 'description': 'Полное содержимое файла'},
+          'content': {
+            'type': 'string',
+            'description': 'Полное содержимое файла',
+          },
         },
         'required': ['path', 'content'],
       },
@@ -256,7 +261,8 @@ const List<Map<String, dynamic>> kClientToolsEn = [
         'properties': {
           'path': {
             'type': 'string',
-            'description': 'Path relative to the workspace root, e.g. src/main.js',
+            'description':
+                'Path relative to the workspace root, e.g. src/main.js',
           },
         },
         'required': ['path'],
@@ -548,10 +554,7 @@ class ClientTools {
           );
         }
         if (content.isEmpty) {
-          return ToolExecution(
-            false,
-            AppStrings.current.t('tool.emptyFile'),
-          );
+          return ToolExecution(false, AppStrings.current.t('tool.emptyFile'));
         }
         try {
           await workspace.writeText(path, content);
@@ -594,9 +597,15 @@ class ClientTools {
         }
         try {
           final source = await workspace.readText(scriptPath);
-          final result = await JsRunner().run(
-            source,
-            filename: scriptPath,
+          final result = await JsRunner().run(source, filename: scriptPath);
+          RunHistory.instance.record(
+            path: scriptPath,
+            source: RunSource.agent,
+            ok: result.ok,
+            timedOut: result.timedOut,
+            duration: result.duration,
+            logs: result.logs,
+            error: result.error,
           );
           final logs = result.logs.isEmpty
               ? AppStrings.current.t('tool.workspaceNoOutput')

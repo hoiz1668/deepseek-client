@@ -9,6 +9,7 @@ import '../../app/widgets/adaptive_layout.dart';
 import '../../app/widgets/app_bottom_sheet.dart';
 import '../../core/feedback/app_feedback.dart';
 import '../../core/workspace/js_runner.dart';
+import '../../core/workspace/run_history.dart';
 import '../../core/workspace/workspace_service.dart';
 import '../../l10n/app_strings.dart';
 
@@ -58,11 +59,14 @@ class _WorkspaceScreenState extends ConsumerState<WorkspaceScreen> {
   Future<void> _openFile(String path) async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
-        builder: (_) => WorkspaceEditorScreen(workspace: _workspace, path: path),
+        builder: (_) =>
+            WorkspaceEditorScreen(workspace: _workspace, path: path),
       ),
     );
     if (mounted) _reload();
   }
+
+  Future<void> _openConsole() => _showRunConsole(context);
 
   Future<void> _rename(WorkspaceEntry entry) async {
     final l10n = context.l10n;
@@ -160,9 +164,8 @@ class _WorkspaceScreenState extends ConsumerState<WorkspaceScreen> {
 
   void _showError(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
@@ -173,6 +176,21 @@ class _WorkspaceScreenState extends ConsumerState<WorkspaceScreen> {
       appBar: AppBar(
         title: Text(l10n.t('workspace.title')),
         actions: [
+          IconButton(
+            tooltip: l10n.t('workspace.console'),
+            onPressed: _openConsole,
+            icon: AnimatedBuilder(
+              animation: RunHistory.instance,
+              builder: (context, _) {
+                final count = RunHistory.instance.records.length;
+                return Badge(
+                  isLabelVisible: count > 0,
+                  label: Text('$count'),
+                  child: const Icon(Icons.terminal),
+                );
+              },
+            ),
+          ),
           IconButton(
             tooltip: l10n.t('common.refresh'),
             onPressed: _reload,
@@ -407,10 +425,7 @@ class _WorkspaceEditorScreenState extends State<WorkspaceEditorScreen> {
   bool _dirty = false;
   bool _running = false;
 
-  static final _jsExtension = RegExp(
-    r'\.(js|mjs|cjs)$',
-    caseSensitive: false,
-  );
+  static final _jsExtension = RegExp(r'\.(js|mjs|cjs)$', caseSensitive: false);
 
   bool get _canRun => _jsExtension.hasMatch(widget.path);
 
@@ -477,6 +492,15 @@ class _WorkspaceEditorScreenState extends State<WorkspaceEditorScreen> {
       timeout: const Duration(seconds: 10),
       filename: widget.path,
     );
+    RunHistory.instance.record(
+      path: widget.path,
+      source: RunSource.editor,
+      ok: result.ok,
+      timedOut: result.timedOut,
+      duration: result.duration,
+      logs: result.logs,
+      error: result.error,
+    );
     if (!mounted) return;
     setState(() => _running = false);
     await showAppBottomSheet<void>(
@@ -512,9 +536,8 @@ class _WorkspaceEditorScreenState extends State<WorkspaceEditorScreen> {
 
   void _showError(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
@@ -547,6 +570,21 @@ class _WorkspaceEditorScreenState extends State<WorkspaceEditorScreen> {
             overflow: TextOverflow.ellipsis,
           ),
           actions: [
+            IconButton(
+              tooltip: l10n.t('workspace.console'),
+              onPressed: () => _showRunConsole(context),
+              icon: AnimatedBuilder(
+                animation: RunHistory.instance,
+                builder: (context, _) {
+                  final count = RunHistory.instance.records.length;
+                  return Badge(
+                    isLabelVisible: count > 0,
+                    label: Text('$count'),
+                    child: const Icon(Icons.terminal),
+                  );
+                },
+              ),
+            ),
             if (_canRun)
               IconButton(
                 tooltip: _running
@@ -657,7 +695,9 @@ class _RunOutputSheet extends StatelessWidget {
               Row(
                 children: [
                   Icon(
-                    result.ok ? Icons.check_circle_outline : Icons.error_outline,
+                    result.ok
+                        ? Icons.check_circle_outline
+                        : Icons.error_outline,
                     size: 20,
                     color: result.ok
                         ? theme.colorScheme.primary
@@ -736,6 +776,267 @@ class _RunOutputSheet extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+Future<void> _showRunConsole(BuildContext context) async {
+  await showAppBottomSheet<void>(
+    context: context,
+    builder: (_) => const _RunConsoleSheet(),
+  );
+}
+
+String _formatRunTime(DateTime value) {
+  String two(int number) => number.toString().padLeft(2, '0');
+  final local = value.toLocal();
+  return '${two(local.day)}.${two(local.month)} ${two(local.hour)}:'
+      '${two(local.minute)}';
+}
+
+/// Панель истории запусков JavaScript: ручных и агентных.
+class _RunConsoleSheet extends StatelessWidget {
+  const _RunConsoleSheet();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final l10n = context.l10n;
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 640),
+        child: SizedBox(
+          height: MediaQuery.sizeOf(context).height * 0.7,
+          child: AnimatedBuilder(
+            animation: RunHistory.instance,
+            builder: (context, _) {
+              final records = RunHistory.instance.records;
+              return Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(Icons.terminal, size: 20),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            l10n.t('workspace.console'),
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        if (records.isNotEmpty)
+                          TextButton.icon(
+                            onPressed: () {
+                              RunHistory.instance.clear();
+                              AppFeedback.selection();
+                            },
+                            icon: const Icon(Icons.delete_sweep_outlined),
+                            label: Text(l10n.t('workspace.consoleClear')),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Expanded(
+                      child: records.isEmpty
+                          ? Center(
+                              child: Padding(
+                                padding: const EdgeInsets.all(24),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.terminal,
+                                      size: 42,
+                                      color: theme.colorScheme.onSurfaceVariant,
+                                    ),
+                                    const SizedBox(height: 12),
+                                    Text(
+                                      l10n.t('workspace.consoleEmpty'),
+                                      textAlign: TextAlign.center,
+                                      style: theme.textTheme.titleMedium,
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      l10n.t('workspace.consoleEmptyHint'),
+                                      textAlign: TextAlign.center,
+                                      style: theme.textTheme.bodySmall
+                                          ?.copyWith(
+                                            color: theme
+                                                .colorScheme
+                                                .onSurfaceVariant,
+                                            height: 1.4,
+                                          ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            )
+                          : ListView.separated(
+                              itemCount: records.length,
+                              separatorBuilder: (_, _) =>
+                                  const Divider(height: 1),
+                              itemBuilder: (context, index) =>
+                                  _RunRecordTile(record: records[index]),
+                            ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RunRecordTile extends StatelessWidget {
+  const _RunRecordTile({required this.record});
+
+  final RunRecord record;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final l10n = context.l10n;
+    final status = record.timedOut
+        ? l10n.t('workspace.consoleTimedOut')
+        : record.ok
+        ? l10n.t('workspace.consoleOk')
+        : l10n.t('workspace.consoleFailed');
+    final source = record.source == RunSource.agent
+        ? l10n.t('workspace.consoleSourceAgent')
+        : l10n.t('workspace.consoleSourceEditor');
+    final color = record.ok
+        ? theme.colorScheme.primary
+        : theme.colorScheme.error;
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+      leading: Icon(
+        record.ok ? Icons.check_circle_outline : Icons.error_outline,
+        color: color,
+      ),
+      title: Text(
+        record.path,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: theme.textTheme.bodyMedium?.copyWith(fontFamily: 'monospace'),
+      ),
+      subtitle: Text(
+        '$status · $source · '
+        '${l10n.t('workspace.runDuration', {'ms': record.duration.inMilliseconds})}\n'
+        '${_formatRunTime(record.at)} · '
+        '${l10n.t('workspace.consoleLogs', {'count': record.logs.length})}',
+        style: theme.textTheme.bodySmall?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
+          height: 1.35,
+        ),
+      ),
+      isThreeLine: true,
+      trailing: const Icon(Icons.chevron_right, size: 20),
+      onTap: () => showDialog<void>(
+        context: context,
+        builder: (_) => _RunRecordDialog(record: record),
+      ),
+    );
+  }
+}
+
+class _RunRecordDialog extends StatelessWidget {
+  const _RunRecordDialog({required this.record});
+
+  final RunRecord record;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final l10n = context.l10n;
+    final status = record.timedOut
+        ? l10n.t('workspace.consoleTimedOut')
+        : record.ok
+        ? l10n.t('workspace.consoleOk')
+        : l10n.t('workspace.consoleFailed');
+    final source = record.source == RunSource.agent
+        ? l10n.t('workspace.consoleSourceAgent')
+        : l10n.t('workspace.consoleSourceEditor');
+    final logs = record.logs.isEmpty
+        ? l10n.t('workspace.runNoOutput')
+        : record.logs.join('\n');
+    return AlertDialog(
+      title: Text(
+        record.path,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: theme.textTheme.titleMedium?.copyWith(fontFamily: 'monospace'),
+      ),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 560),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                '$status · $source · '
+                '${l10n.t('workspace.runDuration', {'ms': record.duration.inMilliseconds})} · '
+                '${_formatRunTime(record.at)}',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: record.ok
+                      ? theme.colorScheme.primary
+                      : theme.colorScheme.error,
+                ),
+              ),
+              if (record.error != null) ...[
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.errorContainer.withValues(
+                      alpha: 0.5,
+                    ),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: SelectableText(
+                    record.error!,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      fontFamily: 'monospace',
+                      color: theme.colorScheme.onErrorContainer,
+                      height: 1.4,
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.surfaceContainerHighest.withValues(
+                    alpha: 0.4,
+                  ),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: SelectableText(
+                  logs,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    fontFamily: 'monospace',
+                    height: 1.4,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(l10n.t('common.close')),
+        ),
+      ],
     );
   }
 }
