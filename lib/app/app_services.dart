@@ -14,6 +14,7 @@ import '../core/storage/settings_controller.dart';
 import '../core/update/update_service.dart';
 import '../core/voice/tts_service.dart';
 import '../core/voice/voice_service.dart';
+import '../core/workspace/workspace_service.dart';
 
 class AppServices {
   AppServices({
@@ -28,6 +29,7 @@ class AppServices {
     required this.voice,
     required this.exporter,
     required this.deepSeekImporter,
+    required this.workspace,
   });
 
   final ChatRepository repository;
@@ -48,6 +50,7 @@ class AppServices {
   final VoiceService voice;
   final ChatExportService exporter;
   final DeepSeekImporter deepSeekImporter;
+  final WorkspaceService workspace;
 
   static Future<AppServices> create() async {
     final keyStore = KeyStore();
@@ -72,6 +75,7 @@ class AppServices {
       voice: VoiceService(),
       exporter: ChatExportService(repository),
       deepSeekImporter: DeepSeekImporter(repository),
+      workspace: WorkspaceService(),
     );
   }
 }

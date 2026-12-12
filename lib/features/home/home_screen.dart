@@ -22,6 +22,7 @@ import '../chats/chats_drawer.dart';
 import '../chats/stats_sheet.dart';
 import '../settings/settings_screen.dart';
 import '../status/api_status_indicator.dart';
+import '../workspace/workspace_screen.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
@@ -482,6 +483,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     );
   }
 
+  Future<void> _openWorkspace() async {
+    AppFeedback.selection();
+    FocusManager.instance.primaryFocus?.unfocus();
+    _scaffoldKey.currentState?.closeDrawer();
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const WorkspaceScreen()),
+    );
+  }
+
   Future<void> _openSettings() async {
     AppFeedback.light();
     FocusManager.instance.primaryFocus?.unfocus();
@@ -607,6 +617,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         onNewChat: _newChat,
         onSettings: _openSettings,
         onStats: _showStats,
+        onWorkspace: _openWorkspace,
         onRename: _rename,
         onDelete: _delete,
         onTogglePin: (conversation) => _chats.togglePin(conversation.id),

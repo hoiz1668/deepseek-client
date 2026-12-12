@@ -14,6 +14,7 @@ import 'package:ownkey/core/storage/settings_controller.dart';
 import 'package:ownkey/core/update/update_service.dart';
 import 'package:ownkey/core/voice/tts_service.dart';
 import 'package:ownkey/core/voice/voice_service.dart';
+import 'package:ownkey/core/workspace/workspace_service.dart';
 import 'package:ownkey/features/chat/chat_controller.dart';
 import 'package:ownkey/features/chat/chat_screen.dart';
 import 'package:ownkey/l10n/app_strings.dart';
@@ -207,6 +208,7 @@ _pumpChat(WidgetTester tester, {int count = 400}) async {
     voice: _FakeVoice(),
     exporter: _FakeExporter(),
     deepSeekImporter: _FakeImporter(),
+    workspace: WorkspaceService(),
   );
   final last = all.last;
   final controller = ChatController(
