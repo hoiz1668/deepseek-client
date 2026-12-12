@@ -12,6 +12,7 @@ import '../../core/workspace/run_history.dart';
 import '../../core/workspace/script_runner.dart';
 import '../../core/workspace/workspace_service.dart';
 import '../../l10n/app_strings.dart';
+import 'interactive_run_screen.dart';
 
 /// Локальная рабочая область Ownkey: файлы проекта и простой редактор.
 class WorkspaceScreen extends ConsumerStatefulWidget {
@@ -136,6 +137,9 @@ class _WorkspaceScreenState extends ConsumerState<WorkspaceScreen> {
         content: TextField(
           controller: controller,
           autofocus: true,
+          textCapitalization: TextCapitalization.none,
+          autocorrect: false,
+          enableSuggestions: false,
           decoration: InputDecoration(hintText: hint),
           onSubmitted: (value) {
             if (value.trim().isNotEmpty) Navigator.pop(context, value.trim());
@@ -496,28 +500,22 @@ class _WorkspaceEditorScreenState extends State<WorkspaceEditorScreen> {
     setState(() => _running = true);
     try {
       final root = await widget.workspace.root();
-      final result = await ScriptRunnerRegistry.run(
+      final session = await ScriptRunnerRegistry.startSession(
         _controller.text,
         path: widget.path,
         workingDirectory: root.path,
-        timeout: const Duration(seconds: 10),
       );
-      RunHistory.instance.record(
-        path: widget.path,
-        source: RunSource.editor,
-        language: language.label,
-        ok: result.ok,
-        timedOut: result.timedOut,
-        duration: result.duration,
-        logs: result.logs,
-        error: result.error,
+      if (!mounted) {
+        await session.stop();
+        return;
+      }
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => InteractiveRunScreen(session: session),
+        ),
       );
       if (!mounted) return;
       setState(() => _running = false);
-      await showAppBottomSheet<void>(
-        context: context,
-        builder: (context) => _RunOutputSheet(result: result),
-      );
     } catch (error) {
       if (!mounted) return;
       setState(() => _running = false);
@@ -661,6 +659,7 @@ class _WorkspaceEditorScreenState extends State<WorkspaceEditorScreen> {
                       minLines: null,
                       textAlignVertical: TextAlignVertical.top,
                       keyboardType: TextInputType.multiline,
+                      textCapitalization: TextCapitalization.none,
                       autocorrect: false,
                       enableSuggestions: false,
                       style: theme.textTheme.bodyMedium?.copyWith(
@@ -679,117 +678,6 @@ class _WorkspaceEditorScreenState extends State<WorkspaceEditorScreen> {
                       ],
                     ),
                   ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _RunOutputSheet extends StatelessWidget {
-  const _RunOutputSheet({required this.result});
-
-  final ScriptRunResult result;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final l10n = context.l10n;
-    final logs = result.logs.isEmpty
-        ? l10n.t('workspace.runNoOutput')
-        : result.logs.join('\n');
-    final error = result.error;
-    return SafeArea(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 560),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Icon(
-                    result.ok
-                        ? Icons.check_circle_outline
-                        : Icons.error_outline,
-                    size: 20,
-                    color: result.ok
-                        ? theme.colorScheme.primary
-                        : theme.colorScheme.error,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      '${l10n.t('workspace.runResult')} · '
-                      '${result.language.label}',
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                  Text(
-                    l10n.t('workspace.runDuration', {
-                      'ms': result.duration.inMilliseconds,
-                    }),
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              if (error != null) ...[
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.errorContainer.withValues(
-                      alpha: 0.5,
-                    ),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: SelectableText(
-                    error,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      fontFamily: 'monospace',
-                      color: theme.colorScheme.onErrorContainer,
-                      height: 1.4,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 10),
-              ],
-              Container(
-                width: double.infinity,
-                constraints: const BoxConstraints(maxHeight: 320),
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.surfaceContainerHighest.withValues(
-                    alpha: 0.4,
-                  ),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: SingleChildScrollView(
-                  child: SelectableText(
-                    logs,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      fontFamily: 'monospace',
-                      height: 1.4,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  child: Text(l10n.t('common.close')),
-                ),
-              ),
-            ],
           ),
         ),
       ),
@@ -922,6 +810,8 @@ class _RunRecordTile extends StatelessWidget {
     final l10n = context.l10n;
     final status = record.timedOut
         ? l10n.t('workspace.consoleTimedOut')
+        : record.stopped
+        ? l10n.t('workspace.consoleStopped')
         : record.ok
         ? l10n.t('workspace.consoleOk')
         : l10n.t('workspace.consoleFailed');
@@ -974,6 +864,8 @@ class _RunRecordDialog extends StatelessWidget {
     final l10n = context.l10n;
     final status = record.timedOut
         ? l10n.t('workspace.consoleTimedOut')
+        : record.stopped
+        ? l10n.t('workspace.consoleStopped')
         : record.ok
         ? l10n.t('workspace.consoleOk')
         : l10n.t('workspace.consoleFailed');

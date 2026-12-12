@@ -26,6 +26,17 @@ void main() {
     expect(result.logs, ['lua\t42']);
   });
 
+  test('Lua читает стандартный ввод через io.read', () async {
+    final result = await LuaRunner().run(
+      'local name = io.read()\nprint("hello", name)',
+      filename: 'stdin.lua',
+      standardInput: 'world\n',
+      timeout: const Duration(seconds: 5),
+    );
+    expect(result.ok, isTrue);
+    expect(result.logs, ['hello\tworld']);
+  });
+
   test('Lua возвращает ошибку выполнения', () async {
     final result = await LuaRunner().run(
       'error("boom")',
@@ -53,12 +64,35 @@ void main() {
       resultPath: 'C:\\data\\result.json',
       filename: 'main.py',
       workingDirectory: 'C:\\data\\workspace',
+      standardInput: '42\n',
       timeout: const Duration(seconds: 10),
     );
     expect(wrapper, contains('_timeout_ms = 10000'));
     expect(wrapper, contains('os.chdir(_working_directory)'));
     expect(wrapper, contains('PyThreadState_SetAsyncExc'));
     expect(wrapper, contains('"logs": _lines'));
+    expect(wrapper, contains('_stdin = "42\\n"'));
+    expect(wrapper, contains('sys.stdin = io.StringIO(_stdin)'));
     expect(wrapper, isNot(contains('_code = """')));
+  });
+
+  test('интерактивная Python-обёртка использует файловый stdin', () {
+    final wrapper = buildPythonSessionWrapper(
+      source: 'name = input()\nprint(name)',
+      resultPath: 'C:\\data\\result.json',
+      inputPath: 'C:\\data\\stdin.log',
+      outputPath: 'C:\\data\\out.log',
+      stopPath: 'C:\\data\\stop.flag',
+      eofPath: 'C:\\data\\eof.flag',
+      filename: 'main.py',
+      workingDirectory: 'C:\\data\\workspace',
+      maxDuration: const Duration(minutes: 5),
+    );
+    expect(wrapper, contains('class _Input(io.TextIOBase)'));
+    expect(wrapper, contains('sys.stdin = _Input(_input_path)'));
+    expect(wrapper, contains('sys.stdout = _console'));
+    expect(wrapper, contains('_max_seconds = 300'));
+    expect(wrapper, contains('_stop_path'));
+    expect(wrapper, contains('"stopped": _stopped'));
   });
 }

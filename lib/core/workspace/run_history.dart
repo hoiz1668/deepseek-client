@@ -13,6 +13,7 @@ class RunRecord {
     required this.ok,
     required this.timedOut,
     required this.duration,
+    this.stopped = false,
     this.language = 'JavaScript',
     this.logs = const [],
     this.error,
@@ -25,6 +26,7 @@ class RunRecord {
   final DateTime at;
   final bool ok;
   final bool timedOut;
+  final bool stopped;
   final Duration duration;
   final List<String> logs;
   final String? error;
@@ -55,6 +57,7 @@ class RunHistory extends ChangeNotifier {
     required bool ok,
     required bool timedOut,
     required Duration duration,
+    bool stopped = false,
     String language = 'JavaScript',
     List<String> logs = const [],
     String? error,
@@ -68,6 +71,7 @@ class RunHistory extends ChangeNotifier {
         at: DateTime.now(),
         ok: ok,
         timedOut: timedOut,
+        stopped: stopped,
         duration: duration,
         language: language,
         logs: List.unmodifiable(logs),

@@ -45,6 +45,10 @@ A Flutter client that talks to `api.deepseek.com` directly. No account with us, 
   file browser, editor and run console. The agent can list, search, read, write
   and run files, always with explicit confirmation; writes show a diff and runs
   show the source.
+- **Interactive run console**: output streams while the program runs, and the
+  input bar sends lines to stdin. Python `input()`, JavaScript
+  `readLine()`/`prompt()` and Lua `io.read()` all work; a Stop button ends the
+  program.
 - **Three local runtimes**: JavaScript via QuickJS, Python 3.14 via an embedded
   CPython, and Lua 5.3 in pure Dart. Every run has a timeout and captured
   output; Python also returns tracebacks and runs inside the workspace folder.
@@ -159,8 +163,8 @@ The release workflow expects these repository secrets:
 Every release is built by GitHub Actions and signed with the same release certificate. The certificate SHA-256 fingerprint is `31e73eb58536b1440284e44121116647600812e6260525e916652af9c249042f`. See [docs/SIGNING.md](docs/SIGNING.md) for the full verification steps and safety rules.
 
 ```bash
-apksigner verify --print-certs ownkey-v3.1.1.apk
-sha256sum ownkey-v3.1.1.apk
+apksigner verify --print-certs ownkey-v3.1.2.apk
+sha256sum ownkey-v3.1.2.apk
 ```
 
 Download APKs only from [GitHub Releases](https://github.com/hoiz1668/deepseek-client/releases/latest). Do not install builds from mirrors or file-sharing sites.

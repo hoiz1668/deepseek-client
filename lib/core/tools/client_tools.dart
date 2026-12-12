@@ -153,6 +153,7 @@ const List<Map<String, dynamic>> kClientTools = [
           'Запускает скрипт из локальной рабочей области и возвращает вывод, '
           'ошибки и время выполнения. Поддерживаются .js/.mjs/.cjs '
           '(QuickJS), .py (встроенный Python) и .lua (Lua 5.3). '
+          'Если программе нужен ввод, передай строки в input. '
           'Пользователь должен подтвердить запуск.',
       'parameters': {
         'type': 'object',
@@ -160,6 +161,12 @@ const List<Map<String, dynamic>> kClientTools = [
           'path': {
             'type': 'string',
             'description': 'Путь к JS-файлу, например src/main.js',
+          },
+          'input': {
+            'type': 'string',
+            'description':
+                'Необязательный стандартный ввод: строки через перевод '
+                'строки. После последней строки ввод закрывается (EOF).',
           },
         },
         'required': ['path'],
@@ -312,14 +319,20 @@ const List<Map<String, dynamic>> kClientToolsEn = [
       'description':
           'Runs a script from the local workspace and returns its output, '
           'errors and execution time. Supports .js/.mjs/.cjs (QuickJS), '
-          '.py (embedded Python) and .lua (Lua 5.3). The user must approve '
-          'the run.',
+          '.py (embedded Python) and .lua (Lua 5.3). If the program needs '
+          'input, pass lines in input. The user must approve the run.',
       'parameters': {
         'type': 'object',
         'properties': {
           'path': {
             'type': 'string',
             'description': 'Path to a JS file, e.g. src/main.js',
+          },
+          'input': {
+            'type': 'string',
+            'description':
+                'Optional stdin text, one line per input. Stdin is closed '
+                '(EOF) after the last line.',
           },
         },
         'required': ['path'],
@@ -600,10 +613,12 @@ class ClientTools {
         try {
           final source = await workspace.readText(scriptPath);
           final root = await workspace.root();
+          final input = arguments['input'];
           final result = await ScriptRunnerRegistry.run(
             source,
             path: scriptPath,
             workingDirectory: root.path,
+            standardInput: input is String ? input : null,
           );
           RunHistory.instance.record(
             path: scriptPath,
