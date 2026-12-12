@@ -161,6 +161,15 @@ const Map<String, Map<String, String>> _strings = {
     'chat.cost': 'Стоимость',
     'chat.usage': 'Расход по чату',
     'chat.usageAllBranches': 'Учитываются все ветки диалога.',
+    'stats.title': 'Общая статистика',
+    'stats.subtitle':
+        'Расход токенов и денег по всем чатам на этом устройстве.',
+    'stats.open': 'Статистика расхода',
+    'stats.chats': 'Чатов с ответами',
+    'stats.responses': 'Ответов',
+    'stats.byModel': 'По моделям',
+    'stats.empty': 'Пока нет данных о расходе.',
+    'stats.loadFailed': 'Не удалось посчитать статистику.',
     'chat.welcomeTitle': 'Чем помочь?',
     'chat.thinkingOn':
         'DeepThink включён — модель сначала подумает, потом ответит',
@@ -192,6 +201,8 @@ const Map<String, Map<String, String>> _strings = {
     'chat.effortMax': 'Максимальная — глубже',
     'chat.imageUsesFlash':
         'Для изображений в этом запросе будет использован DeepSeek V4.1 Flash.',
+    'chat.searchUsesFlash':
+        'Для веб-поиска в этом запросе будет использован DeepSeek V4.1 Flash.',
     'chat.voiceRationale':
         'Для голосового ввода нужен доступ к микрофону. Аудио обрабатывает '
         'системный сервис распознавания речи; на некоторых устройствах он может '
@@ -749,6 +760,14 @@ const Map<String, Map<String, String>> _strings = {
     'chat.cost': 'Cost',
     'chat.usage': 'Chat usage',
     'chat.usageAllBranches': 'Includes all conversation branches.',
+    'stats.title': 'Overall usage',
+    'stats.subtitle': 'Tokens and money spent across all chats on this device.',
+    'stats.open': 'Usage stats',
+    'stats.chats': 'Chats with answers',
+    'stats.responses': 'Answers',
+    'stats.byModel': 'By model',
+    'stats.empty': 'No usage data yet.',
+    'stats.loadFailed': "Couldn't calculate the stats.",
     'chat.welcomeTitle': 'How can I help?',
     'chat.thinkingOn': 'DeepThink is on — the model thinks before answering',
     'chat.thinkingOff': 'DeepThink is off — fast answers without reasoning',
@@ -779,6 +798,8 @@ const Map<String, Map<String, String>> _strings = {
     'chat.effortMax': 'Max — deeper',
     'chat.imageUsesFlash':
         'Images in this request will use DeepSeek V4.1 Flash.',
+    'chat.searchUsesFlash':
+        'Web search in this request will use DeepSeek V4.1 Flash.',
     'chat.voiceRationale':
         'Voice input needs microphone access. Audio is handled by the system '
         'speech recognition service; on some devices it may use the cloud.',

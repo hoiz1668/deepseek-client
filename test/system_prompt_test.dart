@@ -39,18 +39,18 @@ void main() {
       expect(tools, isNot(contains('get_current_time')));
     });
 
-    test('веб-поиск и локальные инструменты перечислены вместе', () {
+    test('веб-поиск заменяет локальные инструменты в одном запросе', () {
       final tools = describeAvailableTools(localTools: true, webSearch: true);
 
       expect(tools, contains('deepseek_web_search'));
       expect(tools, contains('deepseek_read_url'));
-      expect(tools, contains('get_current_time'));
-      expect(tools, contains('calculate'));
-      expect(tools, contains('read_local_file'));
-      expect(tools, contains('save_file'));
-      // Раньше здесь была строка о недоступности локальных инструментов.
-      expect(tools, isNot(contains('недоступны')));
-      expect(tools, isNot(contains('unavailable')));
+      expect(tools, isNot(contains('get_current_time')));
+      expect(tools, isNot(contains('calculate')));
+      expect(tools, isNot(contains('read_local_file')));
+      expect(tools, isNot(contains('save_file')));
+      // DeepSeek отклоняет поиск и функции в одном запросе — промт должен
+      // честно предупредить об этом.
+      expect(tools, contains('недоступны'));
     });
 
     test('честно сообщает об отключённых инструментах', () {

@@ -17,6 +17,7 @@ class ChatsDrawer extends StatefulWidget {
     required this.onSelect,
     required this.onNewChat,
     required this.onSettings,
+    required this.onStats,
     required this.onRename,
     required this.onDelete,
     required this.onTogglePin,
@@ -32,6 +33,7 @@ class ChatsDrawer extends StatefulWidget {
   final ValueChanged<String> onSelect;
   final VoidCallback onNewChat;
   final VoidCallback onSettings;
+  final VoidCallback onStats;
   final Future<void> Function(Conversation conversation, String title) onRename;
   final Future<void> Function(Conversation conversation) onDelete;
   final Future<void> Function(Conversation conversation) onTogglePin;
@@ -51,6 +53,7 @@ class _ChatsDrawerState extends State<ChatsDrawer> {
   ValueChanged<String> get onSelect => widget.onSelect;
   VoidCallback get onNewChat => widget.onNewChat;
   VoidCallback get onSettings => widget.onSettings;
+  VoidCallback get onStats => widget.onStats;
   Future<void> Function(Conversation, String) get onRename => widget.onRename;
   Future<void> Function(Conversation) get onDelete => widget.onDelete;
   Future<void> Function(Conversation) get onTogglePin => widget.onTogglePin;
@@ -379,6 +382,15 @@ class _ChatsDrawerState extends State<ChatsDrawer> {
                   ),
           ),
           Divider(height: 1, color: theme.dividerColor),
+          ListTile(
+            dense: true,
+            leading: Icon(Icons.insights_outlined, size: 18, color: muted),
+            title: Text(
+              l10n.t('stats.open'),
+              style: theme.textTheme.bodySmall?.copyWith(color: muted),
+            ),
+            onTap: onStats,
+          ),
           ListTile(
             dense: true,
             leading: Icon(Icons.key_outlined, size: 18, color: muted),

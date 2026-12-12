@@ -20,7 +20,7 @@ class _CapturingClient extends http.BaseClient {
 }
 
 void main() {
-  test('веб-поиск и клиентские инструменты уходят в одном запросе', () async {
+  test('веб-поиск и клиентские инструменты не смешиваются в запросе', () async {
     final client = _CapturingClient();
     final api = DeepSeekApi(clientFactory: () => client);
 
@@ -46,18 +46,16 @@ void main() {
     final tools = (payload['tools'] as List).cast<Map<String, dynamic>>();
 
     expect(
-      tools.any((tool) => tool['name'] == 'deepseek_web_search'),
+      tools.any((tool) => tool['type'] == 'deepseek_web_search'),
       isTrue,
       reason: 'серверный веб-поиск должен остаться',
     );
     expect(
-      tools.any(
-        (tool) =>
-            tool['type'] == 'function' &&
-            (tool['function'] as Map)['name'] == 'calculate',
-      ),
-      isTrue,
-      reason: 'локальные функции должны отправляться вместе с поиском',
+      tools.any((tool) => tool['type'] == 'function'),
+      isFalse,
+      reason:
+          'DeepSeek отклоняет веб-поиск вместе с function-calling '
+          'инструментами',
     );
   });
 

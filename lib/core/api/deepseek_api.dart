@@ -405,6 +405,17 @@ class DeepSeekApi {
   }
 
   static Map<String, dynamic> _payload(ChatTurnRequest request) {
+    // DeepSeek API отклоняет запрос (400), если серверный веб-поиск объявлен
+    // вместе с function-calling инструментами: «other tools cannot be used
+    // together with deepseek_web_search...». Поэтому режимы взаимоисключающие:
+    // при включённом поиске отправляем только серверные инструменты.
+    final tools = <Map<String, dynamic>>[
+      if (request.webSearch) ...[
+        {'type': 'deepseek_web_search'},
+        {'type': 'deepseek_read_url'},
+      ] else
+        ...request.tools,
+    ];
     return {
       'model': request.model,
       'messages': request.messages,
@@ -413,14 +424,7 @@ class DeepSeekApi {
       'max_tokens': request.maxTokens,
       'thinking': {'type': request.thinking ? 'enabled' : 'disabled'},
       if (request.thinking) 'reasoning_effort': request.effort,
-      if (request.webSearch || request.tools.isNotEmpty)
-        'tools': [
-          if (request.webSearch) ...[
-            {'type': 'deepseek_web_search', 'name': 'deepseek_web_search'},
-            {'type': 'deepseek_read_url', 'name': 'deepseek_read_url'},
-          ],
-          ...request.tools,
-        ],
+      if (tools.isNotEmpty) 'tools': tools,
     };
   }
 

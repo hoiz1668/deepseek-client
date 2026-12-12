@@ -155,4 +155,58 @@ void main() {
     expect(watch.elapsed, lessThan(const Duration(seconds: 2)));
     debugPrint('sqlite page 300 of 5000: ${watch.elapsedMilliseconds} ms');
   });
+
+  test('общая статистика суммирует расход всех чатов и моделей', () async {
+    await repository.saveConversation(_conversation());
+    await repository.saveConversation(
+      _conversation(id: 'db-chat-2', title: 'Second'),
+    );
+    Future<void> save(
+      String conversationId,
+      int seq,
+      TokenUsage usage,
+    ) async {
+      await repository.saveMessage(
+        ChatMessage(
+          id: '$conversationId-$seq',
+          conversationId: conversationId,
+          seq: seq,
+          role: MessageRole.assistant,
+          createdAt: DateTime.utc(2026, 1, 1),
+          usage: usage,
+        ),
+      );
+    }
+
+    await save(
+      _conversationId,
+      0,
+      const TokenUsage(
+        totalTokens: 100,
+        promptTokens: 80,
+        completionTokens: 20,
+        costUsd: 0.001,
+        model: 'deepseek-flash',
+      ),
+    );
+    await save(
+      'db-chat-2',
+      0,
+      const TokenUsage(
+        totalTokens: 300,
+        promptTokens: 200,
+        completionTokens: 100,
+        costUsd: 0.02,
+        model: 'deepseek-v4-pro',
+      ),
+    );
+
+    final usage = await repository.globalUsage();
+    expect(usage.total.tokens, 400);
+    expect(usage.total.responses, 2);
+    expect(usage.total.costUsd, closeTo(0.021, 1e-9));
+    expect(usage.chats, 2);
+    expect(usage.byModel['deepseek-flash']?.tokens, 100);
+    expect(usage.byModel['deepseek-v4-pro']?.tokens, 300);
+  });
 }

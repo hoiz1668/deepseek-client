@@ -19,6 +19,7 @@ import '../chat/widgets/usage_sheet.dart';
 import '../update/update_dialog.dart';
 import '../chats/chats_controller.dart';
 import '../chats/chats_drawer.dart';
+import '../chats/stats_sheet.dart';
 import '../settings/settings_screen.dart';
 import '../status/api_status_indicator.dart';
 
@@ -468,6 +469,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     );
   }
 
+  Future<void> _showStats() async {
+    AppFeedback.selection();
+    FocusManager.instance.primaryFocus?.unfocus();
+    _scaffoldKey.currentState?.closeDrawer();
+    await showAppBottomSheet<void>(
+      context: context,
+      builder: (context) => StatsSheet(
+        repository: _services.repository,
+        settings: _services.settings,
+      ),
+    );
+  }
+
   Future<void> _openSettings() async {
     AppFeedback.light();
     FocusManager.instance.primaryFocus?.unfocus();
@@ -592,6 +606,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         },
         onNewChat: _newChat,
         onSettings: _openSettings,
+        onStats: _showStats,
         onRename: _rename,
         onDelete: _delete,
         onTogglePin: (conversation) => _chats.togglePin(conversation.id),

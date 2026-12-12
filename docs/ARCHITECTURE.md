@@ -188,14 +188,21 @@ settings(
   "thinking": {"type": "enabled"},
   "reasoning_effort": "high",
   "max_tokens": 8192,
-  "tools": [{"type":"deepseek_web_search","name":"deepseek_web_search"},
-            {"type":"deepseek_read_url","name":"deepseek_read_url"}],
+  "tools": [{"type":"deepseek_web_search"},
+            {"type":"deepseek_read_url"}],
   "safety_check": {"level": "high"},
   "title": {"enabled": true}
 }
 ```
 
 `tools`/`safety_check`/`title` подставляются условно, по тумблерам и настройкам.
+
+Серверный веб-поиск и function-calling инструменты **нельзя** объявлять в одном
+запросе: DeepSeek отвечает `400` («other tools cannot be used together with
+`deepseek_web_search`»). Поэтому при включённом поиске уходят только
+`deepseek_web_search`/`deepseek_read_url`, а локальные инструменты (время,
+калькулятор, файлы) временно недоступны. Веб-поиск доступен только на модели
+`deepseek-flash`.
 
 ### Выбор протокола
 Официальный демо-клиент работает через Anthropic-совместимый `/anthropic/v1/messages`. Мы берём **Chat Completions**: он проще по SSE, лучше документирован и совпадает с форматом OpenAI, а все нужные расширения (`thinking`, `server_tool_calls`, `annotations`, `title`) в нём поддержаны. Если позже понадобится стриминг блоков «как в оригинале» (thinking/search/text приходят отдельными блоками), можно добавить Messages-адаптер — модель данных от этого не меняется.

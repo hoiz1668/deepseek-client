@@ -1245,12 +1245,14 @@ class ChatController extends ChangeNotifier {
           break;
         }
       }
-      // Pro не принимает изображения. Flash используется только для запроса,
-      // в котором есть изображение; модель чата при этом не меняется.
+      // Pro не принимает изображения, а серверный веб-поиск доступен только
+      // на Flash. Модель чата при этом не меняется: переключение касается
+      // только текущего запроса.
       final hasImage =
           currentUser?.attachments.any((attachment) => attachment.isImage) ??
           false;
-      final requestModel = hasImage && conversation.model != 'deepseek-flash'
+      final needsFlash = hasImage || conversation.webSearch;
+      final requestModel = needsFlash && conversation.model != 'deepseek-flash'
           ? 'deepseek-flash'
           : conversation.model;
 
@@ -1260,6 +1262,9 @@ class ChatController extends ChangeNotifier {
           _toApiMessages(
             message,
             includeImages: requestModel == 'deepseek-flash',
+            // В режиме поиска function-calling инструменты не отправляются,
+            // поэтому и историю вызовов функций передавать не нужно.
+            includeFunctionTools: !conversation.webSearch,
           ),
         );
       }
@@ -1267,12 +1272,13 @@ class ChatController extends ChangeNotifier {
       // Системный промт отправляется в каждом запросе: API не помнит
       // предыдущих раундов. Список инструментов подставляется по текущим
       // настройкам и режиму веб-поиска.
+      final localToolsActive = _toolsActive && !conversation.webSearch;
       final systemPrompt = renderSystemPrompt(
         template: effectiveSystemPrompt(
           settings.systemPrompt,
           AppStrings.current.locale.languageCode,
         ),
-        localTools: _toolsActive,
+        localTools: localToolsActive,
         webSearch: conversation.webSearch,
         languageCode: AppStrings.current.locale.languageCode,
       );
@@ -1302,7 +1308,7 @@ class ChatController extends ChangeNotifier {
           thinking: conversation.thinking,
           effort: conversation.effort,
           webSearch: conversation.webSearch,
-          tools: _toolsActive
+          tools: localToolsActive
               ? clientToolsFor(AppStrings.current.locale.languageCode)
               : const [],
           messages: payload,
@@ -1498,9 +1504,20 @@ class ChatController extends ChangeNotifier {
   List<Map<String, dynamic>> _toApiMessages(
     ChatMessage message, {
     bool includeImages = true,
+    bool includeFunctionTools = true,
   }) {
     if (message.role == MessageRole.assistant) {
-      final calls = message.functionCalls;
+      final calls = includeFunctionTools
+          ? message.functionCalls
+          : const <Map<String, dynamic>>[];
+      // Сообщение могло состоять только из вызова функции. Если функции
+      // сейчас не отправляются, такая пустая реплика не нужна и может
+      // сломать валидацию истории.
+      if (!includeFunctionTools &&
+          message.content.isEmpty &&
+          message.blocksJson == null) {
+        return const [];
+      }
       final map = <String, dynamic>{
         'role': 'assistant',
         'content': message.content.isEmpty && calls.isNotEmpty
@@ -1536,7 +1553,9 @@ class ChatController extends ChangeNotifier {
         ];
       }
       final result = <Map<String, dynamic>>[map];
-      final results = message.toolResults;
+      final results = includeFunctionTools
+          ? message.toolResults
+          : const <Map<String, dynamic>>[];
       for (final toolResult in results) {
         result.add({
           'role': 'tool',

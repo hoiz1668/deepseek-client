@@ -5,6 +5,49 @@ import 'package:flutter/foundation.dart';
 import '../models/models.dart';
 import 'app_database.dart';
 
+/// Суммарный расход по одной модели или по всей истории.
+class UsageBreakdown {
+  const UsageBreakdown({
+    this.tokens = 0,
+    this.promptTokens = 0,
+    this.completionTokens = 0,
+    this.cacheHitTokens = 0,
+    this.costUsd = 0,
+    this.responses = 0,
+  });
+
+  final int tokens;
+  final int promptTokens;
+  final int completionTokens;
+  final int cacheHitTokens;
+  final double costUsd;
+  final int responses;
+
+  bool get isEmpty => responses == 0;
+}
+
+/// Общий расход за всё время: по всем чатам и моделям.
+class GlobalUsage {
+  const GlobalUsage({
+    this.total = const UsageBreakdown(),
+    this.chats = 0,
+    this.byModel = const {},
+  });
+
+  final UsageBreakdown total;
+
+  /// Сколько чатов содержит хотя бы один оплаченный ответ.
+  final int chats;
+
+  /// Разбивка по моделям, ключ — реальный id модели.
+  final Map<String, UsageBreakdown> byModel;
+
+  bool get isEmpty => total.isEmpty;
+
+  GlobalUsage withChats(int value) =>
+      GlobalUsage(total: total, chats: value, byModel: byModel);
+}
+
 class ChatRepository {
   ChatRepository(this._db);
 
@@ -341,6 +384,60 @@ class ChatRepository {
     ];
     if (raw.isEmpty) return (tokens: 0, cost: 0.0);
     return compute(_sumUsageTotals, raw);
+  }
+
+  /// Общий расход по всей истории. Разбор usage_json уводим в изолят:
+  /// на больших архивах это тысячи строк, и UI-поток не должен ждать.
+  Future<GlobalUsage> globalUsage() async {
+    final rows = await _db.db.query(
+      'messages',
+      columns: ['usage_json'],
+      where: "COALESCE(usage_json, '') <> ''",
+    );
+    final raw = <String>[
+      for (final row in rows)
+        if (row['usage_json'] case final String value when value.isNotEmpty)
+          value,
+    ];
+    final chatsRows = await _db.db.rawQuery(
+      "SELECT COUNT(DISTINCT conversation_id) AS chats FROM messages "
+      "WHERE COALESCE(usage_json, '') <> ''",
+    );
+    final chats = chatsRows.first['chats'] as int? ?? 0;
+    if (raw.isEmpty) return GlobalUsage(chats: chats);
+    final usage = await compute(_sumGlobalUsage, raw);
+    return usage.withChats(chats);
+  }
+
+  static GlobalUsage _sumGlobalUsage(List<String> raw) {
+    var total = const UsageBreakdown();
+    final byModel = <String, UsageBreakdown>{};
+    for (final value in raw) {
+      try {
+        final usage = TokenUsage.tryParse(jsonDecode(value));
+        if (usage == null) continue;
+        total = _addUsage(total, usage);
+        final model = usage.model.isEmpty ? 'unknown' : usage.model;
+        byModel[model] = _addUsage(
+          byModel[model] ?? const UsageBreakdown(),
+          usage,
+        );
+      } catch (_) {
+        // Повреждённая строка не должна ломать счётчик.
+      }
+    }
+    return GlobalUsage(total: total, byModel: byModel);
+  }
+
+  static UsageBreakdown _addUsage(UsageBreakdown sum, TokenUsage usage) {
+    return UsageBreakdown(
+      tokens: sum.tokens + usage.totalTokens,
+      promptTokens: sum.promptTokens + usage.promptTokens,
+      completionTokens: sum.completionTokens + usage.completionTokens,
+      cacheHitTokens: sum.cacheHitTokens + usage.cacheHitTokens,
+      costUsd: sum.costUsd + usage.costUsd,
+      responses: sum.responses + 1,
+    );
   }
 
   static ({int tokens, double cost}) _sumUsageTotals(List<String> raw) {

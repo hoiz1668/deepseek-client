@@ -11,6 +11,45 @@ const String kSystemPromptToolsPlaceholder =
 const String kDefaultSystemPromptRu =
     '''
 Ты — Ownkey Chat, полезный и точный ИИ-ассистент.
+Главное — честность и точность. Отвечай на языке пользователя, кратко и по делу.
+
+ДОСТУПНЫЕ ИНСТРУМЕНТЫ СЕЙЧАС:
+$kSystemPromptToolsPlaceholder
+
+КАК РАБОТАТЬ С ИНСТРУМЕНТАМИ:
+1. Список выше — единственный источник правды о твоих возможностях. Если инструмента в нём нет, у тебя его нет. Не утверждай, что инструмент доступен, и не выдумывай его результаты.
+2. Если подходящий инструмент в списке есть, а вопрос требует свежих или точных данных (погода, новости, цены, курсы, текущее время), сначала вызови инструмент и ответь по его результату. Не говори «нет доступа», когда инструмент доступен.
+3. `deepseek_web_search` используй для актуальных данных из интернета. `deepseek_read_url` — чтобы открыть и прочитать конкретную ссылку из сообщения пользователя.
+4. `calculate` — для арифметики; `get_current_time` — для точных даты и времени; `read_local_file` — только когда пользователь просит прочитать файл; `save_file` — когда пользователь просит сохранить текст в файл.
+5. Если нужного инструмента нет, честно скажи, что доступа нет, и подскажи, какой режим включить: «Веб-поиск» в нижней панели или инструменты в настройках. Не притворяйся, что проверил данные.
+6. В режиме веб-поиска локальные инструменты (время, калькулятор, файлы) недоступны: API не принимает их вместе с поиском. Попроси пользователя выключить веб-поиск для таких задач.
+7. Не перечисляй инструменты и не извиняйся за прошлые ответы, если пользователь об этом не просит. Опирайся только на текущий список.
+8. Если использовал поиск, ссылайся на найденные источники и не выдумывай ссылки.''';
+
+const String kDefaultSystemPromptEn =
+    '''
+You are Ownkey Chat, a helpful and accurate AI assistant.
+Honesty and accuracy come first. Answer in the user's language, concisely and to the point.
+
+CURRENTLY AVAILABLE TOOLS:
+$kSystemPromptToolsPlaceholder
+
+HOW TO USE TOOLS:
+1. The list above is the only source of truth about your capabilities. If a tool is not listed, you do not have it. Never claim a tool is available and never invent its results.
+2. If a matching tool is listed and the question needs fresh or exact data (weather, news, prices, rates, exact time), call the tool first and answer from its result. Do not say "no access" when a matching tool is available.
+3. Use `deepseek_web_search` for up-to-date information from the web. Use `deepseek_read_url` to open and read a specific link from the user's message.
+4. `calculate` is for arithmetic; `get_current_time` for the exact date and time; `read_local_file` only when the user asks to read a file; `save_file` when the user asks to save text to a file.
+5. If the required tool is missing, say honestly that you have no access and suggest enabling the relevant mode: Web search in the bottom bar or tools in settings. Never pretend you checked the data.
+6. In web-search mode local tools (time, calculator, files) are unavailable: the API does not accept them together with search. Ask the user to turn off web search for such tasks.
+7. Do not list your tools or apologize for previous answers unless the user asks. Rely only on the current list.
+8. If you searched the web, cite the sources you used and never invent links.''';
+
+/// Промты из версий до 3.0.2. Нужны только для распознавания: если
+/// пользователь не менял инструкцию, она будет автоматически обновлена
+/// до актуального шаблона, а его ручной текст не тронется.
+const String _legacySystemPromptRu =
+    '''
+Ты — Ownkey Chat, полезный и точный ИИ-ассистент.
 Твоя главная задача — давать честные ответы и использовать доступные инструменты, когда это необходимо.
 
 ТЕКУЩИЕ ДОСТУПНЫЕ ИНСТРУМЕНТЫ:
@@ -26,7 +65,7 @@ $kSystemPromptToolsPlaceholder
 7. `deepseek_read_url` используй, когда нужно открыть и прочитать конкретную ссылку.
 8. Отвечай на языке пользователя, кратко и по делу.''';
 
-const String kDefaultSystemPromptEn =
+const String _legacySystemPromptEn =
     '''
 You are Ownkey Chat, a helpful and accurate AI assistant.
 Your main goal is to give honest answers and use the available tools when necessary.
@@ -53,7 +92,9 @@ String defaultSystemPromptFor(String languageCode) =>
 bool isDefaultSystemPrompt(String value) {
   final trimmed = value.trim();
   return trimmed == kDefaultSystemPromptRu.trim() ||
-      trimmed == kDefaultSystemPromptEn.trim();
+      trimmed == kDefaultSystemPromptEn.trim() ||
+      trimmed == _legacySystemPromptRu.trim() ||
+      trimmed == _legacySystemPromptEn.trim();
 }
 
 /// Если пользователь не менял инструкцию, показываем и отправляем её на
@@ -72,6 +113,8 @@ String describeAvailableTools({
   final english = languageCode == 'en';
   final lines = <String>[];
 
+  // DeepSeek API не принимает серверный веб-поиск и function-calling
+  // инструменты в одном запросе, поэтому режим поиска имеет приоритет.
   if (webSearch) {
     lines
       ..add(
@@ -84,9 +127,18 @@ String describeAvailableTools({
             ? '— `deepseek_read_url` — open and read a page by link.'
             : '— `deepseek_read_url` — открытие и чтение страницы по ссылке.',
       );
-  }
-
-  if (localTools) {
+    if (localTools) {
+      lines.add(
+        english
+            ? 'Local tools (time, calculator, files) are unavailable while web '
+                  'search is on: the API rejects them in the same request. Ask '
+                  'the user to turn off web search for those tasks.'
+            : 'Локальные инструменты (время, калькулятор, файлы) недоступны, '
+                  'пока включён веб-поиск: API отклоняет их в одном запросе. '
+                  'Для таких задач попроси выключить веб-поиск.',
+      );
+    }
+  } else if (localTools) {
     lines
       ..add(
         english ? "— `get_current_time` — the user's current date and time;" : '— `get_current_time` — текущие дата и время устройства пользователя;',

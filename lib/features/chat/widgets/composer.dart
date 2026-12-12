@@ -307,6 +307,16 @@ class _ComposerState extends State<Composer> {
                 l10n.t('chat.imageUsesFlash'),
                 style: theme.textTheme.bodySmall?.copyWith(color: muted),
               ),
+            )
+          else if (!widget.compact &&
+              widget.webSearch &&
+              widget.model != 'deepseek-flash')
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
+              child: Text(
+                l10n.t('chat.searchUsesFlash'),
+                style: theme.textTheme.bodySmall?.copyWith(color: muted),
+              ),
             ),
           Padding(
             padding: EdgeInsets.fromLTRB(14, widget.compact ? 4 : 10, 14, 0),

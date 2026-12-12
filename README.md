@@ -34,10 +34,10 @@ A Flutter client that talks to `api.deepseek.com` directly. No account with us, 
 - **DeepThink** — `reasoning_content` streamed into a collapsible reasoning panel, with `low` / `high` / `max` effort.
 - **Tactile and sound feedback** with independent switches, Liquid Glass-style press animations, and animated chat deletion.
 - **Adaptive phone and tablet layout**: on tablets the chat list stays visible in a two-pane layout, while the message feed, composer and settings keep a readable width. Phones keep the familiar drawer navigation, and the layout adapts to rotation and large system fonts. In phone landscape the app bar steps aside while the keyboard is open, so the input field, tools and send button stay visible even with SwiftKey.
-- **Web search** with citations: server-side `deepseek_web_search` and `deepseek_read_url`, query cards, source list, inline citation links.
+- **Web search** with citations: server-side `deepseek_web_search` and `deepseek_read_url`, query cards, source list, inline citation links. Search uses `deepseek-flash` and is mutually exclusive with local function tools in the same request, as required by the DeepSeek API.
 - **Files and photos**: PDF, Word, PowerPoint via layout recognition; text, spreadsheets and ebooks as plain data; images through vision. Files are checked on the device before upload against the DeepSeek size, type and filename limits.
 - **Rich rendering**: markdown, tables, code blocks with a copy button, and native LaTeX formulas.
-- **Token usage and cost** for every reply, estimated from the DeepSeek tariff table of 2026-12-05 with peak/off-peak hours, shown in RUB, USD, CNY or EUR.
+- **Token usage and cost** for every reply, estimated from the DeepSeek tariff table of 2026-12-05 with peak/off-peak hours, shown in RUB, USD, CNY or EUR. The chat menu also has overall usage across all chats, with a per-model breakdown.
 - **Voice input** through the system speech recognition service (depending on the device, audio may be processed in the cloud by that service) and **read aloud** via system TTS.
 - **Local history** in SQLCipher-encrypted SQLite: search by text, rename, pin, animated delete, restore after restart; unsent drafts are stored in the same encrypted database and survive force-stop.
 - **Message branches**: regenerate keeps previous answers, switch with ‹ 1/2 ›.
