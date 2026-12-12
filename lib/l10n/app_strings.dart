@@ -556,6 +556,8 @@ const Map<String, Map<String, String>> _strings = {
     'settings.import': 'Импорт чатов',
     'settings.importSubtitle':
         'JSON Ownkey Chat, .ownkey с паролем или ZIP DeepSeek',
+    'settings.importUnsupported':
+        'Поддерживаются только файлы .json, .zip и .ownkey.',
     'settings.exportEncrypted': 'Экспорт с паролем',
     'settings.exportEncryptedSubtitle':
         'Файл .ownkey, зашифрованный AES-256-GCM',
@@ -1300,6 +1302,8 @@ const Map<String, Map<String, String>> _strings = {
     'settings.import': 'Import chats',
     'settings.importSubtitle':
         'Ownkey Chat JSON, password-protected .ownkey or DeepSeek ZIP',
+    'settings.importUnsupported':
+        'Only .json, .zip and .ownkey files are supported.',
     'settings.exportEncrypted': 'Encrypted export',
     'settings.exportEncryptedSubtitle':
         'A .ownkey file encrypted with AES-256-GCM',

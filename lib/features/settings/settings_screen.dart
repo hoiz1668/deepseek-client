@@ -659,10 +659,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   Future<void> _importChats() async {
     final l10n = context.l10n;
     try {
-      final files = await FilePicker.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: ['json', 'zip', 'ownkey'],
-      );
+      // Не фильтруем по MIME: Android не знает тип `.ownkey` и прячет такие
+      // файлы в системном выборе. Расширение проверяем после выбора.
+      final files = await FilePicker.pickFiles(type: FileType.any);
       if (files.isEmpty) return;
       final path = files.first.path;
       if (path == null) return;
@@ -671,6 +670,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       final lower = path.toLowerCase();
       final isZip = lower.endsWith('.zip');
       final isOwnkey = lower.endsWith('.ownkey');
+      final isJson = lower.endsWith('.json');
+      if (!isZip && !isOwnkey && !isJson) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(l10n.t('settings.importUnsupported'))),
+        );
+        return;
+      }
       final titleKey = isZip
           ? 'settings.importTitleZip'
           : isOwnkey
