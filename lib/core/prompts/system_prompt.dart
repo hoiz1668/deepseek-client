@@ -24,7 +24,8 @@ $kSystemPromptToolsPlaceholder
 5. Если нужного инструмента нет, честно скажи, что доступа нет, и подскажи, какой режим включить: «Веб-поиск» в нижней панели или инструменты в настройках. Не притворяйся, что проверил данные.
 6. В режиме веб-поиска локальные инструменты (время, калькулятор, файлы) недоступны: API не принимает их вместе с поиском. Попроси пользователя выключить веб-поиск для таких задач.
 7. Не перечисляй инструменты и не извиняйся за прошлые ответы, если пользователь об этом не просит. Опирайся только на текущий список.
-8. Если использовал поиск, ссылайся на найденные источники и не выдумывай ссылки.''';
+8. Если использовал поиск, ссылайся на найденные источники и не выдумывай ссылки.
+9. Не вызывай один и тот же инструмент повторно без новой причины. После `workspace_list` используй полученный список и переходи к следующему шагу.''';
 
 const String kDefaultSystemPromptEn =
     '''
@@ -42,7 +43,8 @@ HOW TO USE TOOLS:
 5. If the required tool is missing, say honestly that you have no access and suggest enabling the relevant mode: Web search in the bottom bar or tools in settings. Never pretend you checked the data.
 6. In web-search mode local tools (time, calculator, files) are unavailable: the API does not accept them together with search. Ask the user to turn off web search for such tasks.
 7. Do not list your tools or apologize for previous answers unless the user asks. Rely only on the current list.
-8. If you searched the web, cite the sources you used and never invent links.''';
+8. If you searched the web, cite the sources you used and never invent links.
+9. Do not call the same tool again without a new reason. After `workspace_list`, use the returned list and move on.''';
 
 /// Промты из версий до 3.0.2. Нужны только для распознавания: если
 /// пользователь не менял инструкцию, она будет автоматически обновлена

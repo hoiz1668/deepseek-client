@@ -331,6 +331,8 @@ const Map<String, Map<String, String>> _strings = {
     'chat.toolFind': '«{pattern}» на странице',
     'chat.toolRequest': 'Запрос к инструменту',
     'chat.tool': 'Инструмент',
+    'chat.toolRunning': 'Выполняю…',
+    'chat.toolWait': 'Дождитесь завершения текущего ответа.',
     'chat.toolTime': 'Узнать текущие дату и время',
     'chat.toolCalculate': 'Посчитать выражение: {expression}',
     'chat.toolReadFile': 'Прочитать файл с устройства',
@@ -464,8 +466,9 @@ const Map<String, Map<String, String>> _strings = {
     'settings.thinkingSubtitle': 'Модель сначала размышляет, потом отвечает',
     'settings.tools': 'Инструменты',
     'settings.toolsSubtitle':
-        'Время, калькулятор и файлы. Каждый вызов требует подтверждения; при '
-        'веб-поиске инструменты недоступны',
+        'Время, калькулятор и файлы. Каждый вызов требует подтверждения, '
+        'если не включён секретный режим; при веб-поиске инструменты '
+        'недоступны',
     'settings.effort': 'Глубина размышлений',
     'settings.effortLow': 'Низкая',
     'settings.effortHigh': 'Высокая',
@@ -478,6 +481,16 @@ const Map<String, Map<String, String>> _strings = {
         'Лимиты одного запроса. Если агент упрётся в ограничение, он '
         'остановится и предложит отправить новое сообщение. Это защищает от '
         'зацикливания и больших счетов.',
+    'settings.secretMode': 'Секретный режим',
+    'settings.secretModeSubtitle':
+        'Автоматически разрешать инструменты: запись файлов и запуск кода без '
+        'подтверждений.',
+    'settings.secretModeWarningTitle': 'Включить секретный режим?',
+    'settings.secretModeWarningBody':
+        'Агент сможет без подтверждения создавать и перезаписывать файлы, '
+        'запускать Python, JavaScript и Lua, а также сохранять файлы. '
+        'Включайте только для доверенных задач.',
+    'settings.secretModeEnable': 'Включить',
     'settings.agentSteps': 'Шагов инструментов',
     'settings.agentTokens': 'Токенов на запрос',
     'settings.agentCost': 'Стоимость на запрос',
@@ -1083,6 +1096,8 @@ const Map<String, Map<String, String>> _strings = {
     'chat.toolFind': '"{pattern}" on page',
     'chat.toolRequest': 'Tool request',
     'chat.tool': 'Tool',
+    'chat.toolRunning': 'Running…',
+    'chat.toolWait': 'Wait for the current response to finish.',
     'chat.toolTime': 'Get current date and time',
     'chat.toolCalculate': 'Calculate expression: {expression}',
     'chat.toolReadFile': 'Read a file from this device',
@@ -1216,8 +1231,8 @@ const Map<String, Map<String, String>> _strings = {
     'settings.thinkingSubtitle': 'The model reasons before answering',
     'settings.tools': 'Tools',
     'settings.toolsSubtitle':
-        'Time, calculator and files. Each call requires confirmation; tools '
-        'are unavailable during web search',
+        'Time, calculator and files. Each call requires confirmation unless '
+        'secret mode is enabled; tools are unavailable during web search',
     'settings.effort': 'Reasoning effort',
     'settings.effortLow': 'Low',
     'settings.effortHigh': 'High',
@@ -1230,6 +1245,16 @@ const Map<String, Map<String, String>> _strings = {
         'Limits for a single request. If the agent hits one, it stops and '
         'asks you to send a new message. This protects against loops and '
         'unexpected charges.',
+    'settings.secretMode': 'Secret mode',
+    'settings.secretModeSubtitle':
+        'Automatically approve tools: write files and run code without '
+        'confirmation.',
+    'settings.secretModeWarningTitle': 'Enable secret mode?',
+    'settings.secretModeWarningBody':
+        'The agent will be able to create and overwrite files, run Python, '
+        'JavaScript and Lua, and save files without confirmation. Enable it '
+        'only for trusted tasks.',
+    'settings.secretModeEnable': 'Enable',
     'settings.agentSteps': 'Tool steps',
     'settings.agentTokens': 'Tokens per request',
     'settings.agentCost': 'Cost per request',

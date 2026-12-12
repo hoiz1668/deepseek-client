@@ -162,6 +162,11 @@ class ChatController extends ChangeNotifier {
   bool _busy = false;
   bool _cancelPending = false;
   bool _finalizing = false;
+  bool _autoResolving = false;
+
+  /// id вызова инструмента, который сейчас выполняется. Используется UI,
+  /// чтобы показать прогресс и не дать нажать «Разрешить» дважды.
+  String? resolvingToolId;
   int _streamGeneration = 0;
   int _transportRetries = 0;
   int _toolRounds = 0;
@@ -1386,6 +1391,7 @@ class ChatController extends ChangeNotifier {
               _finalizing = true;
               streaming = false;
               liveToolCalls = [];
+              var autoResolve = false;
               try {
                 await _flushDraft();
                 if (generation != _streamGeneration) return;
@@ -1412,6 +1418,7 @@ class ChatController extends ChangeNotifier {
                   usage: pricedUsage,
                   toolCallsJson: hasToolCalls ? jsonEncode(toolCalls) : null,
                 );
+                autoResolve = hasToolCalls && settings.secretMode;
               } catch (error) {
                 if (generation == _streamGeneration) {
                   conversationError = friendlyError(
@@ -1423,6 +1430,9 @@ class ChatController extends ChangeNotifier {
                 _finalizing = false;
                 _clearLive();
                 _safeNotify();
+                if (autoResolve) {
+                  unawaited(_autoResolvePending(messages[index].id));
+                }
               }
             case ChatFailed(
               :final message,
@@ -1657,7 +1667,16 @@ class ChatController extends ChangeNotifier {
     String? fileContent,
     String? fileName,
   }) async {
-    if (!_beginOperation()) return;
+    if (_disposed) return;
+    if (streaming || _finalizing) {
+      conversationError = AppStrings.current.t('chat.toolWait');
+      _retryAction = ChatRetry.none;
+      _safeNotify();
+      return;
+    }
+    if (resolvingToolId != null) return;
+    resolvingToolId = callId;
+    _safeNotify();
 
     try {
       final message = _byId[messageId];
@@ -1722,7 +1741,29 @@ class ChatController extends ChangeNotifier {
 
       if (pending.isEmpty) await _continueAfterTools(updated.id);
     } finally {
-      _busy = false;
+      resolvingToolId = null;
+      _safeNotify();
+    }
+  }
+
+  /// Секретный режим: выполняет инструменты без диалогов. Файловый выбор
+  /// (`read_local_file`) автоматически отклонить нельзя — он требует
+  /// действия пользователя, поэтому такой вызов отклоняется.
+  Future<void> _autoResolvePending(String messageId) async {
+    if (_autoResolving) return;
+    _autoResolving = true;
+    try {
+      while (!_disposed && settings.secretMode) {
+        final message = _byId[messageId];
+        if (message == null || message.pendingToolCalls.isEmpty) break;
+        final call = message.pendingToolCalls.first;
+        final callId = call['id'] as String? ?? '';
+        if (callId.isEmpty) break;
+        final name = call['name'] as String? ?? '';
+        await resolveTool(messageId, callId, allow: name != 'read_local_file');
+      }
+    } finally {
+      _autoResolving = false;
     }
   }
 

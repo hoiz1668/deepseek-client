@@ -35,9 +35,11 @@ class MessageView extends StatelessWidget {
     this.onShareText,
     this.onEdit,
     this.workspace,
+    this.resolvingToolId,
   });
 
   final ChatMessage message;
+  final String? resolvingToolId;
   final bool streaming;
   final SettingsController settings;
   final TtsService tts;
@@ -75,6 +77,7 @@ class MessageView extends StatelessWidget {
       onResolveTool: onResolveTool,
       onShareText: onShareText,
       workspace: workspace,
+      resolvingToolId: resolvingToolId,
     );
   }
 }
@@ -347,9 +350,11 @@ class _AssistantMessage extends StatelessWidget {
     this.onResolveTool,
     this.onShareText,
     this.workspace,
+    this.resolvingToolId,
   });
 
   final ChatMessage message;
+  final String? resolvingToolId;
   final bool streaming;
   final SettingsController settings;
   final TtsService tts;
@@ -396,6 +401,7 @@ class _AssistantMessage extends StatelessWidget {
               onResolve: (call, allow) => onResolveTool!(call, allow),
               onShare: onShareText,
               workspace: workspace,
+              resolvingCallId: resolvingToolId,
             ),
           if (message.status == MessageStatus.error)
             _ErrorBlock(message: message, onRegenerate: onRegenerate)

@@ -18,11 +18,13 @@ class ToolRequestCard extends StatelessWidget {
     required this.onResolve,
     this.onShare,
     this.workspace,
+    this.resolvingCallId,
   });
 
   final ChatMessage message;
   final void Function(String text)? onShare;
   final WorkspaceService? workspace;
+  final String? resolvingCallId;
 
   /// allow = true — разрешить, false — отклонить.
   final void Function(Map<String, dynamic> call, bool allow) onResolve;
@@ -36,6 +38,7 @@ class ToolRequestCard extends StatelessWidget {
     if (pending.isEmpty && results.isEmpty) return const SizedBox.shrink();
 
     final call = pending.isNotEmpty ? pending.first : null;
+    final resolving = call != null && resolvingCallId == call['id'];
 
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
@@ -99,35 +102,54 @@ class ToolRequestCard extends StatelessWidget {
               ),
             ],
             const SizedBox(height: 6),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                TextButton(
-                  onPressed: () {
-                    AppFeedback.selection();
-                    onResolve(call, false);
-                  },
-                  style: TextButton.styleFrom(
-                    minimumSize: const Size(0, 34),
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
+            if (resolving)
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
                   ),
-                  child: Text(l10n.t('common.decline')),
-                ),
-                const SizedBox(width: 4),
-                FilledButton(
-                  onPressed: () {
-                    AppFeedback.medium();
-                    onResolve(call, true);
-                  },
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size(0, 34),
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                    backgroundColor: theme.colorScheme.primary,
+                  const SizedBox(width: 8),
+                  Text(
+                    l10n.t('chat.toolRunning'),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.primary,
+                    ),
                   ),
-                  child: Text(l10n.t('common.allow')),
-                ),
-              ],
-            ),
+                ],
+              )
+            else
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton(
+                    onPressed: () {
+                      AppFeedback.selection();
+                      onResolve(call, false);
+                    },
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(0, 34),
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                    ),
+                    child: Text(l10n.t('common.decline')),
+                  ),
+                  const SizedBox(width: 4),
+                  FilledButton(
+                    onPressed: () {
+                      AppFeedback.medium();
+                      onResolve(call, true);
+                    },
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 34),
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      backgroundColor: theme.colorScheme.primary,
+                    ),
+                    child: Text(l10n.t('common.allow')),
+                  ),
+                ],
+              ),
           ],
           if (_savedText(results) != null && onShare != null)
             Align(

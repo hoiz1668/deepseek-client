@@ -25,6 +25,17 @@ void main() {
     expect(settings.agentMaxCostUsd, AppSettings.defaultAgentMaxCostUsd);
   });
 
+  test('секретный режим выключен по умолчанию и сохраняется', () {
+    const settings = AppSettings();
+    expect(settings.secretMode, isFalse);
+    final restored = AppSettings.fromJson(settings.toJson());
+    expect(restored.secretMode, isFalse);
+
+    final enabled = settings.copyWith(secretMode: true);
+    expect(enabled.secretMode, isTrue);
+    expect(AppSettings.fromJson(enabled.toJson()).secretMode, isTrue);
+  });
+
   test('лимиты агента применяются через copyWith', () {
     const settings = AppSettings();
     final updated = settings.copyWith(

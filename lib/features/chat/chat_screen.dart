@@ -309,8 +309,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     bool allow,
   ) async {
     final callId = call['id'] as String? ?? '';
-    if (callId.isEmpty) return;
     final name = call['name'] as String? ?? '';
+    if (callId.isEmpty) return;
 
     if (allow && name == 'read_local_file') {
       final l10n = context.l10n;
@@ -603,6 +603,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                                         settings: controller.settings,
                                         tts: widget.services.tts,
                                         workspace: widget.services.workspace,
+                                        resolvingToolId:
+                                            controller.resolvingToolId,
                                         liveToolCalls: controller.liveToolCalls,
                                         variantCount: variants,
                                         variantIndex: variants > 1

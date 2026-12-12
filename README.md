@@ -159,8 +159,8 @@ The release workflow expects these repository secrets:
 Every release is built by GitHub Actions and signed with the same release certificate. The certificate SHA-256 fingerprint is `31e73eb58536b1440284e44121116647600812e6260525e916652af9c249042f`. See [docs/SIGNING.md](docs/SIGNING.md) for the full verification steps and safety rules.
 
 ```bash
-apksigner verify --print-certs ownkey-v3.1.0.apk
-sha256sum ownkey-v3.1.0.apk
+apksigner verify --print-certs ownkey-v3.1.1.apk
+sha256sum ownkey-v3.1.1.apk
 ```
 
 Download APKs only from [GitHub Releases](https://github.com/hoiz1668/deepseek-client/releases/latest). Do not install builds from mirrors or file-sharing sites.

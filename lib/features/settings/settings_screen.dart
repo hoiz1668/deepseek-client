@@ -281,6 +281,32 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     };
   }
 
+  Future<void> _setSecretMode(bool value) async {
+    final l10n = context.l10n;
+    if (value) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(l10n.t('settings.secretModeWarningTitle')),
+          content: Text(l10n.t('settings.secretModeWarningBody')),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(l10n.t('common.cancel')),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(l10n.t('settings.secretModeEnable')),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true) return;
+    }
+    AppFeedback.selection();
+    await _services.settings.setSecretMode(value);
+  }
+
   Future<void> _setTheme(SettingsController settings, String value) async {
     switch (value) {
       case 'light':
@@ -1035,6 +1061,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           color: Theme.of(context).colorScheme.onSurfaceVariant,
                           height: 1.4,
                         ),
+                      ),
+                      const SizedBox(height: 8),
+                      const Divider(height: 1),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        secondary: const Icon(Icons.visibility_off_outlined),
+                        title: Text(l10n.t('settings.secretMode')),
+                        subtitle: Text(l10n.t('settings.secretModeSubtitle')),
+                        value: settings.secretMode,
+                        onChanged: _setSecretMode,
                       ),
                     ],
                   ),

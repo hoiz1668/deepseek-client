@@ -24,6 +24,7 @@ class AppSettings {
     this.agentMaxSteps = defaultAgentMaxSteps,
     this.agentMaxTokens = defaultAgentMaxTokens,
     this.agentMaxCostUsd = defaultAgentMaxCostUsd,
+    this.secretMode = false,
   });
 
   static const List<int> maxTokensOptions = [8192, 32768, 131072];
@@ -93,6 +94,11 @@ class AppSettings {
   /// Максимум стоимости одного агентного хода в USD.
   final double agentMaxCostUsd;
 
+  /// Автоматически разрешать вызовы инструментов без диалогов.
+  ///
+  /// Опасно: агент сможет писать файлы и запускать код без подтверждения.
+  final bool secretMode;
+
   AppSettings copyWith({
     String? model,
     bool? thinking,
@@ -108,6 +114,7 @@ class AppSettings {
     int? agentMaxSteps,
     int? agentMaxTokens,
     double? agentMaxCostUsd,
+    bool? secretMode,
   }) {
     return AppSettings(
       model: model ?? this.model,
@@ -124,6 +131,7 @@ class AppSettings {
       agentMaxSteps: agentMaxSteps ?? this.agentMaxSteps,
       agentMaxTokens: agentMaxTokens ?? this.agentMaxTokens,
       agentMaxCostUsd: agentMaxCostUsd ?? this.agentMaxCostUsd,
+      secretMode: secretMode ?? this.secretMode,
     );
   }
 
@@ -146,6 +154,7 @@ class AppSettings {
     'agent_max_steps': agentMaxSteps,
     'agent_max_tokens': agentMaxTokens,
     'agent_max_cost_usd': agentMaxCostUsd,
+    'secret_mode': secretMode,
   };
 
   static AppSettings fromJson(Map<String, dynamic> json) {
@@ -174,6 +183,7 @@ class AppSettings {
       agentMaxCostUsd: AppSettings.normalizeAgentMaxCost(
         json['agent_max_cost_usd'],
       ),
+      secretMode: json['secret_mode'] as bool? ?? false,
     );
   }
 }
@@ -213,6 +223,7 @@ class SettingsController extends ChangeNotifier {
   int get agentMaxSteps => _settings.agentMaxSteps;
   int get agentMaxTokens => _settings.agentMaxTokens;
   double get agentMaxCostUsd => _settings.agentMaxCostUsd;
+  bool get secretMode => _settings.secretMode;
   Map<String, double> get rates => _rates;
   DateTime? get ratesUpdatedAt => _ratesAt;
   String? get ratesSource => _ratesSource;
@@ -306,6 +317,8 @@ class SettingsController extends ChangeNotifier {
       update(_settings.copyWith(agentMaxTokens: value));
   Future<void> setAgentMaxCostUsd(double value) =>
       update(_settings.copyWith(agentMaxCostUsd: value));
+  Future<void> setSecretMode(bool value) =>
+      update(_settings.copyWith(secretMode: value));
   Future<void> resetSystemPrompt() =>
       update(_settings.copyWith(systemPrompt: kDefaultSystemPrompt));
 
