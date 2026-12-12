@@ -12,6 +12,7 @@ import '../../app/widgets/adaptive_layout.dart';
 import '../../core/api/api_exception.dart';
 import '../../core/billing/billing.dart';
 import '../../core/errors/friendly_error.dart';
+import '../../core/export/encrypted_export.dart';
 import '../../core/feedback/app_feedback.dart';
 import '../../core/legal/legal_links.dart';
 import '../../core/network/safe_link_launcher.dart';
@@ -21,6 +22,8 @@ import '../../core/storage/settings_controller.dart';
 import '../../core/text/input_text.dart';
 import '../../l10n/app_strings.dart';
 import '../update/update_dialog.dart';
+import '../sync/lan_sync_screen.dart';
+import 'encrypted_password_dialog.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -507,6 +510,93 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     }
   }
 
+  Future<void> _exportEncrypted() async {
+    final l10n = context.l10n;
+    final password = await showDialog<String>(
+      context: context,
+      builder: (_) => const EncryptedPasswordDialog(),
+    );
+    if (password == null || !mounted) return;
+
+    try {
+      final json = await _services.exporter.exportAll();
+      final outputPath = json.path.replaceFirst(RegExp(r'\.json$'), '.ownkey');
+      final file = await EncryptedExport().encryptFile(
+        json,
+        password,
+        outputPath: outputPath,
+      );
+      try {
+        await json.delete();
+      } catch (_) {
+        // Временный JSON не критичен: его удалит cleanupExports.
+      }
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile(file.path)],
+          subject: l10n.t('lan.exportSubject'),
+        ),
+      );
+      unawaited(
+        Future<void>.delayed(
+          const Duration(seconds: 30),
+          () => _services.exporter.cleanupExports(),
+        ),
+      );
+    } on EncryptedExportException catch (error) {
+      _showEncryptedError(error);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            friendlyError(error, fallback: l10n.t('settings.exportFailed')),
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<int?> _importEncrypted(File file) async {
+    final l10n = context.l10n;
+    final password = await showDialog<String>(
+      context: context,
+      builder: (_) => EncryptedPasswordDialog(
+        confirm: false,
+        title: l10n.t('lan.importPasswordTitle'),
+        body: l10n.t('lan.importPasswordBody'),
+      ),
+    );
+    if (password == null || !mounted) return null;
+    final bytes = await EncryptedExport().decryptFile(file, password);
+    final temp = File(
+      '${Directory.systemTemp.path}/ownkey-import-'
+      '${DateTime.now().millisecondsSinceEpoch}.json',
+    );
+    await temp.writeAsBytes(bytes, flush: true);
+    try {
+      return await _services.exporter.importAll(temp);
+    } finally {
+      try {
+        await temp.delete();
+      } catch (_) {}
+    }
+  }
+
+  void _showEncryptedError(EncryptedExportException error) {
+    if (!mounted) return;
+    final l10n = context.l10n;
+    final message = switch (error.error) {
+      EncryptedExportError.passwordTooShort => l10n.t('lan.passwordShort', {
+        'count': EncryptedExport.minPasswordLength,
+      }),
+      EncryptedExportError.badPassword => l10n.t('lan.wrongPassword'),
+      _ => l10n.t('lan.fileCorrupted'),
+    };
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
   Future<void> _importDeepSeekZip(File file) async {
     final l10n = context.l10n;
     final state = ValueNotifier<_ImportProgress>(
@@ -571,27 +661,31 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     try {
       final files = await FilePicker.pickFiles(
         type: FileType.custom,
-        allowedExtensions: ['json', 'zip'],
+        allowedExtensions: ['json', 'zip', 'ownkey'],
       );
       if (files.isEmpty) return;
       final path = files.first.path;
       if (path == null) return;
       if (!mounted) return;
 
-      final isZip = path.toLowerCase().endsWith('.zip');
+      final lower = path.toLowerCase();
+      final isZip = lower.endsWith('.zip');
+      final isOwnkey = lower.endsWith('.ownkey');
+      final titleKey = isZip
+          ? 'settings.importTitleZip'
+          : isOwnkey
+          ? 'lan.importTitle'
+          : 'settings.importTitleJson';
+      final bodyKey = isZip
+          ? 'settings.importBodyZip'
+          : isOwnkey
+          ? 'lan.importBody'
+          : 'settings.importBodyJson';
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: Text(
-            l10n.t(
-              isZip ? 'settings.importTitleZip' : 'settings.importTitleJson',
-            ),
-          ),
-          content: Text(
-            l10n.t(
-              isZip ? 'settings.importBodyZip' : 'settings.importBodyJson',
-            ),
-          ),
+          title: Text(l10n.t(titleKey)),
+          content: Text(l10n.t(bodyKey)),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
@@ -613,7 +707,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         return;
       }
 
-      final count = await _services.exporter.importAll(file);
+      final int count;
+      if (isOwnkey) {
+        final imported = await _importEncrypted(file);
+        if (imported == null) return;
+        count = imported;
+      } else {
+        count = await _services.exporter.importAll(file);
+      }
       _services.historyRevision.value++;
       if (!mounted) return;
       final countText = count == 0
@@ -624,6 +725,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             });
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(countText)));
+    } on EncryptedExportException catch (error) {
+      _showEncryptedError(error);
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -1218,11 +1321,34 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       onTap: _exportAll,
                     ),
                     ListTile(
+                      leading: const Icon(Icons.lock_outline),
+                      title: Text(l10n.t('settings.exportEncrypted')),
+                      subtitle: Text(
+                        l10n.t('settings.exportEncryptedSubtitle'),
+                      ),
+                      trailing: const Icon(Icons.chevron_right, size: 20),
+                      onTap: _exportEncrypted,
+                    ),
+                    ListTile(
                       leading: const Icon(Icons.file_download_outlined),
                       title: Text(l10n.t('settings.import')),
                       subtitle: Text(l10n.t('settings.importSubtitle')),
                       trailing: const Icon(Icons.chevron_right, size: 20),
                       onTap: _importChats,
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.wifi_tethering),
+                      title: Text(l10n.t('settings.lanSync')),
+                      subtitle: Text(l10n.t('settings.lanSyncSubtitle')),
+                      trailing: const Icon(Icons.chevron_right, size: 20),
+                      onTap: () {
+                        AppFeedback.selection();
+                        Navigator.of(context).push<void>(
+                          MaterialPageRoute(
+                            builder: (_) => const LanSyncScreen(),
+                          ),
+                        );
+                      },
                     ),
                     ListTile(
                       leading: const Icon(Icons.delete_sweep_outlined),

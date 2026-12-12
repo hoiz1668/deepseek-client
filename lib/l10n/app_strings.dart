@@ -555,7 +555,13 @@ const Map<String, Map<String, String>> _strings = {
     'settings.exportAllSubtitle': 'JSON-файл со всей перепиской',
     'settings.import': 'Импорт чатов',
     'settings.importSubtitle':
-        'JSON Ownkey Chat (до 256 МБ) или ZIP DeepSeek (до 1 ГБ)',
+        'JSON Ownkey Chat, .ownkey с паролем или ZIP DeepSeek',
+    'settings.exportEncrypted': 'Экспорт с паролем',
+    'settings.exportEncryptedSubtitle':
+        'Файл .ownkey, зашифрованный AES-256-GCM',
+    'settings.lanSync': 'Синхронизация по Wi-Fi',
+    'settings.lanSyncSubtitle':
+        'Передать историю на другое устройство в той же сети',
     'settings.deleteAll': 'Удалить все чаты',
     'settings.deleteAllSubtitle':
         'Удалить всю историю и вложения с устройства безвозвратно',
@@ -596,6 +602,66 @@ const Map<String, Map<String, String>> _strings = {
     'settings.importJsonCountZero':
         'Новых чатов нет: возможно, они уже есть в истории.',
     'settings.importJsonCount': 'Импортировано {count} {chats}.',
+    'lan.title': 'Синхронизация по Wi-Fi',
+    'lan.modeSend': 'Отправить',
+    'lan.modeReceive': 'Принять',
+    'lan.sendTitle': 'Передать историю',
+    'lan.sendHint':
+        'Выберите устройство в этой же Wi-Fi сети. Интернет не используется, '
+        'данные шифруются.',
+    'lan.receiveTitle': 'Принять историю',
+    'lan.receiveHint':
+        'Устройство-отправитель найдёт этот телефон автоматически. Перед '
+        'передачей сверьте код на двух экранах.',
+    'lan.searching': 'Ищу устройства…',
+    'lan.noPeers':
+        'Пока никого не видно. Откройте приём на втором устройстве и '
+        'убедитесь, что оба телефона в одной Wi-Fi сети.',
+    'lan.refresh': 'Искать снова',
+    'lan.startReceive': 'Ждать устройство',
+    'lan.waiting': 'Ожидаю подключения…',
+    'lan.connecting': 'Подключаюсь к {name}…',
+    'lan.codeTitle': 'Сверьте код',
+    'lan.codeBody':
+        'На втором устройстве должен быть тот же код. Если коды различаются — '
+        'отмените передачу: возможно, подключился посторонний.',
+    'lan.codeConfirm': 'Код совпал',
+    'lan.codeDecline': 'Отменить',
+    'lan.sending': 'Отправляю историю…',
+    'lan.receiving': 'Получаю историю…',
+    'lan.sent': 'Готово: импортировано {count} {chats}.',
+    'lan.received': 'Готово: импортировано {count} {chats}.',
+    'lan.declined': 'Передача отменена на одном из устройств.',
+    'lan.timeout':
+        'Не удалось соединиться. Проверьте Wi-Fi и попробуйте снова.',
+    'lan.failed': 'Не удалось синхронизировать. Попробуйте ещё раз.',
+    'lan.peerHint': 'Нажмите на устройство, чтобы передать историю.',
+    'lan.secureHint':
+        'Прямое соединение по локальной сети. Ключ выводится из одноразового '
+        'обмена X25519, данные шифруются AES-256-GCM. Сервер в интернете не '
+        'участвует.',
+    'lan.passwordTitle': 'Пароль для .ownkey',
+    'lan.passwordBody':
+        'Пароль нужен для шифрования истории. Запомните его: без пароля файл '
+        'не открыть.',
+    'lan.password': 'Пароль',
+    'lan.passwordConfirm': 'Повторите пароль',
+    'lan.passwordToggle': 'Показать пароль',
+    'lan.passwordEncrypt': 'Зашифровать',
+    'lan.passwordDecrypt': 'Расшифровать',
+    'lan.passwordMismatch': 'Пароли не совпадают',
+    'lan.passwordShort': 'Пароль должен быть не короче {count} символов',
+    'lan.wrongPassword': 'Неверный пароль или файл повреждён.',
+    'lan.fileCorrupted': 'Файл повреждён или это не экспорт Ownkey.',
+    'lan.importPasswordTitle': 'Пароль от файла',
+    'lan.importPasswordBody':
+        'Введите пароль, которым был зашифрован .ownkey. Он не отправляется '
+        'в интернет.',
+    'lan.importTitle': 'Импортировать .ownkey?',
+    'lan.importBody':
+        'Файл будет расшифрован на этом устройстве. Чаты добавятся к текущим, '
+        'совпадающие будут пропущены.',
+    'lan.exportSubject': 'Ownkey — зашифрованная история',
     'settings.deleteAllTitle': 'Удалить все чаты?',
     'settings.deleteAllBody':
         'Все чаты и вложения приложения будут удалены безвозвратно. Ключ и '
@@ -1233,7 +1299,13 @@ const Map<String, Map<String, String>> _strings = {
     'settings.exportAllSubtitle': 'JSON file with all conversations',
     'settings.import': 'Import chats',
     'settings.importSubtitle':
-        'Ownkey Chat JSON (up to 256 MB) or DeepSeek ZIP (up to 1 GB)',
+        'Ownkey Chat JSON, password-protected .ownkey or DeepSeek ZIP',
+    'settings.exportEncrypted': 'Encrypted export',
+    'settings.exportEncryptedSubtitle':
+        'A .ownkey file encrypted with AES-256-GCM',
+    'settings.lanSync': 'Wi-Fi sync',
+    'settings.lanSyncSubtitle':
+        'Send your history to another device on the same network',
     'settings.deleteAll': 'Delete all chats',
     'settings.deleteAllSubtitle':
         'Permanently delete all history and attachments from this device',
@@ -1270,6 +1342,65 @@ const Map<String, Map<String, String>> _strings = {
     'settings.importJsonCountZero':
         'No new chats: they may already be in your history.',
     'settings.importJsonCount': 'Imported {count} {chats}.',
+    'lan.title': 'Wi-Fi sync',
+    'lan.modeSend': 'Send',
+    'lan.modeReceive': 'Receive',
+    'lan.sendTitle': 'Send history',
+    'lan.sendHint':
+        'Pick a device on the same Wi-Fi network. No internet is used and '
+        'all data is encrypted.',
+    'lan.receiveTitle': 'Receive history',
+    'lan.receiveHint':
+        'The sending device will find this phone automatically. Compare the '
+        'code on both screens before transferring.',
+    'lan.searching': 'Looking for devices…',
+    'lan.noPeers':
+        'No devices yet. Start receiving on the other device and make sure '
+        'both phones are on the same Wi-Fi network.',
+    'lan.refresh': 'Search again',
+    'lan.startReceive': 'Wait for a device',
+    'lan.waiting': 'Waiting for a connection…',
+    'lan.connecting': 'Connecting to {name}…',
+    'lan.codeTitle': 'Compare the code',
+    'lan.codeBody':
+        'The other device must show the same code. If the codes differ, '
+        'cancel: someone else may be connecting.',
+    'lan.codeConfirm': 'Codes match',
+    'lan.codeDecline': 'Cancel',
+    'lan.sending': 'Sending history…',
+    'lan.receiving': 'Receiving history…',
+    'lan.sent': 'Done: imported {count} {chats}.',
+    'lan.received': 'Done: imported {count} {chats}.',
+    'lan.declined': 'The transfer was cancelled on one of the devices.',
+    'lan.timeout': "Couldn't connect. Check Wi-Fi and try again.",
+    'lan.failed': "Couldn't sync. Try again.",
+    'lan.peerHint': 'Tap a device to send your history.',
+    'lan.secureHint':
+        'A direct local-network connection. The key comes from a one-time '
+        'X25519 exchange and data is encrypted with AES-256-GCM. No internet '
+        'server is involved.',
+    'lan.passwordTitle': 'Password for .ownkey',
+    'lan.passwordBody':
+        'The password encrypts your history. Remember it: the file cannot be '
+        'opened without it.',
+    'lan.password': 'Password',
+    'lan.passwordConfirm': 'Repeat password',
+    'lan.passwordToggle': 'Show password',
+    'lan.passwordEncrypt': 'Encrypt',
+    'lan.passwordDecrypt': 'Decrypt',
+    'lan.passwordMismatch': 'The passwords do not match',
+    'lan.passwordShort': 'The password must be at least {count} characters',
+    'lan.wrongPassword': 'Wrong password or corrupted file.',
+    'lan.fileCorrupted': 'The file is corrupted or not an Ownkey export.',
+    'lan.importPasswordTitle': 'File password',
+    'lan.importPasswordBody':
+        'Enter the password used to encrypt the .ownkey file. It is never sent '
+        'to the internet.',
+    'lan.importTitle': 'Import .ownkey?',
+    'lan.importBody':
+        'The file will be decrypted on this device. Chats are added to the '
+        'current history; duplicates are skipped.',
+    'lan.exportSubject': 'Ownkey — encrypted history',
     'settings.deleteAllTitle': 'Delete all chats?',
     'settings.deleteAllBody':
         'All chats and app attachments will be permanently deleted. Your key '
