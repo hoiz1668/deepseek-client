@@ -18,6 +18,7 @@ import '../../core/storage/local_file_policy.dart';
 import '../../core/storage/settings_controller.dart';
 import '../../core/text/input_text.dart';
 import '../../core/tools/client_tools.dart';
+import '../../core/workspace/workspace_service.dart';
 import '../../l10n/app_strings.dart';
 
 /// Что должна повторить кнопка «Повторить» в баннере ошибки.
@@ -65,6 +66,7 @@ class ChatController extends ChangeNotifier {
     required this.conversation,
     this.onConversationChanged,
     this.apiStatus,
+    this.workspace,
     bool draft = false,
   }) : _isDraft = draft;
 
@@ -74,6 +76,7 @@ class ChatController extends ChangeNotifier {
   final SettingsController settings;
   final void Function(Conversation)? onConversationChanged;
   final ApiStatusController? apiStatus;
+  final WorkspaceService? workspace;
 
   static const _uuid = Uuid();
 
@@ -1650,6 +1653,7 @@ class ChatController extends ChangeNotifier {
           arguments,
           fileContent: fileContent,
           fileName: fileName,
+          workspace: workspace,
         );
       }
       if (_disposed) return;

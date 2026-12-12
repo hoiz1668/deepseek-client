@@ -1,5 +1,6 @@
 import '../../l10n/app_strings.dart';
 import '../storage/download_service.dart';
+import '../workspace/workspace_service.dart';
 
 /// Описание клиентских функций, которые модель может попросить выполнить.
 const List<Map<String, dynamic>> kClientTools = [
@@ -67,6 +68,74 @@ const List<Map<String, dynamic>> kClientTools = [
           'content': {'type': 'string'},
         },
         'required': ['filename', 'content'],
+      },
+    },
+  },
+  {
+    'type': 'function',
+    'function': {
+      'name': 'workspace_list',
+      'description':
+          'Возвращает список файлов в локальной рабочей области Ownkey. '
+          'Это приватная папка приложения для кода и заметок.',
+      'parameters': {
+        'type': 'object',
+        'properties': <String, dynamic>{},
+        'required': <String>[],
+      },
+    },
+  },
+  {
+    'type': 'function',
+    'function': {
+      'name': 'workspace_read',
+      'description':
+          'Читает текстовый файл из локальной рабочей области Ownkey.',
+      'parameters': {
+        'type': 'object',
+        'properties': {
+          'path': {
+            'type': 'string',
+            'description': 'Путь относительно корня workspace, например src/main.js',
+          },
+        },
+        'required': ['path'],
+      },
+    },
+  },
+  {
+    'type': 'function',
+    'function': {
+      'name': 'workspace_search',
+      'description':
+          'Ищет текст по файлам локальной рабочей области Ownkey и '
+          'возвращает строки с путями и номерами строк.',
+      'parameters': {
+        'type': 'object',
+        'properties': {
+          'query': {'type': 'string', 'description': 'Что найти'},
+        },
+        'required': ['query'],
+      },
+    },
+  },
+  {
+    'type': 'function',
+    'function': {
+      'name': 'workspace_write',
+      'description':
+          'Создаёт или перезаписывает текстовый файл в локальной рабочей '
+          'области Ownkey. Пользователь должен подтвердить запись.',
+      'parameters': {
+        'type': 'object',
+        'properties': {
+          'path': {
+            'type': 'string',
+            'description': 'Путь относительно корня workspace',
+          },
+          'content': {'type': 'string', 'description': 'Полное содержимое файла'},
+        },
+        'required': ['path', 'content'],
       },
     },
   },
@@ -141,6 +210,73 @@ const List<Map<String, dynamic>> kClientToolsEn = [
       },
     },
   },
+  {
+    'type': 'function',
+    'function': {
+      'name': 'workspace_list',
+      'description':
+          'Lists files in the local Ownkey workspace — a private app folder '
+          'for code and notes.',
+      'parameters': {
+        'type': 'object',
+        'properties': <String, dynamic>{},
+        'required': <String>[],
+      },
+    },
+  },
+  {
+    'type': 'function',
+    'function': {
+      'name': 'workspace_read',
+      'description': 'Reads a text file from the local Ownkey workspace.',
+      'parameters': {
+        'type': 'object',
+        'properties': {
+          'path': {
+            'type': 'string',
+            'description': 'Path relative to the workspace root, e.g. src/main.js',
+          },
+        },
+        'required': ['path'],
+      },
+    },
+  },
+  {
+    'type': 'function',
+    'function': {
+      'name': 'workspace_search',
+      'description':
+          'Searches text in the local Ownkey workspace and returns matching '
+          'lines with paths and line numbers.',
+      'parameters': {
+        'type': 'object',
+        'properties': {
+          'query': {'type': 'string', 'description': 'Text to find'},
+        },
+        'required': ['query'],
+      },
+    },
+  },
+  {
+    'type': 'function',
+    'function': {
+      'name': 'workspace_write',
+      'description':
+          'Creates or overwrites a text file in the local Ownkey workspace. '
+          'The user must approve the write.',
+      'parameters': {
+        'type': 'object',
+        'properties': {
+          'path': {
+            'type': 'string',
+            'description': 'Path relative to the workspace root',
+          },
+          'content': {'type': 'string', 'description': 'Full file contents'},
+        },
+        'required': ['path', 'content'],
+      },
+    },
+  },
 ];
 
 List<Map<String, dynamic>> clientToolsFor(String languageCode) =>
@@ -164,6 +300,7 @@ class ClientTools {
     Map<String, dynamic> arguments, {
     String? fileContent,
     String? fileName,
+    WorkspaceService? workspace,
   }) async {
     switch (name) {
       case 'get_current_time':
@@ -244,6 +381,155 @@ class ClientTools {
           return ToolExecution(false, AppStrings.current.t('error.saveFailed'));
         }
 
+      case 'workspace_list':
+        if (workspace == null) {
+          return ToolExecution(
+            false,
+            AppStrings.current.t('tool.workspaceUnavailable'),
+          );
+        }
+        try {
+          final entries = await workspace.list();
+          if (entries.isEmpty) {
+            return ToolExecution(
+              true,
+              AppStrings.current.t('tool.workspaceEmpty'),
+            );
+          }
+          final lines = [
+            for (final entry in entries)
+              '${entry.path} (${_formatBytes(entry.size)})',
+          ].join('\n');
+          return ToolExecution(
+            true,
+            AppStrings.current.t('tool.workspaceFiles', {'files': lines}),
+          );
+        } on WorkspaceException catch (error) {
+          return ToolExecution(false, error.message);
+        } catch (_) {
+          return ToolExecution(
+            false,
+            AppStrings.current.t('tool.workspaceUnavailable'),
+          );
+        }
+
+      case 'workspace_read':
+        if (workspace == null) {
+          return ToolExecution(
+            false,
+            AppStrings.current.t('tool.workspaceUnavailable'),
+          );
+        }
+        final relativePath = (arguments['path'] as String? ?? '').trim();
+        if (relativePath.isEmpty) {
+          return ToolExecution(
+            false,
+            AppStrings.current.t('tool.workspacePathRequired'),
+          );
+        }
+        try {
+          final content = await workspace.readText(relativePath);
+          final text = content.length > maxFileChars
+              ? content.substring(0, maxFileChars)
+              : content;
+          return ToolExecution(
+            true,
+            AppStrings.current.t('tool.workspaceContent', {
+              'path': relativePath,
+              'text': text,
+            }),
+          );
+        } on WorkspaceException catch (error) {
+          return ToolExecution(false, error.message);
+        } catch (_) {
+          return ToolExecution(
+            false,
+            AppStrings.current.t('tool.workspaceReadFailed'),
+          );
+        }
+
+      case 'workspace_search':
+        if (workspace == null) {
+          return ToolExecution(
+            false,
+            AppStrings.current.t('tool.workspaceUnavailable'),
+          );
+        }
+        final query = (arguments['query'] as String? ?? '').trim();
+        if (query.isEmpty) {
+          return ToolExecution(
+            false,
+            AppStrings.current.t('tool.workspaceQueryRequired'),
+          );
+        }
+        try {
+          final matches = await workspace.search(query);
+          if (matches.isEmpty) {
+            return ToolExecution(
+              true,
+              AppStrings.current.t('tool.workspaceNoMatches'),
+            );
+          }
+          final lines = [
+            for (final match in matches)
+              '${match.path}:${match.line}: ${match.text}',
+          ].join('\n');
+          return ToolExecution(
+            true,
+            AppStrings.current.t('tool.workspaceMatches', {
+              'count': matches.length,
+              'matches': lines,
+            }),
+          );
+        } on WorkspaceException catch (error) {
+          return ToolExecution(false, error.message);
+        } catch (_) {
+          return ToolExecution(
+            false,
+            AppStrings.current.t('tool.workspaceReadFailed'),
+          );
+        }
+
+      case 'workspace_write':
+        if (workspace == null) {
+          return ToolExecution(
+            false,
+            AppStrings.current.t('tool.workspaceUnavailable'),
+          );
+        }
+        final path = (arguments['path'] as String? ?? '').trim();
+        final content = arguments['content'] as String? ?? '';
+        if (path.isEmpty) {
+          return ToolExecution(
+            false,
+            AppStrings.current.t('tool.workspacePathRequired'),
+          );
+        }
+        if (content.isEmpty) {
+          return ToolExecution(
+            false,
+            AppStrings.current.t('tool.emptyFile'),
+          );
+        }
+        try {
+          await workspace.writeText(path, content);
+          return ToolExecution(
+            true,
+            AppStrings.current.t('tool.workspaceSaved', {
+              'path': path,
+              'count': content.length,
+              'chars': AppStrings.current.plural('chat.chars', content.length),
+            }),
+          );
+        } on WorkspaceException catch (error) {
+          return ToolExecution(false, error.message);
+        } catch (_) {
+          return ToolExecution(
+            false,
+            AppStrings.current.t('tool.workspaceWriteFailed'),
+          );
+        }
+
       default:
         return ToolExecution(
           false,
@@ -281,6 +567,14 @@ class ClientTools {
   static String _trimNumber(double value) {
     if (value == value.roundToDouble()) return value.toInt().toString();
     return value.toStringAsFixed(6).replaceFirst(RegExp(r'0+$'), '');
+  }
+
+  static String _formatBytes(int bytes) {
+    if (bytes < 1024) return '$bytes Б';
+    if (bytes < 1024 * 1024) {
+      return '${(bytes / 1024).toStringAsFixed(1)} КБ';
+    }
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} МБ';
   }
 
   static String _safeName(String name) {

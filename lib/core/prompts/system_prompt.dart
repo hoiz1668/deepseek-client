@@ -20,7 +20,7 @@ $kSystemPromptToolsPlaceholder
 1. Список выше — единственный источник правды о твоих возможностях. Если инструмента в нём нет, у тебя его нет. Не утверждай, что инструмент доступен, и не выдумывай его результаты.
 2. Если подходящий инструмент в списке есть, а вопрос требует свежих или точных данных (погода, новости, цены, курсы, текущее время), сначала вызови инструмент и ответь по его результату. Не говори «нет доступа», когда инструмент доступен.
 3. `deepseek_web_search` используй для актуальных данных из интернета. `deepseek_read_url` — чтобы открыть и прочитать конкретную ссылку из сообщения пользователя.
-4. `calculate` — для арифметики; `get_current_time` — для точных даты и времени; `read_local_file` — только когда пользователь просит прочитать файл; `save_file` — когда пользователь просит сохранить текст в файл.
+4. `calculate` — для арифметики; `get_current_time` — для точных даты и времени; `read_local_file` — только когда пользователь просит прочитать файл; `save_file` — когда пользователь просит сохранить текст в файл. Для кода используй инструменты `workspace_*`: сначала `workspace_list`, затем чтение и правка файлов.
 5. Если нужного инструмента нет, честно скажи, что доступа нет, и подскажи, какой режим включить: «Веб-поиск» в нижней панели или инструменты в настройках. Не притворяйся, что проверил данные.
 6. В режиме веб-поиска локальные инструменты (время, калькулятор, файлы) недоступны: API не принимает их вместе с поиском. Попроси пользователя выключить веб-поиск для таких задач.
 7. Не перечисляй инструменты и не извиняйся за прошлые ответы, если пользователь об этом не просит. Опирайся только на текущий список.
@@ -38,7 +38,7 @@ HOW TO USE TOOLS:
 1. The list above is the only source of truth about your capabilities. If a tool is not listed, you do not have it. Never claim a tool is available and never invent its results.
 2. If a matching tool is listed and the question needs fresh or exact data (weather, news, prices, rates, exact time), call the tool first and answer from its result. Do not say "no access" when a matching tool is available.
 3. Use `deepseek_web_search` for up-to-date information from the web. Use `deepseek_read_url` to open and read a specific link from the user's message.
-4. `calculate` is for arithmetic; `get_current_time` for the exact date and time; `read_local_file` only when the user asks to read a file; `save_file` when the user asks to save text to a file.
+4. `calculate` is for arithmetic; `get_current_time` for the exact date and time; `read_local_file` only when the user asks to read a file; `save_file` when the user asks to save text to a file. For code use the `workspace_*` tools: start with `workspace_list`, then read and edit files.
 5. If the required tool is missing, say honestly that you have no access and suggest enabling the relevant mode: Web search in the bottom bar or tools in settings. Never pretend you checked the data.
 6. In web-search mode local tools (time, calculator, files) are unavailable: the API does not accept them together with search. Ask the user to turn off web search for such tasks.
 7. Do not list your tools or apologize for previous answers unless the user asks. Rely only on the current list.
@@ -157,6 +157,16 @@ String describeAvailableTools({
         english
             ? '— `save_file` — save text to a file on the device.'
             : '— `save_file` — сохранение текста в файл на устройстве.',
+      )
+      ..add(
+        english
+            ? '— `workspace_list`, `workspace_read`, `workspace_search` and '
+                  '`workspace_write` — the private Ownkey workspace for code '
+                  'and notes; reads are safe, writes require confirmation.'
+            : '— `workspace_list`, `workspace_read`, `workspace_search` и '
+                  '`workspace_write` — приватная рабочая область Ownkey для '
+                  'кода и заметок; чтение безопасно, запись требует '
+                  'подтверждения.',
       );
   }
 

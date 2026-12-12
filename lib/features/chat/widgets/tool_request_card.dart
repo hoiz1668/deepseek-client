@@ -206,6 +206,24 @@ class ToolRequestCard extends StatelessWidget {
           'count': content.length,
           'chars': suffix,
         });
+      case 'workspace_list':
+        return l10n.t('chat.toolWorkspaceList');
+      case 'workspace_read':
+        return l10n.t('chat.toolWorkspaceRead', {
+          'path': args['path'] ?? '',
+        });
+      case 'workspace_search':
+        return l10n.t('chat.toolWorkspaceSearch', {
+          'query': args['query'] ?? '',
+        });
+      case 'workspace_write':
+        final content = args['content'] as String? ?? '';
+        final suffix = l10n.plural('chat.chars', content.length);
+        return l10n.t('chat.toolWorkspaceWrite', {
+          'path': args['path'] ?? '',
+          'count': content.length,
+          'chars': suffix,
+        });
       default:
         return l10n.t('chat.toolUnknown');
     }
@@ -238,6 +256,13 @@ class ToolRequestCard extends StatelessWidget {
         'chars': suffix,
         'preview': preview,
       });
+    }
+    if (name == 'workspace_write') {
+      final content = args['content'] as String? ?? '';
+      final preview = content.length > 240
+          ? '${content.substring(0, 240)}…'
+          : content;
+      return l10n.t('chat.workspaceWriteBody', {'preview': preview});
     }
     return null;
   }

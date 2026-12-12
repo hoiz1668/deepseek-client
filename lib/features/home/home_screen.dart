@@ -332,6 +332,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         settings: _services.settings,
         conversation: conversation,
         apiStatus: _services.apiStatus,
+        workspace: _services.workspace,
         draft: draft,
         onConversationChanged: (updated) {
           _chats.upsertLocal(updated);
