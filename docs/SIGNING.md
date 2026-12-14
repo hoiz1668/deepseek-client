@@ -13,8 +13,8 @@
 Нужен `apksigner` из Android SDK build-tools.
 
 ```bash
-apksigner verify --print-certs ownkey-v3.1.2.apk
-sha256sum ownkey-v3.1.2.apk
+apksigner verify --print-certs ownkey-v4.0.0.apk
+sha256sum ownkey-v4.0.0.apk
 ```
 
 Сверьте SHA-256 сертификата с fingerprint выше. SHA-256 самого APK сравните с digest ассета на странице GitHub Release или через GitHub API:
