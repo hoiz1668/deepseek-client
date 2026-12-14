@@ -283,6 +283,23 @@ String buildPythonWrapper({
   final buffer = StringBuffer()
     ..writeln('import sys, os, io, json, time, traceback, threading')
     ..writeln()
+    ..writeln('def _ownkey_safe_exit(code=0):')
+    ..writeln('    raise SystemExit(code)')
+    ..writeln('def _ownkey_safe_abort(*args):')
+    ..writeln(
+      '    raise RuntimeError("os.abort() is disabled in the app Python runtime")',
+    )
+    ..writeln('_ownkey_real_kill = os.kill')
+    ..writeln('def _ownkey_safe_kill(pid, sig):')
+    ..writeln('    if pid == os.getpid():')
+    ..writeln(
+      '        raise RuntimeError("os.kill() to the app process is disabled")',
+    )
+    ..writeln('    return _ownkey_real_kill(pid, sig)')
+    ..writeln('os._exit = _ownkey_safe_exit')
+    ..writeln('os.abort = _ownkey_safe_abort')
+    ..writeln('os.kill = _ownkey_safe_kill')
+    ..writeln()
     ..writeln('_result_path = ${jsonEncode(resultPath)}')
     ..writeln('_working_directory = ${jsonEncode(workingDirectory ?? '')}')
     ..writeln('_code = ${jsonEncode(source)}')
@@ -314,7 +331,9 @@ String buildPythonWrapper({
     ..writeln('            self.limit_hit = True')
     ..writeln('            raise _OutputLimit()')
     ..writeln('        remaining = self._limit - self._count')
-    ..writeln('        chunk = data if len(data) <= remaining else data[:remaining]')
+    ..writeln(
+      '        chunk = data if len(data) <= remaining else data[:remaining]',
+    )
     ..writeln('        self._buf.write(chunk)')
     ..writeln('        self._count += len(chunk)')
     ..writeln('        if len(chunk) != len(data):')
@@ -425,6 +444,23 @@ String buildPythonSessionWrapper({
   final buffer = StringBuffer()
     ..writeln('import sys, os, io, json, time, traceback, threading')
     ..writeln()
+    ..writeln('def _ownkey_safe_exit(code=0):')
+    ..writeln('    raise SystemExit(code)')
+    ..writeln('def _ownkey_safe_abort(*args):')
+    ..writeln(
+      '    raise RuntimeError("os.abort() is disabled in the app Python runtime")',
+    )
+    ..writeln('_ownkey_real_kill = os.kill')
+    ..writeln('def _ownkey_safe_kill(pid, sig):')
+    ..writeln('    if pid == os.getpid():')
+    ..writeln(
+      '        raise RuntimeError("os.kill() to the app process is disabled")',
+    )
+    ..writeln('    return _ownkey_real_kill(pid, sig)')
+    ..writeln('os._exit = _ownkey_safe_exit')
+    ..writeln('os.abort = _ownkey_safe_abort')
+    ..writeln('os.kill = _ownkey_safe_kill')
+    ..writeln()
     ..writeln('_result_path = ${jsonEncode(resultPath)}')
     ..writeln('_input_path = ${jsonEncode(inputPath)}')
     ..writeln('_output_path = ${jsonEncode(outputPath)}')
@@ -486,7 +522,9 @@ String buildPythonSessionWrapper({
     ..writeln('            except Exception:')
     ..writeln('                pass')
     ..writeln('            return len(data)')
-    ..writeln('        chunk = encoded if len(encoded) <= remaining else encoded[:remaining]')
+    ..writeln(
+      '        chunk = encoded if len(encoded) <= remaining else encoded[:remaining]',
+    )
     ..writeln('        try:')
     ..writeln('            self._fh.write(chunk.decode("utf-8", "ignore"))')
     ..writeln('            self._fh.flush()')

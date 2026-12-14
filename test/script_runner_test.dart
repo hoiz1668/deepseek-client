@@ -120,6 +120,9 @@ print(string.upper("ok"), math.max(2, 5), table.concat(t, ","), tostring(corouti
     expect(wrapper, contains('class _LimitedCapture'));
     expect(wrapper, contains('_OutputLimit'));
     expect(wrapper, contains('_max_output_chars = 256000'));
+    expect(wrapper, contains('os._exit = _ownkey_safe_exit'));
+    expect(wrapper, contains('os.abort = _ownkey_safe_abort'));
+    expect(wrapper, contains('os.kill = _ownkey_safe_kill'));
     expect(wrapper, isNot(contains('_code = """')));
   });
 
@@ -142,6 +145,9 @@ print(string.upper("ok"), math.max(2, 5), table.concat(t, ","), tostring(corouti
     expect(wrapper, contains('_stop_path'));
     expect(wrapper, contains('"stopped": _stopped'));
     expect(wrapper, contains('_max_output_bytes = 2097152'));
+    expect(wrapper, contains('os._exit = _ownkey_safe_exit'));
+    expect(wrapper, contains('os.abort = _ownkey_safe_abort'));
+    expect(wrapper, contains('os.kill = _ownkey_safe_kill'));
     expect(wrapper, contains('.limit'));
   });
 }
