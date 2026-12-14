@@ -37,7 +37,6 @@ class Composer extends StatefulWidget {
     this.thinkingSupported = true,
     this.webSearchSupported = true,
     this.attachmentsSupported = true,
-    this.toolsEnabled = true,
   });
 
   final bool thinking;
@@ -47,10 +46,6 @@ class Composer extends StatefulWidget {
   final bool thinkingSupported;
   final bool webSearchSupported;
   final bool attachmentsSupported;
-
-  /// Включены ли инструменты в настройках. Нужно для подсказки о том, что
-  /// веб-поиск временно отключает Workspace и файлы.
-  final bool toolsEnabled;
   final bool streaming;
   final bool uploading;
   final List<Attachment> attachments;
@@ -338,38 +333,6 @@ class _ComposerState extends State<Composer>
               child: Text(
                 l10n.t('chat.searchUsesFlash'),
                 style: theme.textTheme.bodySmall?.copyWith(color: muted),
-              ),
-            ),
-          if (!widget.compact &&
-              widget.toolsEnabled &&
-              widget.webSearchSupported &&
-              widget.webSearch)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
-              child: Row(
-                children: [
-                  Icon(Icons.info_outline, size: 16, color: muted),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      l10n.t('chat.webSearchToolsUnavailable'),
-                      style: theme.textTheme.bodySmall?.copyWith(color: muted),
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: () {
-                      AppFeedback.selection();
-                      widget.onWebSearchChanged(false);
-                    },
-                    style: TextButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      minimumSize: const Size(0, 28),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    child: Text(l10n.t('chat.webSearchToolsDisable')),
-                  ),
-                ],
               ),
             ),
           Padding(

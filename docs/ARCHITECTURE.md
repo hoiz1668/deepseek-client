@@ -83,7 +83,7 @@ lib/
 
 - SSE-стрим `POST /chat/completions` с `stream_options.include_usage`, где это поддерживается;
 - DeepThink передаётся явно включённым или выключенным (`thinking`, `reasoning`, `enable_thinking` или `reasoning_effort: none` в зависимости от возможностей);
-- серверные инструменты (`deepseek_web_search`, `deepseek_read_url`) доступны только официальному DeepSeek и не смешиваются с клиентскими tools в одном запросе;
+- серверные инструменты (`deepseek_web_search`, `deepseek_read_url`) доступны только официальному DeepSeek и не смешиваются с клиентскими tools в одном запросе; при включённых инструментах веб-поиск выполняется клиентскими `web_search` / `read_url` отдельным запросом к DeepSeek; без инструментов используются серверные `deepseek_web_search` / `deepseek_read_url`;
 - сырые `server_tool_calls` и `reasoning_content` сохраняются и возвращаются в следующих ходах;
 - документы загружаются через `POST /files` только для провайдеров с Files API; изображения без Files API могут уходить как base64 `image_url`.
 

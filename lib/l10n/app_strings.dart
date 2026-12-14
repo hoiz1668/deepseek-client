@@ -289,9 +289,6 @@ const Map<String, Map<String, String>> _strings = {
         'Для изображений в этом запросе будет использован DeepSeek V4.1 Flash.',
     'chat.searchUsesFlash':
         'Для веб-поиска в этом запросе будет использован DeepSeek V4.1 Flash.',
-    'chat.webSearchToolsUnavailable':
-        'Веб-поиск включён — инструменты Workspace и файлов недоступны.',
-    'chat.webSearchToolsDisable': 'Выключить',
     'chat.voiceRationale':
         'Для голосового ввода нужен доступ к микрофону. Аудио обрабатывает '
         'системный сервис распознавания речи; на некоторых устройствах он может '
@@ -402,6 +399,8 @@ const Map<String, Map<String, String>> _strings = {
     'chat.toolWorkspaceRun': 'Запустить скрипт {path}',
     'chat.toolWorkspacePackages': 'Проверить библиотеки Python в Workspace',
     'chat.toolWorkspaceInstallPackage': 'Установить пакет {name} в Workspace',
+    'chat.toolWebSearch': 'Найти в интернете: {query}',
+    'chat.toolReadUrl': 'Открыть ссылку: {url}',
     'chat.workspaceInstallBody':
         'Пакет {package} будет скачан с PyPI и распакован в Workspace.\n\n'
         'Код пакета будет выполняться с правами приложения. '
@@ -531,6 +530,12 @@ const Map<String, Map<String, String>> _strings = {
     'tool.packageVersionNotAllowed':
         'В автономном режиме разрешена только закреплённая версия пакета.',
     'tool.packageFailed': 'Не удалось установить пакет.',
+    'tool.webSearchQueryRequired': 'Не указан поисковый запрос.',
+    'tool.webSearchUrlInvalid':
+        'Укажите корректную ссылку http:// или https://.',
+    'tool.webSearchFailed': 'Не удалось выполнить веб-поиск.',
+    'tool.webSearchEmpty': 'Поиск не вернул результат.',
+    'tool.webSearchSources': 'Источники:',
     'chat.toolNoAnswer': 'Пользователь не ответил на запрос инструмента.',
     'chat.toolDenied': 'Пользователь запретил выполнение инструмента.',
     'chat.fileNameQuoted': '«{name}»',
@@ -605,9 +610,9 @@ const Map<String, Map<String, String>> _strings = {
     'settings.thinkingSubtitle': 'Модель сначала размышляет, потом отвечает',
     'settings.tools': 'Инструменты',
     'settings.toolsSubtitle':
-        'Время, калькулятор и файлы. Каждый вызов требует подтверждения, '
-        'если не включён автономный агент; при веб-поиске инструменты '
-        'недоступны',
+        'Время, калькулятор, файлы и Workspace. Каждый вызов требует '
+        'подтверждения, если не включён автономный агент; веб-поиск работает '
+        'вместе с инструментами',
     'settings.effort': 'Глубина размышлений',
     'settings.effortLow': 'Низкая',
     'settings.effortHigh': 'Высокая',
@@ -660,8 +665,8 @@ const Map<String, Map<String, String>> _strings = {
     'settings.promptHelp':
         'Инструкция отправляется модели перед каждым запросом. Метка '
         '{placeholder} заменится списком включённых инструментов. Если метки '
-        'нет, список и предупреждение о режиме поиска добавляются в конце. '
-        'Пустое поле отключает пользовательскую инструкцию; служебная '
+        'нет, список инструментов и сведения о режиме поиска добавляются в '
+        'конце. Пустое поле отключает пользовательскую инструкцию; служебная '
         'подсказка об инструментах сохраняется.',
     'settings.promptHint': 'Ты — Ownkey Chat…',
     'settings.resetPrompt': 'Вернуть по умолчанию',
@@ -1396,9 +1401,6 @@ const Map<String, Map<String, String>> _strings = {
         'Images in this request will use DeepSeek V4.1 Flash.',
     'chat.searchUsesFlash':
         'Web search in this request will use DeepSeek V4.1 Flash.',
-    'chat.webSearchToolsUnavailable':
-        'Web search is on — Workspace and file tools are unavailable.',
-    'chat.webSearchToolsDisable': 'Turn off',
     'chat.voiceRationale':
         'Voice input needs microphone access. Audio is handled by the system '
         'speech recognition service; on some devices it may use the cloud.',
@@ -1510,6 +1512,8 @@ const Map<String, Map<String, String>> _strings = {
     'chat.toolWorkspacePackages': 'Check Python libraries in the workspace',
     'chat.toolWorkspaceInstallPackage':
         'Install package {name} in the workspace',
+    'chat.toolWebSearch': 'Search the web: {query}',
+    'chat.toolReadUrl': 'Open link: {url}',
     'chat.workspaceInstallBody':
         'The package {package} will be downloaded from PyPI and unpacked into '
         'the workspace.\n\nThe package code will run with the app permissions. '
@@ -1642,6 +1646,11 @@ const Map<String, Map<String, String>> _strings = {
         'Only the pinned version of this package is allowed in autonomous '
         'mode.',
     'tool.packageFailed': "Couldn't install the package.",
+    'tool.webSearchQueryRequired': 'No search query provided.',
+    'tool.webSearchUrlInvalid': 'Provide a valid http:// or https:// URL.',
+    'tool.webSearchFailed': "Couldn't complete the web search.",
+    'tool.webSearchEmpty': 'The search returned no result.',
+    'tool.webSearchSources': 'Sources:',
     'chat.toolNoAnswer': 'The user did not respond to the tool request.',
     'chat.toolDenied': 'The user denied the tool call.',
     'chat.fileNameQuoted': '"{name}"',
@@ -1716,9 +1725,9 @@ const Map<String, Map<String, String>> _strings = {
     'settings.thinkingSubtitle': 'The model reasons before answering',
     'settings.tools': 'Tools',
     'settings.toolsSubtitle':
-        'Time, calculator and files. Each call requires confirmation unless '
-        'the autonomous agent is enabled; tools are unavailable during web '
-        'search',
+        'Time, calculator, files and Workspace. Each call requires confirmation '
+        'unless the autonomous agent is enabled; web search works together '
+        'with tools',
     'settings.effort': 'Reasoning effort',
     'settings.effortLow': 'Low',
     'settings.effortHigh': 'High',
@@ -1770,8 +1779,8 @@ const Map<String, Map<String, String>> _strings = {
     'settings.promptHelp':
         'The instruction is sent before every request. The {placeholder} '
         'marker is replaced with the enabled tools. Without the marker, the '
-        'tool list and web-search warning are appended at the end. An empty '
-        'field disables your instruction; the service tool note is kept.',
+        'tool list and web-search note are appended at the end. An empty field '
+        'disables your instruction; the service tool note is kept.',
     'settings.promptHint': 'You are Ownkey Chat…',
     'settings.resetPrompt': 'Restore default',
     'settings.promptSaved': 'System instruction saved',

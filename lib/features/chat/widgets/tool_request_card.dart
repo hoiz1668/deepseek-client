@@ -54,11 +54,8 @@ class ToolRequestCard extends StatelessWidget {
         key: ValueKey('${call['id']}:$path'),
         workspace: workspace!,
         path: path,
-        builder: (context, source, loaded) => _buildCard(
-          context,
-          runSource: source,
-          runSourceLoaded: loaded,
-        ),
+        builder: (context, source, loaded) =>
+            _buildCard(context, runSource: source, runSourceLoaded: loaded),
       );
     }
     return _buildCard(context);
@@ -171,10 +168,7 @@ class ToolRequestCard extends StatelessWidget {
             ],
             if (call['name'] == 'workspace_run' && workspace != null) ...[
               const SizedBox(height: 8),
-              _ScriptRunPreview(
-                source: runSource,
-                loaded: runSourceLoaded,
-              ),
+              _ScriptRunPreview(source: runSource, loaded: runSourceLoaded),
             ],
             if (call['name'] == 'save_file') ...[
               const SizedBox(height: 8),
@@ -356,6 +350,10 @@ class ToolRequestCard extends StatelessWidget {
         return l10n.t('chat.toolWorkspaceInstallPackage', {
           'name': args['name'] ?? '',
         });
+      case 'web_search':
+        return l10n.t('chat.toolWebSearch', {'query': args['query'] ?? ''});
+      case 'read_url':
+        return l10n.t('chat.toolReadUrl', {'url': args['url'] ?? ''});
       default:
         return l10n.t('chat.toolUnknown');
     }
@@ -424,11 +422,7 @@ class _ScriptRunGate extends StatefulWidget {
 
   final WorkspaceService workspace;
   final String path;
-  final Widget Function(
-    BuildContext context,
-    String? source,
-    bool loaded,
-  )
+  final Widget Function(BuildContext context, String? source, bool loaded)
   builder;
 
   @override

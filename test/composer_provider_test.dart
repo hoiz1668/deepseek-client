@@ -9,9 +9,6 @@ Future<void> _pump(
   required bool thinkingSupported,
   required bool webSearchSupported,
   required bool attachmentsSupported,
-  bool webSearch = false,
-  bool toolsEnabled = true,
-  ValueChanged<bool>? onWebSearchChanged,
 }) async {
   final text = TextEditingController();
   addTearDown(text.dispose);
@@ -23,10 +20,9 @@ Future<void> _pump(
           thinkingSupported: thinkingSupported,
           webSearchSupported: webSearchSupported,
           attachmentsSupported: attachmentsSupported,
-          toolsEnabled: toolsEnabled,
           model: 'deepseek-flash',
           effort: 'high',
-          webSearch: webSearch,
+          webSearch: false,
           streaming: false,
           uploading: false,
           attachments: const [],
@@ -36,7 +32,7 @@ Future<void> _pump(
           onThinkingChanged: (_) {},
           onModelChanged: (_) {},
           onEffortChanged: (_) {},
-          onWebSearchChanged: onWebSearchChanged ?? (_) {},
+          onWebSearchChanged: (_) {},
           onPickAttachment: () {},
           onRemoveAttachment: (_) {},
           controller: text,
@@ -77,44 +73,6 @@ void main() {
     expect(find.text('Веб-поиск'), findsOneWidget);
     expect(find.byIcon(Icons.attach_file_rounded), findsOneWidget);
     expect(find.text('DeepThink'), findsOneWidget);
-  });
-
-  testWidgets('веб-поиск предупреждает о недоступности Workspace', (
-    tester,
-  ) async {
-    bool? toggled;
-    await _pump(
-      tester,
-      thinkingSupported: true,
-      webSearchSupported: true,
-      attachmentsSupported: true,
-      webSearch: true,
-      toolsEnabled: true,
-      onWebSearchChanged: (value) => toggled = value,
-    );
-
-    expect(
-      find.textContaining('инструменты Workspace и файлов недоступны'),
-      findsOneWidget,
-    );
-    await tester.tap(find.text('Выключить'));
-    await tester.pump();
-    expect(toggled, isFalse);
-  });
-
-  testWidgets('без включённых инструментов подсказка о поиске не нужна', (
-    tester,
-  ) async {
-    await _pump(
-      tester,
-      thinkingSupported: true,
-      webSearchSupported: true,
-      attachmentsSupported: true,
-      webSearch: true,
-      toolsEnabled: false,
-    );
-
-    expect(find.textContaining('инструменты Workspace'), findsNothing);
   });
 
   testWidgets('провайдер без reasoning скрывает DeepThink', (tester) async {

@@ -39,18 +39,15 @@ void main() {
       expect(tools, isNot(contains('get_current_time')));
     });
 
-    test('веб-поиск заменяет локальные инструменты в одном запросе', () {
+    test('веб-поиск с инструментами даёт клиентский web_search', () {
       final tools = describeAvailableTools(localTools: true, webSearch: true);
 
-      expect(tools, contains('deepseek_web_search'));
-      expect(tools, contains('deepseek_read_url'));
-      expect(tools, isNot(contains('get_current_time')));
-      expect(tools, isNot(contains('calculate')));
-      expect(tools, isNot(contains('read_local_file')));
-      expect(tools, isNot(contains('save_file')));
-      // DeepSeek отклоняет поиск и функции в одном запросе — промт должен
-      // честно предупредить об этом.
-      expect(tools, contains('недоступны'));
+      expect(tools, contains('`web_search`'));
+      expect(tools, contains('`read_url`'));
+      expect(tools, contains('workspace_list'));
+      expect(tools, contains('workspace_run'));
+      expect(tools, isNot(contains('deepseek_web_search')));
+      expect(tools, isNot(contains('недоступны')));
     });
 
     test('честно сообщает об отключённых инструментах', () {
@@ -85,18 +82,18 @@ void main() {
       );
     });
 
-    test('отключённая инструкция сохраняет предупреждение о веб-поиске', () {
+    test('отключённая инструкция сохраняет веб-поиск и инструменты', () {
       final prompt = composeSystemPrompt(
         template: '',
         localTools: true,
         webSearch: true,
       );
 
-      expect(prompt, contains('deepseek_web_search'));
-      expect(prompt, contains('Workspace'));
-      expect(prompt, contains('недоступны'));
-      expect(prompt, contains('не выдумывай'));
-      expect(prompt, isNot(contains('get_current_time')));
+      expect(prompt, contains('`web_search`'));
+      expect(prompt, contains('`read_url`'));
+      expect(prompt, contains('workspace_list'));
+      expect(prompt, isNot(contains('deepseek_web_search')));
+      expect(prompt, isNot(contains('недоступны')));
     });
 
     test('отключённая инструкция сохраняет список инструментов', () {

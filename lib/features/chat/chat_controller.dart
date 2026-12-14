@@ -213,6 +213,11 @@ class ChatController extends ChangeNotifier {
   double _turnCostUsd = 0;
   int _turnTokens = 0;
 
+  /// Токены служебных запросов веб-поиска, выполненных между ответами
+  /// модели. Прибавляются к usage следующего ответа, чтобы расход и лимиты
+  /// агентного хода учитывали и поиск.
+  TokenUsage? _pendingSearchUsage;
+
   bool get _toolsActive => settings.tools;
 
   /// true только для пустого черновика, созданного этой сессией. Именно
@@ -945,6 +950,7 @@ class ChatController extends ChangeNotifier {
     _toolRounds = 0;
     _turnCostUsd = 0;
     _turnTokens = 0;
+    _pendingSearchUsage = null;
   }
 
   /// Возвращает текст причины, если агентный ход исчерпал лимит.
@@ -1505,6 +1511,11 @@ class ChatController extends ChangeNotifier {
       }
       final webSearchActive =
           conversation.webSearch && profile.supportsWebSearch;
+      // При включённых локальных инструментах веб-поиск выполняется
+      // клиентским инструментом web_search отдельным запросом: DeepSeek API
+      // запрещает смешивать серверный deepseek_web_search и function-calling.
+      final serverWebSearch = webSearchActive && !_toolsActive;
+      final clientWebSearch = webSearchActive && _toolsActive;
       ChatMessage? currentUser;
       for (final message in messages.reversed) {
         if (message.role == MessageRole.user) {
@@ -1530,20 +1541,18 @@ class ChatController extends ChangeNotifier {
             message,
             profile: profile,
             includeImages: requestModel == 'deepseek-flash',
-            // В режиме поиска function-calling инструменты не отправляются,
-            // поэтому и историю вызовов функций передавать не нужно.
-            includeFunctionTools: !webSearchActive,
+            // В серверном режиме поиска (без локальных инструментов)
+            // function-calling не отправляется, поэтому историю вызовов
+            // функций передавать не нужно.
+            includeFunctionTools: !serverWebSearch,
           ),
         );
       }
 
       // Системный промт отправляется в каждом запросе: API не помнит
       // предыдущих раундов. Список инструментов подставляется по текущим
-      // настройкам и режиму веб-поиска. В localTools передаём именно
-      // настройку инструментов: при веб-поиске модель должна получить
-      // предупреждение, что они временно недоступны, а не молчаливый
-      // пустой список функций.
-      final localToolsActive = _toolsActive && !webSearchActive;
+      // настройкам и режиму веб-поиска.
+      final localToolsActive = _toolsActive;
       final systemPrompt = composeSystemPrompt(
         template: effectiveSystemPrompt(
           settings.systemPrompt,
@@ -1591,11 +1600,12 @@ class ChatController extends ChangeNotifier {
           model: requestModel,
           thinking: conversation.thinking,
           effort: conversation.effort,
-          webSearch: webSearchActive,
+          webSearch: serverWebSearch,
           tools: localToolsActive
               ? clientToolsFor(
                   AppStrings.current.locale.languageCode,
                   allowWorkspacePackages: settings.allowWorkspacePackages,
+                  includeWebSearch: clientWebSearch,
                 )
               : const [],
           messages: payload,
@@ -1641,7 +1651,7 @@ class ChatController extends ChangeNotifier {
                 if (generation != _streamGeneration) return;
                 final hasToolCalls = toolCalls != null && toolCalls.isNotEmpty;
                 final pricedUsage = _priceUsage(
-                  usage,
+                  _withPendingSearchUsage(usage),
                   index,
                   model: requestModel,
                 );
@@ -1662,7 +1672,14 @@ class ChatController extends ChangeNotifier {
                   usage: pricedUsage,
                   toolCallsJson: hasToolCalls ? jsonEncode(toolCalls) : null,
                 );
-                autoResolve = hasToolCalls && settings.secretMode;
+                autoResolve =
+                    hasToolCalls &&
+                    (settings.secretMode ||
+                        toolCalls.any(
+                          (call) => isWebSearchClientTool(
+                            call['name'] as String? ?? '',
+                          ),
+                        ));
                 if (runs != null) {
                   try {
                     if (hasToolCalls) {
@@ -1857,9 +1874,19 @@ class ChatController extends ChangeNotifier {
     bool includeFunctionTools = true,
   }) async {
     if (message.role == MessageRole.assistant) {
-      final calls = includeFunctionTools
+      final rawCalls = includeFunctionTools
           ? message.functionCalls
           : const <Map<String, dynamic>>[];
+      // Повреждённая/старая история могла содержать повторяющиеся id
+      // вызовов или результатов — API отвечает 400 на duplicate tool_call_id.
+      final seenCallIds = <String>{};
+      final calls = <Map<String, dynamic>>[];
+      for (final item in rawCalls) {
+        final id = item['id'];
+        if (id is String && id.isEmpty) continue;
+        if (id is String && !seenCallIds.add(id)) continue;
+        calls.add(item);
+      }
       // Сообщение могло состоять только из вызова функции. Если функции
       // сейчас не отправляются, такая пустая реплика не нужна и может
       // сломать валидацию истории.
@@ -1910,18 +1937,22 @@ class ChatController extends ChangeNotifier {
       final results = includeFunctionTools
           ? message.toolResults
           : const <Map<String, dynamic>>[];
+      final answeredIds = <String>{};
       for (final toolResult in results) {
+        final id = toolResult['id'];
+        if (id is! String || !answeredIds.add(id)) continue;
         result.add({
           'role': 'tool',
-          'tool_call_id': toolResult['id'],
+          'tool_call_id': id,
           'content': toolResult['content'] ?? '',
         });
       }
       for (final call in calls) {
-        if (!results.any((r) => r['id'] == call['id'])) {
+        final id = call['id'];
+        if (id is String && !answeredIds.contains(id)) {
           result.add({
             'role': 'tool',
-            'tool_call_id': call['id'],
+            'tool_call_id': id,
             'content': AppStrings.current.t('chat.toolNoAnswer'),
           });
         }
@@ -2017,6 +2048,7 @@ class ChatController extends ChangeNotifier {
     if (resolvingToolId != null) return;
     resolvingToolId = callId;
     _safeNotify();
+    var resumeAuto = false;
 
     try {
       final message = _byId[messageId];
@@ -2040,8 +2072,12 @@ class ChatController extends ChangeNotifier {
         _safeNotify();
         return;
       }
+      // Защита от повторного выполнения: старый UI или гонка могли
+      // отправить тот же callId, когда результат уже сохранён.
+      if (message.toolResults.any((r) => r['id'] == callId)) return;
 
       ToolExecution result;
+      final toolName = call['name'] as String? ?? '';
       if (!allow) {
         result = ToolExecution(false, AppStrings.current.t('chat.toolDenied'));
       } else {
@@ -2052,18 +2088,33 @@ class ChatController extends ChangeNotifier {
         } catch (_) {
           arguments = {};
         }
-        result = await ClientTools.execute(
-          call['name'] as String? ?? '',
-          arguments,
-          fileContent: fileContent,
-          fileName: fileName,
-          workspace: workspace,
-          allowWorkspacePackages: settings.allowWorkspacePackages,
-          packagePins: autonomous
-              ? PythonPackagesManifest.current.installablePackages
-              : null,
-          approvedWorkspaceContent: approvedWorkspaceContent,
-        );
+        try {
+          if (isWebSearchClientTool(toolName)) {
+            result = await _executeWebSearchTool(toolName, arguments);
+          } else {
+            result = await ClientTools.execute(
+              toolName,
+              arguments,
+              fileContent: fileContent,
+              fileName: fileName,
+              workspace: workspace,
+              allowWorkspacePackages: settings.allowWorkspacePackages,
+              packagePins: autonomous
+                  ? PythonPackagesManifest.current.installablePackages
+                  : null,
+              approvedWorkspaceContent: approvedWorkspaceContent,
+            );
+          }
+        } catch (error, stack) {
+          debugPrint('Tool $toolName failed: $error\n$stack');
+          result = ToolExecution(
+            false,
+            friendlyError(
+              error,
+              fallback: AppStrings.current.t('tool.webSearchFailed'),
+            ),
+          );
+        }
       }
       if (_disposed) return;
 
@@ -2081,24 +2132,227 @@ class ChatController extends ChangeNotifier {
             : MessageStatus.awaitingTool,
       );
       _trackMessage(updated);
+      _replaceMessageInMemory(updated);
       await repository.saveMessage(updated);
       _safeNotify();
 
-      if (pending.isEmpty) await _continueAfterTools(updated.id);
+      if (pending.isEmpty) {
+        await _continueAfterTools(updated.id);
+      } else {
+        resumeAuto = pending.any(
+          (c) => isWebSearchClientTool(c['name'] as String? ?? ''),
+        );
+      }
     } finally {
       resolvingToolId = null;
       _safeNotify();
+      if (resumeAuto) unawaited(_autoResolvePending(messageId));
     }
+  }
+
+  /// Выполняет клиентский инструмент веб-поиска отдельным запросом к
+  /// DeepSeek с серверными инструментами. Основной запрос при этом остаётся
+  /// обычным function-calling запросом и может параллельно вызывать
+  /// Workspace-инструменты.
+  Future<ToolExecution> _executeWebSearchTool(
+    String name,
+    Map<String, dynamic> arguments,
+  ) async {
+    final profile = provider;
+    if (profile == null || !profile.supportsWebSearch) {
+      return ToolExecution(false, AppStrings.current.t('tool.webSearchFailed'));
+    }
+    final apiKey = await _readProviderKey();
+    if (apiKey == null) {
+      return ToolExecution(false, AppStrings.current.t('chat.keyMissing'));
+    }
+    final english = AppStrings.current.locale.languageCode == 'en';
+    final isSearch = name == kWebSearchClientTool;
+    final query = isSearch ? (arguments['query'] as String? ?? '').trim() : '';
+    final url = isSearch ? '' : (arguments['url'] as String? ?? '').trim();
+    if (isSearch && (query.isEmpty || query.length > 2000)) {
+      return ToolExecution(
+        false,
+        AppStrings.current.t('tool.webSearchQueryRequired'),
+      );
+    }
+    if (!isSearch) {
+      final uri = Uri.tryParse(url);
+      if (url.isEmpty ||
+          uri == null ||
+          !(uri.scheme == 'http' || uri.scheme == 'https') ||
+          uri.host.isEmpty) {
+        return ToolExecution(
+          false,
+          AppStrings.current.t('tool.webSearchUrlInvalid'),
+        );
+      }
+    }
+    final systemPrompt = isSearch
+        ? (english
+              ? 'You are a web search helper for another assistant. Use '
+                    'deepseek_web_search to find current information for the '
+                    'request. Return a concise factual summary with key '
+                    'numbers, dates and source URLs. Do not perform local '
+                    'actions and do not invent facts or links.'
+              : 'Ты — помощник по веб-поиску для другого ассистента. Используй '
+                    'deepseek_web_search, чтобы найти актуальную информацию по '
+                    'запросу. Верни краткую фактическую сводку с ключевыми '
+                    'числами, датами и ссылками на источники. Не выполняй '
+                    'локальные действия и не выдумывай факты или ссылки.')
+        : (english
+              ? 'You are a web page reader for another assistant. Use '
+                    'deepseek_read_url to open the page and return its key '
+                    'facts and summary. Do not invent content.'
+              : 'Ты — помощник по чтению веб-страниц для другого ассистента. '
+                    'Используй deepseek_read_url, чтобы открыть страницу, и '
+                    'верни краткое содержание и ключевые факты. Не выдумывай '
+                    'содержимое.');
+    final userPrompt = isSearch
+        ? (english ? 'Search query: $query' : 'Поисковый запрос: $query')
+        : (english
+              ? 'Open and read URL: $url'
+              : 'Открой и прочитай ссылку: $url');
+    final session = api.startChat(
+      ChatTurnRequest(
+        apiKey: apiKey,
+        model: 'deepseek-flash',
+        thinking: false,
+        effort: 'low',
+        webSearch: true,
+        tools: const [],
+        messages: [
+          {'role': 'system', 'content': systemPrompt},
+          {'role': 'user', 'content': userPrompt},
+        ],
+        maxTokens: settings.maxTokens < 4096 ? settings.maxTokens : 4096,
+      ),
+      provider: profile,
+    );
+    _session = session;
+    final content = StringBuffer();
+    String? citationsJson;
+    String? blocksJson;
+    TokenUsage? usage;
+    String? failure;
+    try {
+      await for (final event in session.events) {
+        if (_disposed || _cancelPending) {
+          await session.stop();
+          return ToolExecution(false, AppStrings.current.t('chat.stopped'));
+        }
+        switch (event) {
+          case ReasoningDelta():
+          case ToolStepStarted():
+          case ToolStepCompleted():
+            break;
+          case ContentDelta(:final text):
+            content.write(text);
+          case ChatFinished(
+            citationsJson: final finishedCitations,
+            blocksJson: final finishedBlocks,
+            usage: final finishedUsage,
+          ):
+            citationsJson = finishedCitations;
+            blocksJson = finishedBlocks;
+            usage = finishedUsage;
+          case ChatFailed(:final message):
+            failure = message;
+        }
+      }
+    } finally {
+      if (identical(_session, session)) _session = null;
+    }
+    if (_disposed) {
+      return ToolExecution(false, AppStrings.current.t('chat.stopped'));
+    }
+    if (failure != null) {
+      return ToolExecution(false, failure);
+    }
+    if (usage != null) _addPendingSearchUsage(usage);
+    var text = content.toString().trim();
+    if (text.isEmpty) {
+      return ToolExecution(false, AppStrings.current.t('tool.webSearchEmpty'));
+    }
+    const maxResultChars = 12000;
+    if (text.length > maxResultChars) {
+      text = '${text.substring(0, maxResultChars)}…';
+    }
+    final sources = _extractSearchSources(citationsJson, blocksJson);
+    if (sources.isNotEmpty) {
+      final links = sources
+          .map((source) => '- [${source.title}](${source.url})')
+          .join('\n');
+      text =
+          '$text\n\n${AppStrings.current.t('tool.webSearchSources')}\n$links';
+    }
+    return ToolExecution(true, text);
+  }
+
+  List<({String title, String url})> _extractSearchSources(
+    String? citationsJson,
+    String? blocksJson,
+  ) {
+    final seen = <String>{};
+    final result = <({String title, String url})>[];
+    void add(String? rawUrl, String? rawTitle) {
+      final url = rawUrl?.trim() ?? '';
+      if (url.isEmpty || !seen.add(url)) return;
+      final title = rawTitle?.trim() ?? '';
+      result.add((title: title.isEmpty ? url : title, url: url));
+    }
+
+    if (citationsJson != null && citationsJson.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(citationsJson);
+        if (decoded is List) {
+          for (final item in decoded) {
+            if (item is! Map) continue;
+            final citation = Citation.tryParse(item.cast<String, dynamic>());
+            if (citation != null) add(citation.url, citation.title);
+          }
+        }
+      } catch (_) {}
+    }
+    if (blocksJson != null && blocksJson.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(blocksJson);
+        if (decoded is List) {
+          for (final step in decoded) {
+            if (step is! Map) continue;
+            final calls = step['calls'];
+            if (calls is! List) continue;
+            for (final call in calls) {
+              if (call is! Map) continue;
+              final sources = call['sources'];
+              if (sources is List) {
+                for (final source in sources) {
+                  if (source is Map) {
+                    add(source['url'] as String?, source['title'] as String?);
+                  }
+                }
+              }
+              final page = call['page'];
+              if (page is Map) {
+                add(page['url'] as String?, page['title'] as String?);
+              }
+            }
+          }
+        }
+      } catch (_) {}
+    }
+    return result;
   }
 
   /// Автономный агент: выполняет без диалогов только инструменты Workspace
   /// из allowlist. `save_file` и `read_local_file` остаются ручными, а
   /// запуск кода (`workspace_run`) — только при отдельном разрешении.
+  /// Клиентский веб-поиск безопасен и выполняется автоматически всегда.
   Future<void> _autoResolvePending(String messageId) async {
     if (_autoResolving) return;
     _autoResolving = true;
     try {
-      while (!_disposed && settings.secretMode) {
+      while (!_disposed) {
         final message = _byId[messageId];
         if (message == null || message.pendingToolCalls.isEmpty) break;
         final call = message.pendingToolCalls.first;
@@ -2123,14 +2377,16 @@ class ChatController extends ChangeNotifier {
             packageVersion = null;
           }
         }
-        final allowed = autonomousToolAllowed(
-          name,
-          autonomousAgent: settings.secretMode,
-          allowCodeRun: settings.autonomousCodeRun,
-          allowWorkspacePackages: settings.allowWorkspacePackages,
-          packageName: packageName,
-          packageVersion: packageVersion,
-        );
+        final allowed =
+            isWebSearchClientTool(name) ||
+            autonomousToolAllowed(
+              name,
+              autonomousAgent: settings.secretMode,
+              allowCodeRun: settings.autonomousCodeRun,
+              allowWorkspacePackages: settings.allowWorkspacePackages,
+              packageName: packageName,
+              packageVersion: packageVersion,
+            );
         if (!allowed) break;
         await resolveTool(messageId, callId, allow: true, autonomous: true);
       }
@@ -2302,6 +2558,35 @@ class ChatController extends ChangeNotifier {
       total += message.usage?.totalTokens ?? 0;
     }
     return total;
+  }
+
+  /// Добавляет к usage ответа токены выполненных поисковых запросов.
+  TokenUsage? _withPendingSearchUsage(TokenUsage? base) {
+    final extra = _pendingSearchUsage;
+    if (extra == null) return base;
+    _pendingSearchUsage = null;
+    if (extra.isEmpty) return base;
+    final main = base ?? const TokenUsage();
+    return TokenUsage(
+      promptTokens: main.promptTokens + extra.promptTokens,
+      completionTokens: main.completionTokens + extra.completionTokens,
+      totalTokens: main.totalTokens + extra.totalTokens,
+      cacheHitTokens: main.cacheHitTokens + extra.cacheHitTokens,
+      cacheMissTokens: main.cacheMissTokens + extra.cacheMissTokens,
+    );
+  }
+
+  void _addPendingSearchUsage(TokenUsage usage) {
+    if (usage.isEmpty) return;
+    final current = _pendingSearchUsage;
+    _pendingSearchUsage = TokenUsage(
+      promptTokens: (current?.promptTokens ?? 0) + usage.promptTokens,
+      completionTokens:
+          (current?.completionTokens ?? 0) + usage.completionTokens,
+      totalTokens: (current?.totalTokens ?? 0) + usage.totalTokens,
+      cacheHitTokens: (current?.cacheHitTokens ?? 0) + usage.cacheHitTokens,
+      cacheMissTokens: (current?.cacheMissTokens ?? 0) + usage.cacheMissTokens,
+    );
   }
 
   TokenUsage? _priceUsage(TokenUsage? usage, int index, {String? model}) {

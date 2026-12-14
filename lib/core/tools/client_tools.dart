@@ -6,6 +6,96 @@ import '../workspace/run_history.dart';
 import '../workspace/script_runner.dart';
 import '../workspace/workspace_service.dart';
 
+/// Клиентские инструменты веб-поиска. Используются, когда поиск включён
+/// вместе с локальными инструментами: DeepSeek API не разрешает объявлять
+/// серверный `deepseek_web_search` и function-calling в одном запросе,
+/// поэтому поиск выполняется отдельным служебным запросом.
+const String kWebSearchClientTool = 'web_search';
+const String kReadUrlClientTool = 'read_url';
+
+bool isWebSearchClientTool(String name) =>
+    name == kWebSearchClientTool || name == kReadUrlClientTool;
+
+const List<Map<String, dynamic>> kWebSearchClientToolsRu = [
+  {
+    'type': 'function',
+    'function': {
+      'name': kWebSearchClientTool,
+      'description':
+          'Ищет актуальную информацию в интернете и возвращает краткую '
+          'сводку с источниками. Используй для новостей, цен, курсов, '
+          'погоды и других свежих данных.',
+      'parameters': {
+        'type': 'object',
+        'properties': {
+          'query': {'type': 'string', 'description': 'Поисковый запрос'},
+        },
+        'required': ['query'],
+      },
+    },
+  },
+  {
+    'type': 'function',
+    'function': {
+      'name': kReadUrlClientTool,
+      'description':
+          'Открывает и читает веб-страницу по ссылке, возвращает краткое '
+          'содержание и ключевые факты. Используй, когда пользователь дал '
+          'ссылку или нужно уточнить содержимое страницы.',
+      'parameters': {
+        'type': 'object',
+        'properties': {
+          'url': {
+            'type': 'string',
+            'description': 'Полная ссылка http:// или https://',
+          },
+        },
+        'required': ['url'],
+      },
+    },
+  },
+];
+
+const List<Map<String, dynamic>> kWebSearchClientToolsEn = [
+  {
+    'type': 'function',
+    'function': {
+      'name': kWebSearchClientTool,
+      'description':
+          'Searches the web for current information and returns a concise '
+          'summary with sources. Use it for news, prices, rates, weather and '
+          'other fresh data.',
+      'parameters': {
+        'type': 'object',
+        'properties': {
+          'query': {'type': 'string', 'description': 'Search query'},
+        },
+        'required': ['query'],
+      },
+    },
+  },
+  {
+    'type': 'function',
+    'function': {
+      'name': kReadUrlClientTool,
+      'description':
+          'Opens and reads a web page by URL and returns a short summary and '
+          'key facts. Use it when the user provides a link or a page needs '
+          'clarification.',
+      'parameters': {
+        'type': 'object',
+        'properties': {
+          'url': {
+            'type': 'string',
+            'description': 'Full http:// or https:// URL',
+          },
+        },
+        'required': ['url'],
+      },
+    },
+  },
+];
+
 /// Описание клиентских функций, которые модель может попросить выполнить.
 const List<Map<String, dynamic>> kClientTools = [
   {
@@ -426,12 +516,16 @@ const List<Map<String, dynamic>> kClientToolsEn = [
 List<Map<String, dynamic>> clientToolsFor(
   String languageCode, {
   bool allowWorkspacePackages = false,
+  bool includeWebSearch = false,
 }) {
-  final tools = languageCode == 'en' ? kClientToolsEn : kClientTools;
-  if (allowWorkspacePackages) return tools;
+  final english = languageCode == 'en';
+  final tools = english ? kClientToolsEn : kClientTools;
+  final webTools = english ? kWebSearchClientToolsEn : kWebSearchClientToolsRu;
   return [
+    if (includeWebSearch) ...webTools,
     for (final tool in tools)
-      if ((tool['function'] as Map)['name'] != 'workspace_install_package')
+      if (allowWorkspacePackages ||
+          (tool['function'] as Map)['name'] != 'workspace_install_package')
         tool,
   ];
 }

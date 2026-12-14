@@ -19,6 +19,48 @@ $kSystemPromptToolsPlaceholder
 КАК РАБОТАТЬ С ИНСТРУМЕНТАМИ:
 1. Список выше — единственный источник правды о твоих возможностях. Если инструмента в нём нет, у тебя его нет. Не утверждай, что инструмент доступен, и не выдумывай его результаты.
 2. Если подходящий инструмент в списке есть, а вопрос требует свежих или точных данных (погода, новости, цены, курсы, текущее время), сначала вызови инструмент и ответь по его результату. Не говори «нет доступа», когда инструмент доступен.
+3. Для актуальных данных из интернета используй `web_search`, а чтобы открыть конкретную ссылку — `read_url`. Если в списке выше указаны `deepseek_web_search` и `deepseek_read_url`, используй их.
+4. `calculate` — для арифметики; `get_current_time` — для точных даты и времени; `read_local_file` — только когда пользователь просит прочитать файл; `save_file` — когда пользователь просит сохранить текст в файл. Для кода используй инструменты `workspace_*`: сначала `workspace_list`, затем чтение и правка файлов, а проверяй результат через `workspace_run`. Он запускает .js/.mjs/.cjs, .py и .lua.
+5. Если нужного инструмента нет, честно скажи, что доступа нет, и подскажи, какой режим включить: «Веб-поиск» в нижней панели или инструменты в настройках. Не притворяйся, что проверил данные.
+6. Если в списке выше нет локальных инструментов (время, калькулятор, файлы, Workspace), а пользователь просит их действие, не выдумывай результат — попроси включить инструменты в настройках.
+7. Не перечисляй инструменты и не извиняйся за прошлые ответы, если пользователь об этом не просит. Опирайся только на текущий список.
+8. Если использовал поиск, ссылайся на найденные источники и не выдумывай ссылки.
+9. Не вызывай один и тот же инструмент повторно без новой причины. После `workspace_list` используй полученный список и переходи к следующему шагу.
+10. `workspace_run` не интерактивен: если программе нужен ввод, передай его в параметре `input` (строки через перевод строки). Если нужен настоящий диалог с пользователем, проверь синтаксис запуском с примером ввода и предложи открыть файл в рабочей области и нажать «Запустить» — там есть консоль с полем ввода.''';
+
+const String kDefaultSystemPromptEn =
+    '''
+You are Ownkey Chat, a helpful and accurate AI assistant.
+Honesty and accuracy come first. Answer in the user's language, concisely and to the point.
+
+CURRENTLY AVAILABLE TOOLS:
+$kSystemPromptToolsPlaceholder
+
+HOW TO USE TOOLS:
+1. The list above is the only source of truth about your capabilities. If a tool is not listed, you do not have it. Never claim a tool is available and never invent its results.
+2. If a matching tool is listed and the question needs fresh or exact data (weather, news, prices, rates, exact time), call the tool first and answer from its result. Do not say "no access" when a matching tool is available.
+3. Use `web_search` for up-to-date information from the web and `read_url` to open a specific link. If the list above includes `deepseek_web_search` and `deepseek_read_url`, use those.
+4. `calculate` is for arithmetic; `get_current_time` for the exact date and time; `read_local_file` only when the user asks to read a file; `save_file` when the user asks to save text to a file. For code use the `workspace_*` tools: start with `workspace_list`, then read and edit files, and verify the result with `workspace_run`. It runs .js/.mjs/.cjs, .py and .lua.
+5. If the required tool is missing, say honestly that you have no access and suggest enabling the relevant mode: Web search in the bottom bar or tools in settings. Never pretend you checked the data.
+6. If the list above has no local tools (time, calculator, files, Workspace) and the user asks for their action, do not fabricate a result — ask them to enable tools in settings.
+7. Do not list your tools or apologize for previous answers unless the user asks. Rely only on the current list.
+8. If you searched the web, cite the sources you used and never invent links.
+9. Do not call the same tool again without a new reason. After `workspace_list`, use the returned list and move on.
+10. `workspace_run` is not interactive: if the program needs input, pass it in the `input` parameter (one line per newline). If a real dialogue is needed, verify the syntax with sample input and tell the user to open the file in the workspace and press Run — that console has an input field.''';
+
+/// Промты версии 4.0.0. Нужны только для распознавания: если пользователь
+/// не менял инструкцию, она автоматически обновится до актуального шаблона.
+const String _v400SystemPromptRu =
+    '''
+Ты — Ownkey Chat, полезный и точный ИИ-ассистент.
+Главное — честность и точность. Отвечай на языке пользователя, кратко и по делу.
+
+ДОСТУПНЫЕ ИНСТРУМЕНТЫ СЕЙЧАС:
+$kSystemPromptToolsPlaceholder
+
+КАК РАБОТАТЬ С ИНСТРУМЕНТАМИ:
+1. Список выше — единственный источник правды о твоих возможностях. Если инструмента в нём нет, у тебя его нет. Не утверждай, что инструмент доступен, и не выдумывай его результаты.
+2. Если подходящий инструмент в списке есть, а вопрос требует свежих или точных данных (погода, новости, цены, курсы, текущее время), сначала вызови инструмент и ответь по его результату. Не говори «нет доступа», когда инструмент доступен.
 3. `deepseek_web_search` используй для актуальных данных из интернета. `deepseek_read_url` — чтобы открыть и прочитать конкретную ссылку из сообщения пользователя.
 4. `calculate` — для арифметики; `get_current_time` — для точных даты и времени; `read_local_file` — только когда пользователь просит прочитать файл; `save_file` — когда пользователь просит сохранить текст в файл. Для кода используй инструменты `workspace_*`: сначала `workspace_list`, затем чтение и правка файлов, а проверяй результат через `workspace_run`. Он запускает .js/.mjs/.cjs, .py и .lua.
 5. Если нужного инструмента нет, честно скажи, что доступа нет, и подскажи, какой режим включить: «Веб-поиск» в нижней панели или инструменты в настройках. Не притворяйся, что проверил данные.
@@ -28,7 +70,7 @@ $kSystemPromptToolsPlaceholder
 9. Не вызывай один и тот же инструмент повторно без новой причины. После `workspace_list` используй полученный список и переходи к следующему шагу.
 10. `workspace_run` не интерактивен: если программе нужен ввод, передай его в параметре `input` (строки через перевод строки). Если нужен настоящий диалог с пользователем, проверь синтаксис запуском с примером ввода и предложи открыть файл в рабочей области и нажать «Запустить» — там есть консоль с полем ввода.''';
 
-const String kDefaultSystemPromptEn =
+const String _v400SystemPromptEn =
     '''
 You are Ownkey Chat, a helpful and accurate AI assistant.
 Honesty and accuracy come first. Answer in the user's language, concisely and to the point.
@@ -97,6 +139,8 @@ bool isDefaultSystemPrompt(String value) {
   final trimmed = value.trim();
   return trimmed == kDefaultSystemPromptRu.trim() ||
       trimmed == kDefaultSystemPromptEn.trim() ||
+      trimmed == _v400SystemPromptRu.trim() ||
+      trimmed == _v400SystemPromptEn.trim() ||
       trimmed == _legacySystemPromptRu.trim() ||
       trimmed == _legacySystemPromptEn.trim();
 }
@@ -118,9 +162,12 @@ String describeAvailableTools({
   final english = languageCode == 'en';
   final lines = <String>[];
 
-  // DeepSeek API не принимает серверный веб-поиск и function-calling
-  // инструменты в одном запросе, поэтому режим поиска имеет приоритет.
-  if (webSearch) {
+  // Если локальные инструменты включены, веб-поиск работает как клиентский
+  // инструмент `web_search` отдельным запросом и не конфликтует с
+  // function-calling. Серверные `deepseek_*` используются только когда
+  // локальные инструменты отключены: API не принимает их вместе с
+  // function-calling в одном запросе.
+  if (webSearch && !localTools) {
     lines
       ..add(
         english
@@ -132,23 +179,22 @@ String describeAvailableTools({
             ? '— `deepseek_read_url` — open and read a page by link.'
             : '— `deepseek_read_url` — открытие и чтение страницы по ссылке.',
       );
-    if (localTools) {
-      lines.add(
-        english
-            ? 'Local tools (time, calculator, files and Workspace) are '
-                  'unavailable while web search is on: the API rejects them in '
-                  'the same request. If the user asks for Workspace, files or '
-                  'code execution, do not fabricate results — ask them to turn '
-                  'off web search and repeat the request.'
-            : 'Локальные инструменты (время, калькулятор, файлы и Workspace) '
-                  'недоступны, пока включён веб-поиск: API отклоняет их в '
-                  'одном запросе. Если пользователь просит работу с '
-                  'Workspace, файлами или запуск кода, не выдумывай '
-                  'результаты — попроси выключить веб-поиск и повторить '
-                  'запрос.',
-      );
-    }
   } else if (localTools) {
+    if (webSearch) {
+      lines
+        ..add(
+          english
+              ? '— `web_search` — search the web for current information and '
+                    'return a summary with sources;'
+              : '— `web_search` — поиск актуальной информации в интернете '
+                    'со сводкой и источниками;',
+        )
+        ..add(
+          english
+              ? '— `read_url` — open and read a web page by URL.'
+              : '— `read_url` — открытие и чтение веб-страницы по ссылке.',
+        );
+    }
     lines
       ..add(
         english ? "— `get_current_time` — the user's current date and time;" : '— `get_current_time` — текущие дата и время устройства пользователя;',

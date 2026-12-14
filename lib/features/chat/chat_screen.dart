@@ -821,7 +821,6 @@ class _ChatScreenState extends State<ChatScreen>
                         model: controller.conversation.model,
                         effort: controller.conversation.effort,
                         webSearch: controller.conversation.webSearch,
-                        toolsEnabled: controller.settings.tools,
                         streaming: controller.streaming,
                         uploading: controller.uploading,
                         attachments: controller.pendingAttachments,
