@@ -11,6 +11,7 @@ import 'package:ownkey/core/export/deepseek_importer.dart';
 import 'package:ownkey/core/models/models.dart';
 import 'package:ownkey/core/storage/key_store.dart';
 import 'package:ownkey/core/storage/settings_controller.dart';
+import 'package:ownkey/core/update/update_controller.dart';
 import 'package:ownkey/core/update/update_service.dart';
 import 'package:ownkey/core/voice/tts_service.dart';
 import 'package:ownkey/core/voice/voice_service.dart';
@@ -18,6 +19,7 @@ import 'package:ownkey/core/workspace/workspace_service.dart';
 import 'package:ownkey/features/chat/chat_controller.dart';
 import 'package:ownkey/features/chat/chat_screen.dart';
 import 'package:ownkey/l10n/app_strings.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 const _conversationId = 'scroll-chat';
 
@@ -133,6 +135,12 @@ class _FakeSettings extends ChangeNotifier implements SettingsController {
   bool get sounds => false;
 
   @override
+  bool get secretMode => false;
+
+  @override
+  bool get autonomousCodeRun => false;
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
@@ -196,6 +204,9 @@ _pumpChat(WidgetTester tester, {int count = 400}) async {
   final repository = _FakeRepository(all);
   final settings = _FakeSettings();
   final tts = _FakeTts();
+  SharedPreferences.setMockInitialValues({});
+  final updates = _FakeUpdates();
+  final updateController = await UpdateController.load(updates);
   final services = AppServices(
     repository: repository,
     keyStore: _FakeKeyStore(),
@@ -203,7 +214,8 @@ _pumpChat(WidgetTester tester, {int count = 400}) async {
     apiStatus: _FakeApiStatus(),
     settings: settings,
     hasKey: ValueNotifier(true),
-    updates: _FakeUpdates(),
+    updates: updates,
+    updateController: updateController,
     tts: tts,
     voice: _FakeVoice(),
     exporter: _FakeExporter(),

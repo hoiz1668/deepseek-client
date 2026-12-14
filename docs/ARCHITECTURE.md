@@ -1,386 +1,126 @@
-# Ownkey Chat — Android-клиент DeepSeek на своём API-ключе
+# Архитектура Ownkey Chat
 
-> **Статус (2026-12-06): исторический design draft.** Приложение уже реализовано, и фактический стек отличается от описанного ниже. Актуальный стек: Flutter 3.50, Riverpod, `sqflite_sqlcipher`, `flutter_secure_storage`, `http`; локализация ru/en; `go_router`, drift, freezed, ARB, папки, balance, `safety_check` и `latest_reminder` не используются. Актуальные пользовательские тексты — в `README.md`, `PRIVACY.md` и `TERMS.md`. Ниже сохранён исходный план; читайте его как историю решений, а не как описание текущего кода.
+Android-приложение (minSdk 24, targetSdk 36) на Flutter для работы с DeepSeek API по собственному ключу. Серверной части нет: всё состояние хранится на устройстве, сеть используется только для запросов к выбранному провайдеру, курсов валют, обновлений и явной установки Python-пакетов.
 
-Архитектура и план реализации.
+## Стек
 
-- Цель: мобильное приложение, максимально похожее по функциям на официальное приложение DeepSeek Chat, но работающее напрямую с `api.deepseek.com` по ключу пользователя.
-- Платформа: только Android (minSdk 24). Код на Flutter, поэтому iOS останется возможным позже.
-- Модель ключа: каждый пользователь вводит свой ключ, он хранится только на устройстве. Своего сервера нет.
-
----
-
-## 1. Что реально даёт API (проверено по докам на 05.12.2026)
-
-База: `https://api.deepseek.com`, OpenAI-совместимый формат. Есть также `/anthropic/v1/messages` и `/responses`.
-
-| Модель | Модель-версия | Контекст | Vision | Thinking |
-|---|---|---|---|---|
-| `deepseek-flash` | DeepSeek-V4.1-Flash-1017 | 1M | да | да (по умолчанию вкл.) |
-| `deepseek-v4-pro` | DeepSeek-V4-Pro-0813 | 1M | нет | да |
-
-Максимальный вывод: до 384K токенов.
-
-### Функции официального приложения, доступные через API
-
-| Фича | Как реализуется |
+| Слой | Технологии |
 |---|---|
-| Обычный чат | `POST /chat/completions`, `stream: true` (SSE, `data: [DONE]`) |
-| DeepThink (размышления) | `thinking: {type: enabled}` + `reasoning_effort: low/high/max`, ответ в `reasoning_content` |
-| Веб-поиск с цитатами | серверный tool `deepseek_web_search` + `annotations` в ответе |
-| «Глубокий поиск» (поиск во время размышления) | thinking enabled + `deepseek_web_search`, модель сама делает несколько шагов |
-| Чтение ссылок | серверный tool `deepseek_read_url` |
-| Загрузка файлов (PDF/DOCX/PPTX/картинки) | `POST /files` с `purpose: text_recognition \| rich_layout_recognition \| user_data`, затем `file_id` в сообщении |
-| Отправка изображений | `image_url` (base64/URL) или `file_id`, модель `deepseek-flash` |
-| Автозаголовок диалога | `title: {enabled: true}` |
-| Озвучка ответа | `POST /tts` (или локальный TTS) |
-| Голосовой ввод | `POST /asr` (или локальное распознавание) |
-| OCR документов отдельно | `POST /ocr` |
-| Проверка контента | `safety_check: {level: high}` (обязательно при публикации в стор) |
-| Контекст «сегодня/где я» | `latest_reminder` — дата, язык, локация пользователя |
+| UI | Flutter 3.50 / Dart 3.14, Material 3, `flutter_riverpod` |
+| Локальные данные | `sqflite_sqlcipher` (SQLCipher, FTS5), `shared_preferences` |
+| Секреты | `flutter_secure_storage` (Android Keystore) |
+| Сеть | `http`, собственный SSE-парсер, HTTPS-only для провайдеров и обновлений |
+| Криптография | `cryptography`: Argon2id / PBKDF2, AES-256-GCM, X25519, HKDF |
+| Workspace | `flutter_js` (QuickJS), `serious_python` (CPython 3.14), `lua_dardo_plus` (Lua 5.3), `archive` |
+| UI-контент | `flutter_markdown_plus`, `flutter_math_fork`, `markdown` |
+| Файлы и медиа | `file_picker`, `image_picker`, `path_provider`, `share_plus`, `open_filex` |
+| Голос и звук | `speech_to_text`, `flutter_tts`, `audioplayers` |
+| Синхронизация | `bonsoir` (mDNS), TCP-сокеты, X25519 + AES-256-GCM |
+| Обновления | `package_info_plus`, GitHub Releases API, нативная проверка APK в `MainActivity` |
 
-### Важные технические нюансы, которые определяют архитектуру
+## Структура кода
 
-1. **Серверные tool-блоки нужно возвращать в API дословно.** Поиск/чтение ссылок выполняет DeepSeek; клиент только отображает блоки и в следующем раунде отправляет их обратно без изменений. Значит, в БД надо хранить сырой JSON блоков ответа, а не только отрендеренный текст.
-2. **`reasoning_content` обязателен к возврату, если в запросе есть `tools`.** Иначе 400. Если `tools` нет — можно не возвращать.
-3. **При включённых web-tools / safety_check / title сервер игнорирует** `temperature`, `top_p`, `stop`, `n`, `seed`, `presence/frequency_penalty`. UI не должен делать вид, что эти настройки работают.
-4. **Файл парсится на этапе загрузки**, `file_id` приходит только после успешного разбора; таймауты 120 с на upload и 120 с на парсинг, лимит 100 MiB / 1000 страниц.
-5. **Ошибки API**: 400 (невалидный запрос), 401 (ключ), 402 (нет баланса), 422 (параметры), 429 (лимит), 500/503. Нужен маппинг в человеческие сообщения на русском.
-
-Официальный референс поведения (веб-демо, MIT): `https://github.com/deepseek-ai/chat-demo` — стоит прочитать перед реализацией стриминга и рендера блоков.
-
----
-
-## 2. Стек
-
-Фактический стек на 2026-12-06:
-
-| Слой | Выбор | Примечание |
-|---|---|---|
-| UI | Flutter 3.50 / Dart 3.14, Material 3 | один код, Android-only |
-| Состояние | `flutter_riverpod` | без codegen |
-| Навигация | `Navigator` / `MaterialPageRoute` | `go_router` не используется |
-| HTTP/SSE | `http` + свой SSE-парсер | полный контроль над расширениями DeepSeek |
-| БД | `sqflite_sqlcipher` | SQLCipher, FTS5 с LIKE-fallback |
-| Ключ | `flutter_secure_storage` | значение зашифровано ключом из Android Keystore |
-| Настройки | `shared_preferences` | не секретные значения |
-| Markdown | `flutter_markdown_plus` + `flutter_math_fork` | код-блоки и LaTeX |
-| Файлы | `file_picker`, `image_picker`, `path_provider` | документы, камера, галерея |
-| Голос | `speech_to_text` + `flutter_tts` | системный сервис; on-device не гарантируется |
-| Локализация | пока нет | строки на русском, ARB не подключён |
-| Прочее | `uuid`, `intl`, `share_plus`, `open_filex` | без freezed/json_serializable |
-
-Исходный план ниже описывал drift, go_router и ARB ru/en; в текущей реализации они не используются.
-
----
-
-## 3. Структура проекта
-
-```
+```text
 lib/
   main.dart
-  app/
-    app.dart                 // MaterialApp.router, темы
-    router.dart
-    theme.dart
+  app/                 оболочка, темы, адаптивная вёрстка, сервисы
   core/
-    api/
-      deepseek_client.dart   // chat/completions, files, models, balance
-      sse_parser.dart        // разбор data:-строк
-      dto/                   // ChatRequest, ChatChunk, ToolBlock, Usage, ErrorBody
-      api_exception.dart     // типизированные ошибки + русские тексты
-      attachments.dart       // сборка content-блоков (text/image/file)
-    db/
-      database.dart          // drift, миграции
-      tables.dart
-      dao/
-    secure/
-      key_store.dart
-    config/
-      models.dart            // каталог моделей, дефолты, лимиты
-      limits.dart
-    utils/
-      token_estimator.dart
-      context_builder.dart   // сборка messages + обрезка контекста
-      throttler.dart
+    api/               ChatProvider, ProviderRegistry, DeepSeek API, SSE
+    background/        foreground-сервис и локальные уведомления
+    billing/           тарифы DeepSeek, пиковые часы, валюты
+    db/                AppDatabase (schema v12), ChatRepository
+    export/            JSON/Markdown, DeepSeek ZIP, `.ownkey`, санитайзеры
+    files/             правила вложений
+    legal/             ссылки на документы
+    models/            доменные модели
+    network/           безопасное открытие внешних ссылок
+    storage/           KeyStore, настройки, вложения, загрузки, кэш
+    sync/              LAN-протокол, криптография, сервис синхронизации
+    tools/             клиентские инструменты и allowlist агента
+    update/            проверка GitHub Releases, скачивание, APK verifier
+    workspace/         WorkspaceService, раннеры, пакеты, история запусков
   features/
-    onboarding/              // ввод и проверка ключа
-    chats/                   // список, поиск, папки, переименование, удаление
-    chat/
-      chat_screen.dart
-      chat_controller.dart   // стриминг, отмена, regenerate/edit
-      widgets/
-        message_bubble.dart
-        thinking_panel.dart      // сворачиваемый блок размышлений
-        search_step_card.dart    // карточки поиска/чтения ссылок
-        citation_markdown.dart   // [1] -> ссылка
-        composer.dart            // ввод, вложения, тумблеры
-        streaming_indicator.dart
-    attachments/
-    voice/
-    settings/
-  l10n/
+    onboarding/        ввод ключа и «Продолжить без ключа»
+    chats/             история, поиск, статистика
+    chat/              экран чата, контроллер стрима, виджеты
+    settings/          базовые и расширенные настройки, провайдеры
+    workspace/         файловый браузер, редактор, консоль, библиотеки
+    sync/              экран синхронизации по Wi-Fi
+    update/            диалог обновления
+  l10n/                строки RU / EN
 ```
 
-Принцип: фича владеет своими виджетами и контроллером; `core/` не знает про UI.
+Принцип: `features/` владеют экранами и контроллерами, `core/` не зависит от UI. Сервисы создаются в `app/app_services.dart`.
 
----
+## Данные
 
-## 4. Модель данных (drift)
+### SQLCipher
 
-```sql
-conversations(
-  id TEXT PK, title TEXT, title_is_auto INTEGER,
-  model TEXT, thinking INTEGER, effort TEXT,
-  web_search INTEGER, read_url INTEGER,
-  pinned INTEGER, folder_id TEXT NULL,
-  created_at INTEGER, updated_at INTEGER,
-  last_message_preview TEXT
-)
+Файл `ownkey.db` шифруется SQLCipher; ключ базы хранится в Android Keystore. Схема версии 12:
 
-messages(
-  id TEXT PK, conversation_id TEXT FK, seq INTEGER,
-  role TEXT,                 -- user | assistant | system
-  content TEXT,              -- финальный текст
-  reasoning TEXT NULL,       -- reasoning_content
-  blocks_json TEXT NULL,     -- сырые server_tool_* блоки для повторной отправки
-  citations_json TEXT NULL,
-  attachments_json TEXT NULL,
-  status TEXT,               -- draft|streaming|done|error|refused|cancelled
-  finish_reason TEXT NULL,
-  usage_json TEXT NULL,
-  error_code TEXT NULL,
-  created_at INTEGER
-)
+- `conversations`: `id`, `title`, `title_auto`, `model`, `provider_id`, `thinking`, `effort`, `web_search`, `pinned`, `preview`, `draft_text`, `current_message_id`, временные метки.
+- `messages`: дерево веток (`parent_id`, `variant`, `active`), `role`, `content`, `reasoning`, `status`, `error`, `attachments_json`, `blocks_json`, `citations_json`, `usage_json`, `tool_calls_json`, `tool_results_json`, `seq`, `created_at`.
+- `messages_fts` и `conversations_fts`: полнотекстовый поиск FTS5 с LIKE-fallback.
 
-attachments(
-  id TEXT PK, message_id TEXT FK,
-  api_file_id TEXT NULL, filename TEXT, mime TEXT, bytes INTEGER,
-  local_path TEXT NULL, purpose TEXT, page_count INTEGER NULL
-)
+Неотправленные черновики хранятся в `conversations.draft_text`. Старые plaintext-базы один раз мигрируют в зашифрованный файл с recovery-механизмом.
 
-settings(
-  key TEXT PK, value TEXT
-)  -- api_key не здесь, он в secure storage
-```
+### Остальное хранилище
 
-> Актуальная схема — `lib/core/db/app_database.dart` (`schemaVersion = 11`).
-> В ней уже есть дерево веток (`parent_id`, `variant`, `active`),
-> `current_message_id` и `conversations.draft_text`; таблица `attachments`
-> в текущей реализации заменена JSON-полем `messages.attachments_json`.
+- `provider_key_<id>` в `flutter_secure_storage` — API-ключи провайдеров; legacy `deepseek_api_key` переносится в `provider_key_deepseek` при первом чтении. Там же ключ базы данных.
+- `shared_preferences` — несекретные настройки (`AppSettings`), кэш курсов валют, время проверки обновлений.
+- Приватная папка приложения — `ownkey_workspace`, `imported_images`, временные экспорты; кэш обновлений — `cache/updates`.
+- `Downloads/Ownkey` на Android 10+ — файлы, сохранённые инструментом `save_file`.
 
-Индексы: `messages(conversation_id, seq)`, FTS5 по `messages.content` для поиска.
-Ветвление (edit/regenerate) в MVP не делаем древом: редактирование обрезает историю с этого места.
+## Запрос и провайдеры
 
----
+`ProviderRegistry` объединяет встроенные профили (`deepseek`, `openrouter`, `siliconflow`) и пользовательские HTTPS-шлюзы из настроек. Каждый `ChatProvider` содержит:
 
-## 5. Клиент API
+- `baseUrl`, пути chat/models, способ авторизации (`Authorization: Bearer` или `x-api-key`);
+- матрицу возможностей: `thinking`, `reasoning`, `reasoning_effort`, `enable_thinking`, серверные tools, Files API, баланс, изображения, кэш-токены, `stream_options`;
+- маппинг моделей DeepSeek (`deepseek-flash`, `deepseek-v4-pro`) и переопределения пользователя.
 
-### Запрос
-Собираем `POST /chat/completions`:
+Провайдер фиксируется за чатом при создании. Запросы идут через `DeepSeekApi`:
 
-```json
-{
-  "model": "deepseek-flash",
-  "messages": [...],
-  "stream": true,
-  "stream_options": {"include_usage": true},
-  "thinking": {"type": "enabled"},
-  "reasoning_effort": "high",
-  "max_tokens": 8192,
-  "tools": [{"type":"deepseek_web_search"},
-            {"type":"deepseek_read_url"}],
-  "safety_check": {"level": "high"},
-  "title": {"enabled": true}
-}
-```
+- SSE-стрим `POST /chat/completions` с `stream_options.include_usage`, где это поддерживается;
+- DeepThink передаётся явно включённым или выключенным (`thinking`, `reasoning`, `enable_thinking` или `reasoning_effort: none` в зависимости от возможностей);
+- серверные инструменты (`deepseek_web_search`, `deepseek_read_url`) доступны только официальному DeepSeek и не смешиваются с клиентскими tools в одном запросе;
+- сырые `server_tool_calls` и `reasoning_content` сохраняются и возвращаются в следующих ходах;
+- документы загружаются через `POST /files` только для провайдеров с Files API; изображения без Files API могут уходить как base64 `image_url`.
 
-`tools`/`safety_check`/`title` подставляются условно, по тумблерам и настройкам.
+Клиентские инструменты (`get_current_time`, калькулятор, `read_local_file`, `save_file`, `workspace_*`) выполняются в цикле агента с лимитами шагов, токенов и стоимости на ход. Каждый вызов по умолчанию требует подтверждения; автономный режим описан в [WORKSPACE.md](WORKSPACE.md).
 
-Серверный веб-поиск и function-calling инструменты **нельзя** объявлять в одном
-запросе: DeepSeek отвечает `400` («other tools cannot be used together with
-`deepseek_web_search`»). Поэтому при включённом поиске уходят только
-`deepseek_web_search`/`deepseek_read_url`, а локальные инструменты (время,
-калькулятор, файлы) временно недоступны. Веб-поиск доступен только на модели
-`deepseek-flash`.
+## Стоимость
 
-### Выбор протокола
-Официальный демо-клиент работает через Anthropic-совместимый `/anthropic/v1/messages`. Мы берём **Chat Completions**: он проще по SSE, лучше документирован и совпадает с форматом OpenAI, а все нужные расширения (`thinking`, `server_tool_calls`, `annotations`, `title`) в нём поддержаны. Если позже понадобится стриминг блоков «как в оригинале» (thinking/search/text приходят отдельными блоками), можно добавить Messages-адаптер — модель данных от этого не меняется.
+`lib/core/billing/billing.dart` хранит версию тарифной таблицы DeepSeek и цены за 1M токенов (cache hit / cache miss / output). Пиковые часы — 01:00–04:00 и 06:00–10:00 UTC по будням, кроме праздников Китая; вне пика применяется коэффициент 0.5. `usage` из финального чанка сохраняется в сообщении вместе с оценкой; валюта отображения — RUB, USD, CNY или EUR. Курсы обновляются раз в сутки с `open.er-api.com`, зеркал `currency-api` и Банка России, с резервной таблицей.
 
-### Поток
-Парсер отдаёт типизированные события:
+## Workspace
 
-```dart
-sealed class ChatEvent {}
-class ReasoningDelta extends ChatEvent { final String text; }
-class ContentDelta   extends ChatEvent { final String text; }
-class ToolStepStart  extends ChatEvent { final String id, name; final Map<String,dynamic> input; }
-class ToolStepResult extends ChatEvent { final String id; final List<SearchResult> items; }
-class Citation       extends ChatEvent { final String url, title, snippet; }
-class TitleReady     extends ChatEvent { final String title; }
-class UsageReady     extends ChatEvent { final Usage usage; }
-class StreamDone     extends ChatEvent { final String? finishReason; final String? refusal; }
-```
+Файлы лежат в `ownkey_workspace`, служебный `.ownkey` скрыт. `WorkspaceService` проверяет канонические пути, symlink, квоты (32 МБ / 2000 файлов) и лимиты чтения/записи/поиска. Раннеры:
 
-### Надёжность
-- `CancelToken` на отмену; при отмене соединение рвётся, генерация на сервере прекращается.
-- Таймаут на «тишину» в стриме (например 90 с без данных) → понятная ошибка «соединение прервано».
-- Один повтор при 429/503 с экспоненциальной паузой, если пользователь ещё не видел частичный ответ.
-- Ключ никогда не логируется; HTTP-логгер маскирует `Authorization`.
+- JavaScript — QuickJS в отдельном изоляте, memory limit 32 МБ, без сети и файлов;
+- Python — встроенный CPython 3.14, рабочий каталог Workspace, доступ к встроенным и установленным pure-Python пакетам;
+- Lua — Lua 5.3 на Dart с урезанной песочницей.
 
----
+Интерактивные сессии поддерживают stdin/stdout, ограничены 2 МБ вывода и 30 минутами. Подробно — в [WORKSPACE.md](WORKSPACE.md).
 
-## 6. UI/UX
+## Экспорт, импорт и синхронизация
 
-### Экраны
-1. **Onboarding** — вставка ключа, кнопка «Проверить» (`GET /models` или `/user/balance`), ссылка «где взять ключ».
-2. **Список чатов** — поиск, закреплённые, «Новый чат», свайп: переименовать/удалить/закрепить. Папки — позже.
-3. **Чат**
-   - Шапка: название, переключатель модели, индикатор «Think».
-   - Лента: пузыри, снизу композер.
-   - Размышления: сворачиваемая панель «Думал 12 с», по умолчанию свёрнута, авто-раскрыта во время генерации.
-   - Шаги поиска: карточки «Искал: …» → результаты (favicon, домен, заголовок), кликабельны.
-   - Цитаты: маркеры `[1]` в тексте → открывают источник.
-   - Действия под ответом: копировать, озвучить, «ещё» → перегенерировать, поделиться.
-4. **Композер** — многострочный ввод, вложения (файл/фото/камера), тумблеры поиска и размышлений, выбор усилия (low/high/max), кнопка Stop во время стрима.
-5. **Настройки** — ключ (заменить/удалить), модель по умолчанию, язык и геолокация для `latest_reminder`, тема, safety_check, импорт/экспорт истории, баланс, «о приложении».
+- JSON/Markdown — локальные файлы через share sheet.
+- `.ownkey` — Argon2id (v2) или PBKDF2 (чтение v1) + AES-256-GCM.
+- DeepSeek ZIP — потоковая распаковка до 1 ГБ с preflight каталога и лимитами.
+- LAN — mDNS `_ownkey._tcp`, TCP, X25519, восьмизначный SAS, AES-256-GCM-кадры с AAD и anti-replay.
 
-### Производительность стрима
-- Токены не пишутся в `setState`: контроллер копит буфер и отдаёт его через `ValueNotifier`/`StreamBuilder` только для активного пузыря, с коалесингом ~90–220 мс (частота снижается на длинных ответах).
-- Markdown рендерится прямо во время стрима, чтобы `**жирный**` не показывался сырыми звёздочками. Рамку и фон блока кода рисует только `CodeBlockBuilder`.
-- Список сообщений `reverse: true`: offset 0 — низ. Поэтому «Загрузить ещё» вставляет старые сообщения сверху, не сдвигая то, что читает пользователь, а дальний переход к последнему сообщению делается через `jumpTo`, без анимации через весь список. Автоскролл включается, только если пользователь у нижней кромки; прокрутка вверх отключает его и показывает кнопку «вниз».
-- Черновик ответа периодически (~1 с) сохраняется в БД со `status=streaming`, чтобы сворачивание приложения не теряло текст. Неотправленный текст пользователя хранится в `conversations.draft_text` с дебаунсом 300 мс.
+Подробно — в [SYNC.md](SYNC.md).
 
-### Оформление: ближе к оригиналу
+## Фон, уведомления и обновления
 
-Цель — чтобы человек, открывший приложение, узнал привычную компоновку DeepSeek, но без копирования их ассетов, логотипов и шрифтов (это чужая интеллектуальная собственность).
+Длительная генерация и запуск скриптов Workspace удерживают foreground-сервис `BackgroundRunService` (`dataSync`) с прогресс-уведомлением; завершение или ошибка показывают локальное уведомление, тап открывает нужный чат. Разрешение `POST_NOTIFICATIONS` запрашивается на Android 13+, сервис и `PendingIntent` не экспортируются.
 
-Каркас:
-- **Тёмная тема по умолчанию** (как в оригинале), светлая — переключателем. Глубокий графитовый фон, акцент — синий.
-- **Главный экран = новый чат.** По центру приветствие, под ним — крупное поле ввода внизу. Никакого пустого списка на старте.
-- **Композер с «пилюлями»**: `DeepThink` (вкл/выкл размышления) и `Search` (веб-поиск с цитатами) прямо над полем ввода, слева `+` для вложений. Долгое нажатие на DeepThink → выбор усилия low/high/max.
-- **Шторка слева** — история чатов: поиск, «Новый чат», закреплённые, свайп на переименовать/удалить.
-- **Экран чата**: пузырь пользователя справа с серым фоном, ответ ассистента — без пузыря, на всю ширину, с иконками действий под ним (копировать, озвучить, перегенерировать).
-- **Блок размышлений** — сворачиваемая плашка «Думал N с» над ответом, во время генерации раскрыта и показывает текст.
-- **Карточки поиска** — компактная строка «Искал: …» с раскрытием в список источников (favicon, домен, заголовок).
-- **Настройки** — по иконке профиля: ключ, модель, тема, язык/локация, безопасность, экспорт.
+`UpdateService` раз в сутки (с экспоненциальным интервалом после ошибок) проверяет `GET /repos/hoiz1668/deepseek-client/releases/latest`, сверяет версию, allowlist URL GitHub и SHA-256 digest. APK скачивается в `cache/updates` с лимитом 200 МБ; перед установкой `MainActivity.verifyApk` проверяет package id, совпадение сертификата подписи и строго больший `versionCode`.
 
-Дизайн-система: Material 3, свои радиусы/отступы в `app/theme.dart`, иконки — Material Symbols. Первый проход — без кастомных анимаций, только аккуратные переходы.
+## Сборка и проверка
 
----
-
-## 7. Безопасность и приватность
-
-- Ключ — только в `flutter_secure_storage` (Android Keystore). Опционально `local_auth` (отпечаток) для доступа к ключу.
-- SQLite-база истории зашифрована SQLCipher; ключ БД хранится отдельно в Android Keystore.
-- `android:allowBackup="false"`, исключение secure-prefs из авто-бэкапа.
-- Опционально `FLAG_SECURE` (запрет скриншотов) — выключатель в настройках.
-- Ни ключ, ни полные запросы не уходят в логи/аналитику. Аналитики в MVP нет вовсе.
-- Экспорт истории — JSON в `Downloads`/share sheet; предупреждение, что в файле есть переписка.
-- Приватность: запросы и файлы уходят в DeepSeek. Это надо явно написать в онбординге и в политике конфиденциальности при публикации.
-
----
-
-## 8. Совместимость с историей DeepSeek
-
-Демо DeepSeek умеет импортировать экспорт из официального чата. Формат стоит подсмотреть в `chat-demo` и, если он стабилен, поддержать импорт начиная с P3. Это дешёвый способ дать людям перенести переписку.
-
----
-
-## 9. Фазы
-
-### P0. Инфраструктура (0.5 дня)
-- Установить JDK 17 и Android SDK (cmdline-tools + platform-tools), либо Android Studio.
-- `flutter create` с `--org`, `minSdk 24`, включить `--platforms=android`.
-- Базовые темы, роутер, CI-скрипт сборки APK, установка на телефон.
-
-**Критерий готовности:** пустое приложение ставится на устройство.
-
-### P1. MVP чат (2–3 дня)
-- Онбординг с ключом, валидация, хранение в Keystore.
-- Список чатов + создание/удаление/переименование.
-- Стриминг ответа, thinking-панель, отмена, перегенерация.
-- Markdown + код, копирование.
-- Персистентность чатов и настроек.
-- Ошибки 401/402/429/503 с понятными текстами.
-
-**Критерий:** можно вести полноценный диалог с DeepThink и перезапустить приложение без потери истории.
-
-### P2. Паритет с приложением (3–4 дня)
-- `deepseek_web_search` + карточки поиска + цитаты, режим «глубокого поиска».
-- `deepseek_read_url`.
-- Автозаголовки диалогов.
-- Загрузка файлов через `/files`, статус парсинга, отображение вложения.
-- Отправка фото/скриншотов (vision).
-- Блокировка отправки при превышении лимитов, аккуратная обрезка контекста.
-
-**Критерий:** сценарий «найди в интернете и разбери мой PDF/скриншот» работает так же, как в оригинале.
-
-### P3. Комфорт (2–3 дня)
-- Голосовой ввод и озвучка.
-- Поиск по истории (FTS), папки/теги, закрепление.
-- Ветвление сообщений: редактирование промпта и перегенерация создают ветку, между ветками можно переключаться (как в демо DeepSeek).
-- Импорт/экспорт истории ZIP-архивом (формат — как в `chat-demo`, чтобы переносить переписку из оригинала).
-- Статистика расхода токенов и оценка стоимости по текущему прайсу.
-- KaTeX для формул, Mermaid через WebView.
-
-### P4. Релиз (2 дня)
-- Подпись APK/AAB, иконка, splash, `applicationId`.
-- Политика конфиденциальности, `safety_check: high`, маркировка AI-контента (требование DeepSeek для публичных сервисов).
-- Проверка правил Google Play для AI-приложений.
-- Сборка релиза, внутреннее тестирование.
-
-Итого до релиза: ~10–13 рабочих дней в спокойном темпе.
-
-### P5 (опционально). Агентские функции
-Не входит в паритет с оригиналом, добавляется отдельно и только если реально нужно:
-- Клиентские tools через обычный `tools`/function calling: время и дата, калькулятор, буфер обмена, «поделиться», чтение локального файла.
-- Режим «агент»: модель строит план из шагов, приложение показывает чек-лист и выполняет шаги, человек подтверждает опасные.
-- Важно: при активных `tools` нужно всегда возвращать `reasoning_content`, иначе 400. Это уже учтено в архитектуре.
-
-Агентские фичи сознательно **не** делаем в P1–P4 — они усложняют стриминг и UI, а пользы на старте мало.
-
----
-
-## 10. Риски и как их снимаем
-
-| Риск | Решение |
-|---|---|
-| Нет Android SDK/JDK на машине | P0, до любого кода |
-| Неверный возврат tool-блоков → 400 | хранить сырой JSON ответа, реплей байт-в-байт, тест на фикстурах |
-| `reasoning_content` не вернули при `tools` | всегда сохранять и отправлять, если в запросе есть tools |
-| Лаги при длинных ответах (до 384K) | коалесинг дельт, простой текст во время стрима, лимит `max_tokens` |
-| Пакет `flutter_markdown` заброшен | `flutter_markdown_plus` |
-| Ключ утёк из бэкапа/логов | secure storage + `allowBackup=false` + редактор логов |
-| Play-ревью к AI-приложению | safety_check, политика, маркировка, отсутствие запрещённого контента |
-| Дрейф API (модели менялись) | каталог моделей в `config/models.dart`, `GET /models` при старте, мягкий фолбэк |
-
----
-
-## 11. Принятые решения
-
-1. **Модель ключа — вариант A**: свой ключ у каждого пользователя, только на устройстве, без бэкенда.
-2. **Платформа — только Android.** iOS не собираем, но код остаётся кроссплатформенным на будущее.
-3. **Дизайн — максимально близкий к оригиналу** по компоновке и ощущению, без копирования ассетов и брендинга.
-4. **Все функции оригинала сохраняются**: чат, DeepThink, поиск с цитатами, файлы, фото, голос, заголовки, история.
-5. **Агентские функции — опционально, после паритета** (P5).
-
-Осталось только выбрать название и `applicationId` — до P4 это не блокирует работу (плейсхолдер `io.github.hoiz1668.ownkey`).
-
----
-
-## 12. Биллинг и валюта (реализовано)
-
-- `usage` из финального чанка сохраняется в `messages.usage_json` вместе с посчитанной стоимостью.
-- Тарифы за 1M токенов лежат в `lib/core/billing/billing.dart`; пиковые часы — 01:00–04:00 и 06:00–10:00 UTC, пн–пт, в остальное время цена вдвое ниже.
-- Стоимость показывается под каждым ответом и суммой в шапке чата; тап по сумме открывает разбивку (вход, кэш, выход, всего).
-- Валюта (₽ / $ / ¥ / €) — в настройках. Курсы тянутся с `open.er-api.com`, зеркал `currency-api` (Cloudflare Pages и jsDelivr) и Банка России раз в сутки, с резервной таблицей и отображением источника.
-- Это оценка, а не биллинг DeepSeek: китайские праздники не учитываются.
-
-## 13. Обновления по воздуху (реализовано)
-
-- `UpdateService` запрашивает `GET /repos/hoiz1668/deepseek-client/releases/latest`.
-- Версия сравнивается с `PackageInfo.version`; проверка автоматическая раз в сутки и вручную из настроек.
-- APK скачивается в кэш с прогрессом и передаётся системному установщику через `open_filex` (нужно разрешение `REQUEST_INSTALL_PACKAGES`).
-- Релизы собирает GitHub Actions: тег `v*` → подписанный APK → GitHub Release. Подпись постоянная, иначе обновление не установится поверх.
-
+- Release: только `arm64-v8a`, обязательная release-подпись (без fallback на debug), Python-рантайм и `requests`-стек упаковываются заранее. Инструкции — в [SETUP.md](SETUP.md) и [WORKSPACE.md](WORKSPACE.md).
+- CI: `flutter analyze --no-fatal-infos`, `flutter test`, debug-сборка, `gitleaks`, `osv-scanner`, Dependabot.
+- Тесты: `test/` (unit/widget, 256 тестов), `integration_test/large_chat_seed_test.dart` (большой чат на устройстве).
+- Безопасность и остаточные риски — в [SECURITY.md](SECURITY.md).

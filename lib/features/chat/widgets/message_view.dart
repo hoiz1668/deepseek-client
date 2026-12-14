@@ -49,7 +49,12 @@ class MessageView extends StatelessWidget {
   final int variantCount;
   final int variantIndex;
   final void Function(int delta)? onSwitchVariant;
-  final void Function(Map<String, dynamic> call, bool allow)? onResolveTool;
+  final void Function(
+    Map<String, dynamic> call,
+    bool allow, {
+    String? approvedContent,
+  })?
+  onResolveTool;
   final void Function(String text)? onShareText;
   final VoidCallback? onEdit;
 
@@ -363,7 +368,12 @@ class _AssistantMessage extends StatelessWidget {
   final int variantCount;
   final int variantIndex;
   final void Function(int delta)? onSwitchVariant;
-  final void Function(Map<String, dynamic> call, bool allow)? onResolveTool;
+  final void Function(
+    Map<String, dynamic> call,
+    bool allow, {
+    String? approvedContent,
+  })?
+  onResolveTool;
   final void Function(String text)? onShareText;
   final WorkspaceService? workspace;
 
@@ -398,10 +408,14 @@ class _AssistantMessage extends StatelessWidget {
           if (message.functionCalls.isNotEmpty && onResolveTool != null)
             ToolRequestCard(
               message: message,
-              onResolve: (call, allow) => onResolveTool!(call, allow),
+              onResolve: (call, allow, {approvedContent}) =>
+                  onResolveTool!(call, allow, approvedContent: approvedContent),
               onShare: onShareText,
               workspace: workspace,
               resolvingCallId: resolvingToolId,
+              autonomousAgent: settings.secretMode,
+              autonomousCodeRun: settings.autonomousCodeRun,
+              allowWorkspacePackages: settings.allowWorkspacePackages,
             ),
           if (message.status == MessageStatus.error)
             _ErrorBlock(message: message, onRegenerate: onRegenerate)

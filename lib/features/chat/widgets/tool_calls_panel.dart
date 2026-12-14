@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/network/safe_link_launcher.dart';
+import '../../../app/widgets/rotation_instant.dart';
 import '../../../l10n/app_strings.dart';
 
 /// Панель шагов веб-поиска и чтения ссылок.
@@ -15,7 +16,8 @@ class ToolCallsPanel extends StatefulWidget {
   State<ToolCallsPanel> createState() => _ToolCallsPanelState();
 }
 
-class _ToolCallsPanelState extends State<ToolCallsPanel> {
+class _ToolCallsPanelState extends State<ToolCallsPanel>
+    with SkipLayoutAnimationOnRotation {
   bool? _manualExpanded;
 
   bool get _expanded =>
@@ -102,7 +104,9 @@ class _ToolCallsPanelState extends State<ToolCallsPanel> {
             ),
           ),
           AnimatedSize(
-            duration: const Duration(milliseconds: 160),
+            duration: skipLayoutAnimationOnRotation
+                ? Duration.zero
+                : const Duration(milliseconds: 160),
             curve: Curves.easeOutCubic,
             alignment: Alignment.topCenter,
             child: _expanded

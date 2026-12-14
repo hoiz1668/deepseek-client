@@ -1,0 +1,26 @@
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    groups:
+      github-actions:
+        patterns: ["*"]
+
+  - package-ecosystem: "pub"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    versioning-strategy: "increase-if-necessary"
+    groups:
+      dart-dependencies:
+        patterns: ["*"]
+
+  - package-ecosystem: "pip"
+    directory: "/python_app"
+    schedule:
+      interval: "weekly"
+    groups:
+      python-runtime:
+        patterns: ["*"]

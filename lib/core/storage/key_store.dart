@@ -15,6 +15,10 @@ class DatabaseKeyUnavailable implements Exception {
 
 /// Ключ хранится в Android Keystore через flutter_secure_storage
 /// (RSA OAEP + AES-GCM). Он не попадает в обычные настройки и логи.
+///
+/// Ключи API изолированы по провайдерам: `provider_key_<id>`. Старый
+/// ключ DeepSeek (`deepseek_api_key`) прозрачно переносится в
+/// `provider_key_deepseek` при первом чтении.
 class KeyStore {
   KeyStore([FlutterSecureStorage? storage])
     : _storage =
@@ -23,8 +27,11 @@ class KeyStore {
             aOptions: AndroidOptions(resetOnError: false),
           );
 
-  static const String _key = 'deepseek_api_key';
+  static const String _legacyKey = 'deepseek_api_key';
   static const String _databaseKey = 'ownkey_database_key_v1';
+
+  static String providerStorageKey(String providerId) =>
+      'provider_key_$providerId';
 
   /// Для ключа БД отключаем resetOnError: иначе один сбой Keystore может
   /// удалить ключ, после чего приложение сгенерирует новый и потеряет доступ
@@ -35,24 +42,67 @@ class KeyStore {
 
   final FlutterSecureStorage _storage;
 
-  Future<String?> read() async {
+  /// Ключ официального DeepSeek. Историческое имя метода сохранено.
+  Future<String?> read() => readProvider('deepseek');
+
+  Future<void> write(String apiKey) => writeProvider('deepseek', apiKey);
+
+  Future<void> delete() => deleteProvider('deepseek');
+
+  Future<bool> hasKey() async => (await read()) != null;
+
+  Future<String?> readProvider(String providerId) async {
     try {
-      final value = await _storage.read(key: _key);
-      if (value == null || value.trim().isEmpty) return null;
-      return value.trim();
+      final value = await _storage.read(key: providerStorageKey(providerId));
+      if (value != null && value.trim().isNotEmpty) return value.trim();
+
+      if (providerId == 'deepseek') {
+        // Миграция со старой версии: ключ лежал в deepseek_api_key.
+        final legacy = await _storage.read(key: _legacyKey);
+        if (legacy != null && legacy.trim().isNotEmpty) {
+          final trimmed = legacy.trim();
+          try {
+            await _storage.write(
+              key: providerStorageKey('deepseek'),
+              value: trimmed,
+            );
+            await _storage.delete(key: _legacyKey);
+          } catch (_) {
+            // Если запись не удалась, ключ всё равно уже прочитан.
+          }
+          return trimmed;
+        }
+      }
     } catch (_) {
       // Повреждённый/недоступный Keystore не должен ронять чат:
       // пользователь увидит онбординг и сможет ввести ключ заново.
-      return null;
+    }
+    return null;
+  }
+
+  Future<void> writeProvider(String providerId, String apiKey) async {
+    await _storage.write(
+      key: providerStorageKey(providerId),
+      value: apiKey.trim(),
+    );
+  }
+
+  Future<void> deleteProvider(String providerId) async {
+    await _storage.delete(key: providerStorageKey(providerId));
+    if (providerId == 'deepseek') {
+      // Чистим и старый ключ, если миграция ещё не выполнялась.
+      try {
+        await _storage.delete(key: _legacyKey);
+      } catch (_) {}
     }
   }
 
-  Future<void> write(String apiKey) =>
-      _storage.write(key: _key, value: apiKey.trim());
-
-  Future<void> delete() => _storage.delete(key: _key);
-
-  Future<bool> hasKey() async => (await read()) != null;
+  Future<bool> hasAnyKey(Iterable<String> providerIds) async {
+    for (final id in providerIds) {
+      if (await readProvider(id) != null) return true;
+    }
+    return false;
+  }
 
   /// Отдельный ключ для SQLCipher. Не зависит от API-ключа: удаление
   /// API-ключа не должно делать историю нечитаемой.

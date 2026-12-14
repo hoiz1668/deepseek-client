@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../app/widgets/rotation_instant.dart';
 import '../../../l10n/app_strings.dart';
 
 /// Сворачиваемая плашка с размышлениями модели.
@@ -14,7 +15,8 @@ class ThinkingPanel extends StatefulWidget {
   State<ThinkingPanel> createState() => _ThinkingPanelState();
 }
 
-class _ThinkingPanelState extends State<ThinkingPanel> {
+class _ThinkingPanelState extends State<ThinkingPanel>
+    with SkipLayoutAnimationOnRotation {
   bool? _manualExpanded;
 
   bool get _expanded => _manualExpanded ?? widget.streaming;
@@ -89,7 +91,9 @@ class _ThinkingPanelState extends State<ThinkingPanel> {
             ),
           ),
           AnimatedSize(
-            duration: const Duration(milliseconds: 160),
+            duration: skipLayoutAnimationOnRotation
+                ? Duration.zero
+                : const Duration(milliseconds: 160),
             curve: Curves.easeOutCubic,
             alignment: Alignment.topCenter,
             // Скрытый reasoning не должен строиться и раскладываться: у

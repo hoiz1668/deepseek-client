@@ -17,6 +17,8 @@ class AttachmentFileCleaner {
     for (final raw in paths) {
       if (raw.trim().isEmpty) continue;
       try {
+        final type = await FileSystemEntity.type(raw, followLinks: false);
+        if (type != FileSystemEntityType.file) continue;
         final file = File(raw);
         if (!await file.exists()) continue;
         final target = await file.resolveSymbolicLinks();
@@ -48,12 +50,9 @@ class AttachmentFileCleaner {
         roots.add(await imported.resolveSymbolicLinks());
       }
     } catch (_) {}
-    try {
-      final temporary = await getTemporaryDirectory();
-      if (await temporary.exists()) {
-        roots.add(await temporary.resolveSymbolicLinks());
-      }
-    } catch (_) {}
+    // Общий temp-корень намеренно не добавляем: удалять можно только
+    // управляемые вложения в imported_images, иначе очистка чата могла бы
+    // затронуть экспорт/сессии/кэш приложения.
     return roots;
   }
 

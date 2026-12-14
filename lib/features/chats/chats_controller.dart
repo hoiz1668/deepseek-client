@@ -77,6 +77,7 @@ class ChatsController extends ChangeNotifier {
       title: AppStrings.current.t('chat.newChatTitle'),
       titleAuto: true,
       model: settings.model,
+      providerId: settings.providerId,
       thinking: settings.thinking,
       effort: settings.effort,
       createdAt: now,

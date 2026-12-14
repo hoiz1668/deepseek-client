@@ -8,7 +8,7 @@ import 'package:cryptography/cryptography.dart';
 class LanSessionKeys {
   const LanSessionKeys({required this.sasCode, required this.encryptionKey});
 
-  /// Шестизначный код. Пользователи сверяют его на двух устройствах:
+  /// Восьмизначный код. Пользователи сверяют его на двух устройствах:
   /// при попытке MITM коды будут разными.
   final String sasCode;
   final SecretKey encryptionKey;
@@ -49,6 +49,18 @@ class LanKeyExchange {
       remotePublicKey: remote,
     );
     final sharedBytes = await shared.extractBytes();
+    // RFC 7748 §6.1: all-zero shared secret означает low-order точку или
+    // нулевой публичный ключ. Такой обмен не даёт секрета — отклоняем.
+    var allZero = true;
+    for (final byte in sharedBytes) {
+      if (byte != 0) {
+        allZero = false;
+        break;
+      }
+    }
+    if (sharedBytes.length != publicKeyLength || allZero) {
+      throw const FormatException('Некорректный общий секрет X25519');
+    }
     final salt = _orderedSalt(publicKey, remotePublicKey);
 
     final sasKey = await Hkdf(hmac: Hmac.sha256(), outputLength: 8).deriveKey(
@@ -63,7 +75,7 @@ class LanKeyExchange {
             (sasBytes[2] << 8) |
             sasBytes[3]) &
         0x7fffffff;
-    final code = (value % 1000000).toString().padLeft(6, '0');
+    final code = (value % 100000000).toString().padLeft(8, '0');
 
     final encryptionKey = await Hkdf(hmac: Hmac.sha256(), outputLength: 32)
         .deriveKey(
@@ -90,12 +102,30 @@ class LanKeyExchange {
 }
 
 /// Шифрует и расшифровывает отдельные кадры после подтверждения кода.
+///
+/// Каждый кадр привязан к направлению и порядковому номеру через AAD:
+/// перестановка, пропуск или отражение кадров отклоняются. Для двух
+/// направлений используются разные значения [sendDirection]/[receiveDirection]
+/// (например, `sender`/`receiver` на одной стороне и наоборот).
 class LanFrameCipher {
-  LanFrameCipher(this.key, {Random? random})
-    : _random = random ?? Random.secure();
+  LanFrameCipher(
+    this.key, {
+    Random? random,
+    String sendDirection = 'self',
+    String receiveDirection = 'self',
+  }) : _random = random ?? Random.secure(),
+       _sendDirection = sendDirection,
+       _receiveDirection = receiveDirection;
 
   final SecretKey key;
   final Random _random;
+  final String _sendDirection;
+  final String _receiveDirection;
+  int _sendSeq = 0;
+  int _receiveSeq = 0;
+
+  List<int> _aad(String direction, int seq) =>
+      utf8.encode('ownkey-lan-frame-v1:$direction:$seq');
 
   /// Возвращает nonce (12 байт) + ciphertext + GCM tag (16 байт).
   Future<Uint8List> seal(List<int> plain) async {
@@ -103,10 +133,12 @@ class LanFrameCipher {
     for (var i = 0; i < nonce.length; i++) {
       nonce[i] = _random.nextInt(256);
     }
+    final seq = _sendSeq++;
     final box = await AesGcm.with256bits().encrypt(
       plain,
       secretKey: key,
       nonce: nonce,
+      aad: _aad(_sendDirection, seq),
     );
     return Uint8List.fromList([...nonce, ...box.cipherText, ...box.mac.bytes]);
   }
@@ -122,11 +154,14 @@ class LanFrameCipher {
       frame.length - 16,
     );
     final mac = frame.sublist(frame.length - 16);
+    final seq = _receiveSeq;
     try {
       final clear = await AesGcm.with256bits().decrypt(
         SecretBox(cipherText, nonce: nonce, mac: Mac(mac)),
         secretKey: key,
+        aad: _aad(_receiveDirection, seq),
       );
+      _receiveSeq++;
       return Uint8List.fromList(clear);
     } on SecretBoxAuthenticationError {
       throw const FormatException('Кадр не прошёл проверку подлинности');

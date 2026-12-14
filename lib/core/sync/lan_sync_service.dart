@@ -50,9 +50,17 @@ class LanSendResult {
 }
 
 String lanDeviceName() {
-  final host = Platform.localHostname;
-  final cleaned = host.replaceAll(RegExp(r'[._-]+'), ' ').trim();
-  return cleaned.isEmpty ? 'Ownkey' : 'Ownkey · $cleaned';
+  // Не раскрываем hostname устройства в mDNS: достаточно нейтрального имени
+  // со случайным номером в рамках сеанса.
+  final suffix = 1000 + Random.secure().nextInt(9000);
+  return 'Ownkey $suffix';
+}
+
+String _cleanPeerName(Object? value) {
+  if (value is! String) return '';
+  final cleaned = value.replaceAll(RegExp(r'[\x00-\x1f\x7f]'), ' ').trim();
+  if (cleaned.isEmpty) return 'Ownkey';
+  return cleaned.length > 80 ? cleaned.substring(0, 80) : cleaned;
 }
 
 String _newLanId() {
@@ -133,7 +141,7 @@ class LanReceiver {
   static Future<LanReceiveResult> receive({
     required String deviceName,
     required Future<int> Function(File exportFile) importExport,
-    required Future<bool> Function(String sasCode) confirmCode,
+    required Future<bool> Function(String sasCode, String peerLabel) confirmCode,
     void Function(String peerName, int received, int total)? onProgress,
     void Function(int port)? onListening,
     bool advertise = true,
@@ -161,7 +169,7 @@ class LanReceiver {
       final socket = await server.first.timeout(timeout);
       connection = LanConnection(socket);
       final hello = await connection.readJson().timeout(timeout);
-      final peerName = (hello['name'] as String? ?? '').trim();
+      final peerName = _cleanPeerName(hello['name']);
       final peerKey = _readPublicKey(hello['pub']);
       final local = await LanKeyExchange.create();
       await connection.writeJson({
@@ -171,9 +179,16 @@ class LanReceiver {
         'pub': base64Encode(local.publicKey),
       });
       final keys = await local.complete(peerKey);
-      final cipher = LanFrameCipher(keys.encryptionKey);
+      final cipher = LanFrameCipher(
+        keys.encryptionKey,
+        sendDirection: 'receiver',
+        receiveDirection: 'sender',
+      );
 
-      final confirmed = await confirmCode(keys.sasCode);
+      final confirmed = await confirmCode(
+        keys.sasCode,
+        '$peerName (${socket.remoteAddress.address})',
+      );
       if (!confirmed) {
         await _sendControl(connection, cipher, {
           't': 'error',
@@ -187,12 +202,23 @@ class LanReceiver {
       IOSink? sink;
       var expected = 0;
       var received = 0;
+      var frames = 0;
+      final deadline = DateTime.now().add(const Duration(minutes: 5));
       try {
         while (true) {
+          if (DateTime.now().isAfter(deadline)) {
+            throw const LanSyncException('timeout');
+          }
           final raw = await connection.readFrame().timeout(timeout);
+          if (++frames > 20000) {
+            throw const LanSyncException('too_many_frames');
+          }
           final frame = LanFrame.decode(await cipher.open(raw));
           if (frame.isData) {
             final chunk = frame.data!;
+            if (chunk.isEmpty) {
+              throw const LanSyncException('empty_chunk');
+            }
             if (sink == null) {
               throw const LanSyncException('chunk_before_meta');
             }
@@ -278,7 +304,7 @@ class LanSender {
     required LanPeer peer,
     required String deviceName,
     required Future<File> Function() createExport,
-    required Future<bool> Function(String sasCode) confirmCode,
+    required Future<bool> Function(String sasCode, String peerLabel) confirmCode,
     void Function(int sent, int total)? onProgress,
     Duration timeout = const Duration(seconds: 60),
   }) async {
@@ -298,11 +324,18 @@ class LanSender {
         'pub': base64Encode(local.publicKey),
       });
       final hello = await connection.readJson().timeout(timeout);
-      final remoteName = (hello['name'] as String? ?? '').trim();
+      final remoteName = _cleanPeerName(hello['name']);
       final keys = await local.complete(_readPublicKey(hello['pub']));
-      final cipher = LanFrameCipher(keys.encryptionKey);
+      final cipher = LanFrameCipher(
+        keys.encryptionKey,
+        sendDirection: 'sender',
+        receiveDirection: 'receiver',
+      );
 
-      final confirmed = await confirmCode(keys.sasCode);
+      final confirmed = await confirmCode(
+        keys.sasCode,
+        '$remoteName (${peer.host})',
+      );
       if (!confirmed) {
         await connection.writeFrame(
           await cipher.seal(
@@ -325,8 +358,14 @@ class LanSender {
       }
 
       final export = await createExport();
+      final declaredLength = await export.length();
+      if (declaredLength <= 0 || declaredLength > kLanMaxTransferBytes) {
+        throw const LanSyncException('too_large');
+      }
       final bytes = await export.readAsBytes();
-      if (bytes.isEmpty || bytes.length > kLanMaxTransferBytes) {
+      if (bytes.isEmpty ||
+          bytes.length > kLanMaxTransferBytes ||
+          bytes.length != declaredLength) {
         throw const LanSyncException('too_large');
       }
       await connection.writeFrame(

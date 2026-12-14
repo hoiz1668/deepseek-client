@@ -21,6 +21,9 @@ class InteractiveRun {
   });
 
   static const int maxLogLines = 2000;
+  static const int maxOutputBytes = kSessionMaxOutputBytes;
+  static const int maxOutputChars = 2 * 1024 * 1024;
+  static const int maxInputLineChars = 32 * 1024;
   static const Duration pollInterval = Duration(milliseconds: 80);
 
   final ScriptLanguage language;
@@ -45,7 +48,7 @@ class InteractiveRun {
 
   final StreamController<String> _output = StreamController<String>.broadcast();
   final Completer<ScriptRunResult> _done = Completer<ScriptRunResult>();
-  final StringBuffer _text = StringBuffer();
+  String _text = '';
   final DateTime _started = DateTime.now();
 
   Timer? _pollTimer;
@@ -56,6 +59,7 @@ class InteractiveRun {
   bool _finished = false;
   bool _finishing = false;
   bool _stoppedByUser = false;
+  bool _outputLimitExceeded = false;
   DateTime? _finishedAt;
   void Function()? _onStop;
 
@@ -109,12 +113,20 @@ class InteractiveRun {
 
   Stream<String> get output => _output.stream;
   Future<ScriptRunResult> get done => _done.future;
-  String get currentText => _text.toString();
+  String get currentText => _text;
   bool get isFinished => _finished;
   bool get isStopped => _stoppedByUser;
 
+  void _appendText(String chunk) {
+    if (chunk.isEmpty) return;
+    _text += chunk;
+    if (_text.length > maxOutputChars) {
+      _text = _text.substring(_text.length - maxOutputChars);
+    }
+  }
+
   List<String> get logs {
-    final text = _text.toString();
+    final text = _text;
     if (text.isEmpty) return const [];
     final lines = text.split('\n');
     if (lines.isNotEmpty && lines.last.isEmpty) lines.removeLast();
@@ -156,9 +168,12 @@ class InteractiveRun {
 
   void sendLine(String line) {
     if (_finished) return;
+    final bounded = line.length > maxInputLineChars
+        ? line.substring(0, maxInputLineChars)
+        : line;
     try {
       inputFile.writeAsStringSync(
-        '$line\n',
+        '$bounded\n',
         mode: FileMode.append,
         flush: true,
       );
@@ -214,6 +229,18 @@ class InteractiveRun {
     if (_finished) return;
     await _drain();
     if (_finished) return;
+    if (_outputLimitExceeded) {
+      await _finish(
+        ScriptRunResult(
+          language: language,
+          error:
+              'Выполнение остановлено: вывод превысил лимит '
+              '${maxOutputBytes ~/ (1024 * 1024)} МБ.',
+          duration: DateTime.now().difference(_started),
+        ),
+      );
+      return;
+    }
     if (resultFile.existsSync()) {
       await _completeFromResult();
     }
@@ -228,18 +255,34 @@ class InteractiveRun {
   }
 
   Future<void> _drainNow() async {
+    if (_outputLimitExceeded) return;
     try {
       final length = await outputFile.length();
       if (length <= _offset) return;
+      final limitFile = File('${outputFile.path}.limit');
+      final remaining = maxOutputBytes - _offset;
+      if (remaining <= 0) {
+        _outputLimitExceeded = true;
+        _writeStopFlag();
+        _onStop?.call();
+        return;
+      }
+      final available = length - _offset;
+      final toRead = available > remaining ? remaining : available;
       final handle = await outputFile.open(mode: FileMode.read);
       try {
         await handle.setPosition(_offset);
-        final bytes = await handle.read(length - _offset);
+        final bytes = await handle.read(toRead);
         if (bytes.isEmpty) return;
         _offset += bytes.length;
         final chunk = utf8.decode(bytes, allowMalformed: true);
-        _text.write(chunk);
+        _appendText(chunk);
         if (!_output.isClosed) _output.add(chunk);
+        if (available > remaining || limitFile.existsSync()) {
+          _outputLimitExceeded = true;
+          _writeStopFlag();
+          _onStop?.call();
+        }
       } finally {
         await handle.close();
       }
@@ -313,6 +356,13 @@ class InteractiveRun {
     );
     if (!_output.isClosed) await _output.close();
     if (!_done.isCompleted) _done.complete(finalResult);
+    // Удаляем stdin/out/result файлы сессии после завершения (с небольшой
+    // задержкой, чтобы остановленный раннер успел увидеть stop.flag).
+    Timer(const Duration(seconds: 1), () {
+      try {
+        if (directory.existsSync()) directory.deleteSync(recursive: true);
+      } catch (_) {}
+    });
   }
 
   /// Через сколько после принудительного завершения можно освободить

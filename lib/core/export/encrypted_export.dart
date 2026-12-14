@@ -5,7 +5,13 @@ import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
 
-enum EncryptedExportError { badPassword, corrupted, passwordTooShort, empty }
+enum EncryptedExportError {
+  badPassword,
+  corrupted,
+  passwordTooShort,
+  empty,
+  tooLarge,
+}
 
 class EncryptedExportException implements Exception {
   const EncryptedExportException(this.error, [this.details]);
@@ -19,82 +25,199 @@ class EncryptedExportException implements Exception {
 
 /// Шифрованный экспорт истории Ownkey (`.ownkey`).
 ///
-/// Формат файла:
-///   `OWNKEY1\n` | version(1) | iterations(4, BE) | salt(16) |
-///   nonce(12) | ciphertext | GCM tag(16)
+/// Новый формат (version 2) использует Argon2id (memory-hard KDF) и
+/// AES-256-GCM с заголовком в AAD:
+///   `OWNKEY1\n` | version=2 | memory(4, BE) | iterations(4, BE) |
+///   parallelism(4, BE) | salt(16) | nonce(12) | ciphertext | GCM tag(16)
 ///
-/// Ключ выводится из пароля через PBKDF2-HMAC-SHA256 (210 000 итераций),
-/// данные шифруются AES-256-GCM. Пароль и история не покидают устройство.
+/// Старый формат version 1 (PBKDF2-HMAC-SHA256, 210 000 итераций)
+/// продолжает читаться для совместимости с ранее созданными файлами.
 class EncryptedExport {
   static const String magic = 'OWNKEY1\n';
-  static const int formatVersion = 1;
+  static const int formatVersion = 2;
+  static const int legacyFormatVersion = 1;
   static const int saltLength = 16;
   static const int nonceLength = 12;
   static const int tagLength = 16;
+
+  // Параметры legacy v1 (PBKDF2).
   static const int defaultIterations = 210000;
   static const int minIterations = 10000;
-  static const int maxIterations = 1000000;
-  static const int minPasswordLength = 8;
+  static const int maxIterations = 600000;
 
-  static const int _headerLength =
-      // magic + version + iterations + salt + nonce
+  // Параметры v2 (Argon2id). Значения в KiB и итерациях.
+  static const int argon2MemoryKiB = 19456;
+  static const int argon2Iterations = 2;
+  static const int argon2Parallelism = 1;
+  static const int maxArgon2MemoryKiB = 262144;
+  static const int maxArgon2Iterations = 10;
+  static const int maxArgon2Parallelism = 4;
+
+  static const int minPasswordLength = 12;
+
+  /// Верхняя граница размера `.ownkey`, читаемого целиком в память.
+  /// Согласована с лимитом JSON-импорта (64 МБ).
+  static const int maxFileBytes = 64 * 1024 * 1024;
+
+  static const List<int> _magicBytes = [79, 87, 78, 75, 69, 89, 49, 10];
+
+  static const int _legacyHeaderLength =
       8 + 1 + 4 + saltLength + nonceLength;
+  static const int _headerLength = 8 + 1 + 4 + 4 + 4 + saltLength + nonceLength;
 
   final Random _random;
 
   EncryptedExport({Random? random}) : _random = random ?? Random.secure();
 
+  /// Шифрует данные. По умолчанию используется Argon2id (version 2);
+  /// явный [iterations] создаёт совместимый legacy-файл version 1
+  /// (PBKDF2) — только для тестов/совместимости.
   Future<Uint8List> encrypt(
     List<int> plain,
     String password, {
-    int iterations = defaultIterations,
+    int? iterations,
   }) async {
     _checkPassword(password);
     final salt = _randomBytes(saltLength);
     final nonce = _randomBytes(nonceLength);
-    final key = await _deriveKey(password, salt, iterations);
+    if (iterations != null) {
+      if (iterations < minIterations || iterations > maxIterations) {
+        throw ArgumentError.value(iterations, 'iterations');
+      }
+      final header = BytesBuilder(copy: false)
+        ..add(_magicBytes)
+        ..addByte(legacyFormatVersion)
+        ..add(_uint32(iterations))
+        ..add(salt)
+        ..add(nonce);
+      final key = await _deriveLegacyKey(password, salt, iterations);
+      final box = await AesGcm.with256bits().encrypt(
+        plain,
+        secretKey: key,
+        nonce: nonce,
+      );
+      return Uint8List.fromList([
+        ...header.toBytes(),
+        ...box.cipherText,
+        ...box.mac.bytes,
+      ]);
+    }
+    final header = BytesBuilder(copy: false)
+      ..add(_magicBytes)
+      ..addByte(formatVersion)
+      ..add(_uint32(argon2MemoryKiB))
+      ..add(_uint32(argon2Iterations))
+      ..add(_uint32(argon2Parallelism))
+      ..add(salt)
+      ..add(nonce);
+    final headerBytes = header.toBytes();
+    final key = await _deriveArgon2Key(
+      password,
+      salt,
+      memoryKiB: argon2MemoryKiB,
+      iterations: argon2Iterations,
+      parallelism: argon2Parallelism,
+    );
     final box = await AesGcm.with256bits().encrypt(
       plain,
       secretKey: key,
       nonce: nonce,
+      aad: headerBytes,
     );
-    final out = BytesBuilder(copy: false);
-    out.add(ascii.encode(magic));
-    out.addByte(formatVersion);
-    out.add(_uint32(iterations));
-    out.add(salt);
-    out.add(nonce);
-    out.add(box.cipherText);
-    out.add(box.mac.bytes);
-    return out.toBytes();
+    return Uint8List.fromList([
+      ...headerBytes,
+      ...box.cipherText,
+      ...box.mac.bytes,
+    ]);
   }
 
   Future<Uint8List> decrypt(List<int> data, String password) async {
-    if (data.length < _headerLength + tagLength) {
+    if (data.length > maxFileBytes) {
+      throw const EncryptedExportException(EncryptedExportError.tooLarge);
+    }
+    if (data.length < _legacyHeaderLength + tagLength) {
       throw const EncryptedExportException(EncryptedExportError.corrupted);
     }
-    final header = Uint8List.fromList(data.sublist(0, _headerLength));
-    if (ascii.decode(header.sublist(0, 8)) != magic) {
+    for (var i = 0; i < _magicBytes.length; i++) {
+      if (data[i] != _magicBytes[i]) {
+        throw const EncryptedExportException(EncryptedExportError.corrupted);
+      }
+    }
+    final version = data[8];
+    if (version == legacyFormatVersion) {
+      return _decryptLegacy(data, password);
+    }
+    if (version == formatVersion) {
+      return _decryptV2(data, password);
+    }
+    throw const EncryptedExportException(EncryptedExportError.corrupted);
+  }
+
+  Future<Uint8List> _decryptLegacy(List<int> data, String password) async {
+    if (data.length < _legacyHeaderLength + tagLength) {
       throw const EncryptedExportException(EncryptedExportError.corrupted);
     }
-    final version = header[8];
-    if (version != formatVersion) {
-      throw const EncryptedExportException(EncryptedExportError.corrupted);
-    }
+    final header = Uint8List.fromList(data.sublist(0, _legacyHeaderLength));
     final iterations = _readUint32(header, 9);
     if (iterations < minIterations || iterations > maxIterations) {
       throw const EncryptedExportException(EncryptedExportError.corrupted);
     }
     final salt = header.sublist(13, 13 + saltLength);
-    final nonce = header.sublist(13 + saltLength, _headerLength);
+    final nonce = header.sublist(13 + saltLength, _legacyHeaderLength);
+    final cipherText = data.sublist(_legacyHeaderLength, data.length - tagLength);
+    final mac = data.sublist(data.length - tagLength);
+    final key = await _deriveLegacyKey(password, salt, iterations);
+    return _decryptBox(cipherText, nonce, mac, key, null);
+  }
+
+  Future<Uint8List> _decryptV2(List<int> data, String password) async {
+    if (data.length < _headerLength + tagLength) {
+      throw const EncryptedExportException(EncryptedExportError.corrupted);
+    }
+    final header = Uint8List.fromList(data.sublist(0, _headerLength));
+    final memoryKiB = _readUint32(header, 9);
+    final iterations = _readUint32(header, 13);
+    final parallelism = _readUint32(header, 17);
+    if (memoryKiB < 8 ||
+        memoryKiB > maxArgon2MemoryKiB ||
+        iterations < 1 ||
+        iterations > maxArgon2Iterations ||
+        parallelism < 1 ||
+        parallelism > maxArgon2Parallelism ||
+        memoryKiB < 8 * parallelism) {
+      throw const EncryptedExportException(EncryptedExportError.corrupted);
+    }
+    final salt = header.sublist(21, 21 + saltLength);
+    final nonce = header.sublist(21 + saltLength, _headerLength);
     final cipherText = data.sublist(_headerLength, data.length - tagLength);
     final mac = data.sublist(data.length - tagLength);
+    final SecretKey key;
+    try {
+      key = await _deriveArgon2Key(
+        password,
+        salt,
+        memoryKiB: memoryKiB,
+        iterations: iterations,
+        parallelism: parallelism,
+      );
+    } catch (_) {
+      throw const EncryptedExportException(EncryptedExportError.corrupted);
+    }
+    return _decryptBox(cipherText, nonce, mac, key, header);
+  }
 
-    final key = await _deriveKey(password, salt, iterations);
+  Future<Uint8List> _decryptBox(
+    List<int> cipherText,
+    List<int> nonce,
+    List<int> mac,
+    SecretKey key,
+    List<int>? aad,
+  ) async {
     try {
       final clear = await AesGcm.with256bits().decrypt(
         SecretBox(cipherText, nonce: nonce, mac: Mac(mac)),
         secretKey: key,
+        aad: aad ?? const <int>[],
       );
       return Uint8List.fromList(clear);
     } on SecretBoxAuthenticationError {
@@ -117,13 +240,17 @@ class EncryptedExport {
   }
 
   Future<Uint8List> decryptFile(File source, String password) async {
-    if (await source.length() == 0) {
+    final length = await source.length();
+    if (length == 0) {
       throw const EncryptedExportException(EncryptedExportError.empty);
+    }
+    if (length > maxFileBytes) {
+      throw const EncryptedExportException(EncryptedExportError.tooLarge);
     }
     return decrypt(await source.readAsBytes(), password);
   }
 
-  Future<SecretKey> _deriveKey(
+  Future<SecretKey> _deriveLegacyKey(
     String password,
     List<int> salt,
     int iterations,
@@ -134,6 +261,25 @@ class EncryptedExport {
       bits: 256,
     );
     return pbkdf2.deriveKey(
+      secretKey: SecretKey(utf8.encode(password)),
+      nonce: salt,
+    );
+  }
+
+  Future<SecretKey> _deriveArgon2Key(
+    String password,
+    List<int> salt, {
+    required int memoryKiB,
+    required int iterations,
+    required int parallelism,
+  }) {
+    final argon2 = Argon2id(
+      memory: memoryKiB,
+      iterations: iterations,
+      parallelism: parallelism,
+      hashLength: 32,
+    );
+    return argon2.deriveKey(
       secretKey: SecretKey(utf8.encode(password)),
       nonce: salt,
     );

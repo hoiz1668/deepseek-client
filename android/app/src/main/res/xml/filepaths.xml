@@ -1,0 +1,7 @@
+<paths>
+    <!-- FileProvider из open_filex используется только для установки
+         скачанного обновления. Не отдаём ему весь cache/files/root. -->
+    <cache-path
+        name="updates"
+        path="updates/"/>
+</paths>

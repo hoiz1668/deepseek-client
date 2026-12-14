@@ -6,7 +6,12 @@ import 'dart:convert';
 /// пользователь мог отправить 100-МБ APK и ждать ответа сервера. Лимиты
 /// взяты из документации Files API: изображения — 64 MiB, PDF/Word/PPT —
 /// 100 MiB, текст/таблицы/книги — 32 MiB. Имя файла — до 512 байт.
-enum AttachmentProblem { unsupportedType, tooLarge, nameTooLong }
+enum AttachmentProblem {
+  unsupportedType,
+  tooLarge,
+  nameTooLong,
+  invalidImage,
+}
 
 class AttachmentRules {
   AttachmentRules._();
@@ -15,6 +20,10 @@ class AttachmentRules {
   static const int imageMaxBytes = 64 * 1024 * 1024;
   static const int documentMaxBytes = 100 * 1024 * 1024;
   static const int textMaxBytes = 32 * 1024 * 1024;
+
+  /// Лимит для изображений, которые уходят в запрос как base64 (провайдеры
+  /// без Files API). Меньше, чтобы не раздувать JSON и память.
+  static const int inlineImageMaxBytes = 15 * 1024 * 1024;
 
   static const Set<String> imageExtensions = {
     'jpg',
@@ -99,6 +108,49 @@ class AttachmentRules {
 
   static bool isImage(String filename) =>
       imageExtensions.contains(extensionOf(filename));
+
+  /// Нормализованный MIME по разрешённому расширению изображения.
+  static String? imageMimeFor(String filename) => switch (extensionOf(
+    filename,
+  )) {
+    'jpg' || 'jpeg' => 'image/jpeg',
+    'png' => 'image/png',
+    'gif' => 'image/gif',
+    'webp' => 'image/webp',
+    _ => null,
+  };
+
+  /// Определяет MIME изображения по сигнатуре (magic bytes).
+  static String? detectImageMime(List<int> bytes) {
+    bool starts(List<int> sig, [int offset = 0]) {
+      if (bytes.length < offset + sig.length) return false;
+      for (var i = 0; i < sig.length; i++) {
+        if (bytes[offset + i] != sig[i]) return false;
+      }
+      return true;
+    }
+
+    if (starts(const [0xff, 0xd8, 0xff])) return 'image/jpeg';
+    if (starts(const [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) {
+      return 'image/png';
+    }
+    if (starts(const [0x47, 0x49, 0x46, 0x38, 0x37, 0x61]) ||
+        starts(const [0x47, 0x49, 0x46, 0x38, 0x39, 0x61])) {
+      return 'image/gif';
+    }
+    if (starts(const [0x52, 0x49, 0x46, 0x46]) &&
+        starts(const [0x57, 0x45, 0x42, 0x50], 8)) {
+      return 'image/webp';
+    }
+    return null;
+  }
+
+  /// Проверяет, что сигнатура файла соответствует расширению изображения.
+  static bool isImageContentValid(String filename, List<int> bytes) {
+    final expected = imageMimeFor(filename);
+    if (expected == null) return false;
+    return detectImageMime(bytes) == expected;
+  }
 
   static bool isSupported(String filename) =>
       supportedExtensions.contains(extensionOf(filename));

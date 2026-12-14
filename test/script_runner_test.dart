@@ -26,6 +26,39 @@ void main() {
     expect(result.logs, ['lua\t42']);
   });
 
+  test('Lua-раннер не даёт доступ к ФС, процессам и выходу', () async {
+    final result = await LuaRunner().run(
+      '''
+local blocked = {
+  os.execute, os.remove, os.rename, os.exit, os.getenv, os.tmpname,
+  loadfile, dofile, package, require,
+}
+for _, value in ipairs(blocked) do
+  assert(value == nil, "dangerous global is available")
+end
+assert(io.open == nil)
+assert(io.popen == nil)
+local t = {3, 1, 2}
+table.sort(t)
+print(string.upper("ok"), math.max(2, 5), table.concat(t, ","), tostring(coroutine ~= nil))
+''',
+      filename: 'sandbox.lua',
+      timeout: const Duration(seconds: 5),
+    );
+    expect(result.ok, isTrue, reason: result.error);
+    expect(result.logs, ['OK\t5\t1,2,3\ttrue']);
+  });
+
+  test('Lua-раннер блокирует вызов os.execute', () async {
+    final result = await LuaRunner().run(
+      'os.execute("echo pwned")',
+      filename: 'escape.lua',
+      timeout: const Duration(seconds: 5),
+    );
+    expect(result.ok, isFalse);
+    expect(result.error, isNotNull);
+  });
+
   test('Lua читает стандартный ввод через io.read', () async {
     final result = await LuaRunner().run(
       'local name = io.read()\nprint("hello", name)',
@@ -45,6 +78,17 @@ void main() {
     );
     expect(result.ok, isFalse);
     expect(result.error, contains('boom'));
+  });
+
+  test('Lua ограничивает размер вывода', () async {
+    final result = await LuaRunner().run(
+      'for i = 1, 100 do print(string.rep("A", 10000)) end',
+      filename: 'huge.lua',
+      timeout: const Duration(seconds: 5),
+    );
+    expect(result.ok, isFalse);
+    expect(result.error, contains('лимит'));
+    expect(result.logs.join().length, lessThanOrEqualTo(300000));
   });
 
   test('Lua останавливается по таймауту', () async {
@@ -73,6 +117,9 @@ void main() {
     expect(wrapper, contains('"logs": _lines'));
     expect(wrapper, contains('_stdin = "42\\n"'));
     expect(wrapper, contains('sys.stdin = io.StringIO(_stdin)'));
+    expect(wrapper, contains('class _LimitedCapture'));
+    expect(wrapper, contains('_OutputLimit'));
+    expect(wrapper, contains('_max_output_chars = 256000'));
     expect(wrapper, isNot(contains('_code = """')));
   });
 
@@ -94,5 +141,7 @@ void main() {
     expect(wrapper, contains('_max_seconds = 300'));
     expect(wrapper, contains('_stop_path'));
     expect(wrapper, contains('"stopped": _stopped'));
+    expect(wrapper, contains('_max_output_bytes = 2097152'));
+    expect(wrapper, contains('.limit'));
   });
 }

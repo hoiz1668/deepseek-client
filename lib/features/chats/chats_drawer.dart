@@ -6,6 +6,7 @@ import '../../app/widgets/app_bottom_sheet.dart';
 import '../../app/widgets/keyhole_logo.dart';
 import '../../core/feedback/app_feedback.dart';
 import '../../core/models/models.dart';
+import '../../core/text/plain_preview.dart';
 import '../../l10n/app_strings.dart';
 import 'chats_controller.dart';
 
@@ -22,6 +23,10 @@ class ChatsDrawer extends StatefulWidget {
     required this.onRename,
     required this.onDelete,
     required this.onTogglePin,
+    this.hasKey = true,
+    this.onAddKey,
+    this.updateVersion,
+    this.onOpenUpdate,
     this.embedded = false,
   });
 
@@ -39,6 +44,10 @@ class ChatsDrawer extends StatefulWidget {
   final Future<void> Function(Conversation conversation, String title) onRename;
   final Future<void> Function(Conversation conversation) onDelete;
   final Future<void> Function(Conversation conversation) onTogglePin;
+  final bool hasKey;
+  final VoidCallback? onAddKey;
+  final String? updateVersion;
+  final VoidCallback? onOpenUpdate;
 
   @override
   State<ChatsDrawer> createState() => _ChatsDrawerState();
@@ -111,40 +120,10 @@ class _ChatsDrawerState extends State<ChatsDrawer> {
   }
 
   Future<void> _rename(BuildContext context, Conversation conversation) async {
-    final l10n = context.l10n;
-    final controller = TextEditingController(text: conversation.title);
     final result = await showDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(l10n.t('chats.renameTitle')),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: InputDecoration(hintText: l10n.t('chats.nameHint')),
-          onSubmitted: (value) {
-            if (value.trim().isNotEmpty) Navigator.pop(context, value);
-          },
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(l10n.t('common.cancel')),
-          ),
-          ValueListenableBuilder<TextEditingValue>(
-            valueListenable: controller,
-            builder: (context, value, _) {
-              return FilledButton(
-                onPressed: value.text.trim().isEmpty
-                    ? null
-                    : () => Navigator.pop(context, value.text),
-                child: Text(l10n.t('common.save')),
-              );
-            },
-          ),
-        ],
-      ),
+      builder: (_) => _RenameChatDialog(initial: conversation.title),
     );
-    controller.dispose();
     if (result != null) {
       await onRename(conversation, result);
     }
@@ -217,18 +196,83 @@ class _ChatsDrawerState extends State<ChatsDrawer> {
                   ),
                 ),
                 const Spacer(),
-                IconButton(
-                  tooltip: l10n.t('common.settings'),
-                  onPressed: onSettings,
-                  icon: const Icon(Icons.settings_outlined, size: 21),
+                Badge(
+                  isLabelVisible: widget.updateVersion != null,
+                  smallSize: 8,
+                  child: IconButton(
+                    tooltip: l10n.t('common.settings'),
+                    onPressed: onSettings,
+                    icon: const Icon(Icons.settings_outlined, size: 21),
+                  ),
                 ),
               ],
             ),
           ),
+          if (widget.updateVersion != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+              child: Material(
+                color: theme.colorScheme.primary.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(12),
+                child: ListTile(
+                  dense: true,
+                  leading: Icon(
+                    Icons.system_update_alt,
+                    size: 18,
+                    color: theme.colorScheme.primary,
+                  ),
+                  title: Text(
+                    l10n.t('update.available', {
+                      'version': widget.updateVersion!,
+                    }),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.primary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  trailing: const Icon(Icons.chevron_right, size: 18),
+                  onTap: widget.onOpenUpdate,
+                ),
+              ),
+            ),
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
             child: _SearchField(onChanged: chats.search),
           ),
+          if (!widget.hasKey && widget.onAddKey != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+              child: Material(
+                color: theme.colorScheme.errorContainer.withValues(alpha: 0.35),
+                borderRadius: BorderRadius.circular(12),
+                child: ListTile(
+                  dense: true,
+                  leading: Icon(
+                    Icons.key_off_outlined,
+                    size: 18,
+                    color: theme.colorScheme.error,
+                  ),
+                  title: Text(
+                    l10n.t('chats.keyMissing'),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  subtitle: Text(
+                    l10n.t('chats.keyMissingHint'),
+                    style: theme.textTheme.bodySmall?.copyWith(color: muted),
+                  ),
+                  trailing: Text(
+                    l10n.t('chats.addKey'),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.primary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  onTap: widget.onAddKey,
+                ),
+              ),
+            ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12),
             child: SizedBox(
@@ -274,11 +318,13 @@ class _ChatsDrawerState extends State<ChatsDrawer> {
                       final deleting = _deleting.contains(conversation.id);
                       // У чата без сообщений показываем черновик: он уже
                       // виден в истории, но иначе строка выглядела бы пустой.
+                      // Старые записи в БД могут содержать Markdown, поэтому
+                      // чистим превью и при отображении.
                       final preview = conversation.preview.isNotEmpty
-                          ? conversation.preview
+                          ? plainPreview(conversation.preview)
                           : conversation.draft.isNotEmpty
                           ? '${l10n.t('chats.draft')}: '
-                                '${conversation.draft.replaceAll('\n', ' ')}'
+                                '${plainPreview(conversation.draft)}'
                           : '';
 
                       Widget buildTile() {
@@ -505,6 +551,60 @@ class _SearchFieldState extends State<_SearchField> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Диалог переименования чата. Контроллер живёт вместе с State диалога,
+/// поэтому не уничтожается до завершения анимации закрытия маршрута.
+class _RenameChatDialog extends StatefulWidget {
+  const _RenameChatDialog({required this.initial});
+
+  final String initial;
+
+  @override
+  State<_RenameChatDialog> createState() => _RenameChatDialogState();
+}
+
+class _RenameChatDialogState extends State<_RenameChatDialog> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initial,
+  );
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final value = _controller.text.trim();
+    if (value.isEmpty) return;
+    Navigator.pop(context, value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return AlertDialog(
+      title: Text(l10n.t('chats.renameTitle')),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        decoration: InputDecoration(hintText: l10n.t('chats.nameHint')),
+        onChanged: (_) => setState(() {}),
+        onSubmitted: (_) => _submit(),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(l10n.t('common.cancel')),
+        ),
+        FilledButton(
+          onPressed: _controller.text.trim().isEmpty ? null : _submit,
+          child: Text(l10n.t('common.save')),
+        ),
+      ],
     );
   }
 }

@@ -112,6 +112,7 @@ String effectiveSystemPrompt(String stored, String languageCode) {
 String describeAvailableTools({
   required bool localTools,
   required bool webSearch,
+  bool workspacePackages = false,
   String languageCode = 'ru',
 }) {
   final english = languageCode == 'en';
@@ -165,16 +166,31 @@ String describeAvailableTools({
       ..add(
         english
             ? '— `workspace_list`, `workspace_read`, `workspace_search`, '
-                  '`workspace_write` and `workspace_run` — the private Ownkey '
-                  'workspace for code and notes; `workspace_run` supports '
-                  'JavaScript, Python and Lua; reads are safe, writes and runs '
-                  'require confirmation.'
+                  '`workspace_write`, `workspace_packages` and `workspace_run` '
+                  '— the private Ownkey workspace for code and notes; '
+                  '`workspace_run` supports JavaScript, Python and Lua; '
+                  '`workspace_packages` lists bundled and installed Python '
+                  'libraries; reads are safe, writes and runs require '
+                  'confirmation.'
             : '— `workspace_list`, `workspace_read`, `workspace_search`, '
-                  '`workspace_write` и `workspace_run` — приватная рабочая '
-                  'область Ownkey для кода и заметок; `workspace_run` запускает '
-                  'JavaScript, Python и Lua; чтение безопасно, запись и запуск '
+                  '`workspace_write`, `workspace_packages` и `workspace_run` — '
+                  'приватная рабочая область Ownkey для кода и заметок; '
+                  '`workspace_run` запускает JavaScript, Python и Lua; '
+                  '`workspace_packages` показывает встроенные и установленные '
+                  'библиотеки Python; чтение безопасно, запись и запуск '
                   'требуют подтверждения.',
       );
+    if (workspacePackages) {
+      lines.add(
+        english
+            ? '— `workspace_install_package` — install a pure-Python package '
+                  'from PyPI into the workspace; requires user approval and '
+                  'never supports native libraries.'
+            : '— `workspace_install_package` — установка pure-Python пакета с '
+                  'PyPI в Workspace; требует подтверждения пользователя и не '
+                  'поддерживает нативные библиотеки.',
+      );
+    }
   }
 
   if (lines.isEmpty) {
@@ -201,6 +217,7 @@ String renderSystemPrompt({
   required String template,
   required bool localTools,
   required bool webSearch,
+  bool workspacePackages = false,
   String languageCode = 'ru',
 }) {
   final trimmed = template.trim();
@@ -211,6 +228,7 @@ String renderSystemPrompt({
     describeAvailableTools(
       localTools: localTools,
       webSearch: webSearch,
+      workspacePackages: workspacePackages,
       languageCode: languageCode,
     ),
   );

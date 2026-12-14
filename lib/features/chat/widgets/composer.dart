@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import '../../../app/widgets/adaptive_layout.dart';
+import '../../../app/widgets/rotation_instant.dart';
 import '../../../app/widgets/press_scale.dart';
 import '../../../core/feedback/app_feedback.dart';
 import '../../../core/models/models.dart';
@@ -33,12 +34,18 @@ class Composer extends StatefulWidget {
     required this.listening,
     required this.onMicTap,
     this.compact = false,
+    this.thinkingSupported = true,
+    this.webSearchSupported = true,
+    this.attachmentsSupported = true,
   });
 
   final bool thinking;
   final String model;
   final String effort;
   final bool webSearch;
+  final bool thinkingSupported;
+  final bool webSearchSupported;
+  final bool attachmentsSupported;
   final bool streaming;
   final bool uploading;
   final List<Attachment> attachments;
@@ -63,7 +70,8 @@ class Composer extends StatefulWidget {
   State<Composer> createState() => _ComposerState();
 }
 
-class _ComposerState extends State<Composer> {
+class _ComposerState extends State<Composer>
+    with SkipLayoutAnimationOnRotation {
   final _focus = FocusNode();
   final _thinkingKey = GlobalKey();
 
@@ -165,31 +173,33 @@ class _ComposerState extends State<Composer> {
       spacing: 6,
       runSpacing: 6,
       children: [
-        _Pill(
-          key: _thinkingKey,
-          icon: Icons.psychology_outlined,
-          label: 'DeepThink',
-          selected: widget.thinking,
-          onTap: () {
-            AppFeedback.selection();
-            widget.onThinkingChanged(!widget.thinking);
-          },
-          onLongPress: widget.thinking
-              ? () {
-                  AppFeedback.medium();
-                  _showEffortMenu();
-                }
-              : null,
-        ),
-        _Pill(
-          icon: Icons.travel_explore,
-          label: l10n.t('chat.toolPanel'),
-          selected: widget.webSearch,
-          onTap: () {
-            AppFeedback.selection();
-            widget.onWebSearchChanged(!widget.webSearch);
-          },
-        ),
+        if (widget.thinkingSupported)
+          _Pill(
+            key: _thinkingKey,
+            icon: Icons.psychology_outlined,
+            label: 'DeepThink',
+            selected: widget.thinking,
+            onTap: () {
+              AppFeedback.selection();
+              widget.onThinkingChanged(!widget.thinking);
+            },
+            onLongPress: widget.thinking
+                ? () {
+                    AppFeedback.medium();
+                    _showEffortMenu();
+                  }
+                : null,
+          ),
+        if (widget.webSearchSupported)
+          _Pill(
+            icon: Icons.travel_explore,
+            label: l10n.t('chat.toolPanel'),
+            selected: widget.webSearch,
+            onTap: () {
+              AppFeedback.selection();
+              widget.onWebSearchChanged(!widget.webSearch);
+            },
+          ),
         _ModelPill(
           label: _modelLabel,
           onSelected: (value) {
@@ -217,20 +227,22 @@ class _ComposerState extends State<Composer> {
       ),
       visualDensity: VisualDensity.compact,
     );
-    final attachButton = IconButton(
-      tooltip: l10n.t('chat.attach'),
-      onPressed: widget.streaming
-          ? null
-          : () {
-              AppFeedback.light();
-              widget.onPickAttachment();
-            },
-      padding: EdgeInsets.zero,
-      constraints: const BoxConstraints.tightFor(width: 36, height: 40),
-      icon: const Icon(Icons.attach_file_rounded, size: 20),
-      color: muted,
-      visualDensity: VisualDensity.compact,
-    );
+    final attachButton = widget.attachmentsSupported
+        ? IconButton(
+            tooltip: l10n.t('chat.attach'),
+            onPressed: widget.streaming
+                ? null
+                : () {
+                    AppFeedback.light();
+                    widget.onPickAttachment();
+                  },
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints.tightFor(width: 36, height: 40),
+            icon: const Icon(Icons.attach_file_rounded, size: 20),
+            color: muted,
+            visualDensity: VisualDensity.compact,
+          )
+        : const SizedBox(width: 4);
     final sendButton = ValueListenableBuilder<TextEditingValue>(
       valueListenable: widget.controller,
       builder: (context, value, _) {
@@ -246,7 +258,9 @@ class _ComposerState extends State<Composer> {
     );
 
     return AnimatedContainer(
-      duration: const Duration(milliseconds: 320),
+      duration: skipLayoutAnimationOnRotation
+          ? Duration.zero
+          : const Duration(milliseconds: 320),
       curve: Curves.easeOutCubic,
       margin: EdgeInsets.fromLTRB(
         expanded ? 20 : 12,
@@ -275,7 +289,9 @@ class _ComposerState extends State<Composer> {
       child: Column(
         children: [
           AnimatedSize(
-            duration: const Duration(milliseconds: 220),
+            duration: skipLayoutAnimationOnRotation
+                ? Duration.zero
+                : const Duration(milliseconds: 220),
             curve: Curves.easeOutCubic,
             alignment: Alignment.topCenter,
             child: hasAttachments
@@ -309,6 +325,7 @@ class _ComposerState extends State<Composer> {
               ),
             )
           else if (!widget.compact &&
+              widget.webSearchSupported &&
               widget.webSearch &&
               widget.model != 'deepseek-flash')
             Padding(

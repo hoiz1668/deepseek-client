@@ -117,6 +117,12 @@ class _FakeSettings extends ChangeNotifier implements SettingsController {
   Map<String, double> get rates => const {};
 
   @override
+  bool get secretMode => false;
+
+  @override
+  bool get autonomousCodeRun => false;
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 

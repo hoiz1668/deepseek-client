@@ -6,12 +6,14 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../app/app_services.dart';
 import '../../app/widgets/adaptive_layout.dart';
+import '../../app/widgets/rotation_instant.dart';
 import '../../app/widgets/app_bottom_sheet.dart';
 import '../../core/billing/billing.dart';
 import '../../core/errors/friendly_error.dart';
 import '../../core/feedback/app_feedback.dart';
 import '../../core/models/models.dart';
 import '../../core/storage/draft_autosave.dart';
+import '../../core/update/update_service.dart';
 import '../../l10n/app_strings.dart';
 import '../chat/chat_controller.dart';
 import '../chat/chat_screen.dart';
@@ -20,6 +22,7 @@ import '../update/update_dialog.dart';
 import '../chats/chats_controller.dart';
 import '../chats/chats_drawer.dart';
 import '../chats/stats_sheet.dart';
+import '../settings/key_setup_sheet.dart';
 import '../settings/settings_screen.dart';
 import '../status/api_status_indicator.dart';
 import '../workspace/workspace_screen.dart';
@@ -68,7 +71,7 @@ class _HomeError extends StatelessWidget {
 }
 
 class _HomeScreenState extends ConsumerState<HomeScreen>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, SkipLayoutAnimationOnRotation {
   final _scaffoldKey = GlobalKey<ScaffoldState>();
 
   late final AppServices _services;
@@ -107,12 +110,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       },
     );
     _services.historyRevision.addListener(_onHistoryChanged);
+    _services.backgroundRuns.pendingConversationId.addListener(
+      _onPendingConversation,
+    );
     WidgetsBinding.instance.addObserver(this);
     _bootstrap();
     _initStatus();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) checkUpdatesAndPrompt(context, _services.updates);
-    });
   }
 
   @override
@@ -120,6 +123,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     WidgetsBinding.instance.removeObserver(this);
     _statusTimer?.cancel();
     _services.historyRevision.removeListener(_onHistoryChanged);
+    _services.backgroundRuns.pendingConversationId.removeListener(
+      _onPendingConversation,
+    );
     unawaited(_draftAutosave.dispose());
     _chat?.dispose();
     _chats.dispose();
@@ -127,9 +133,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   }
 
   Future<void> _initStatus() async {
-    final key = await _services.keyStore.read();
-    if (!mounted || key == null) return;
-    _services.apiStatus.start(apiKey: key);
+    final provider = _services.activeProvider;
+    final key = await _services.readKeyForProvider(provider.id);
+    if (!mounted) return;
+    _services.apiStatus.start(apiKey: key, provider: provider);
     _restartStatusTimer();
   }
 
@@ -161,6 +168,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
   void _onHistoryChanged() {
     unawaited(_reloadHistory());
+  }
+
+  void _onPendingConversation() {
+    if (!mounted || !_ready || _fatalError != null) return;
+    final id = _services.backgroundRuns.pendingConversationId.value;
+    if (id == null || id.isEmpty) return;
+    _services.backgroundRuns.pendingConversationId.value = null;
+    FocusManager.instance.primaryFocus?.unfocus();
+    _scaffoldKey.currentState?.closeDrawer();
+    unawaited(_open(id));
   }
 
   void _showError(Object error) {
@@ -227,10 +244,25 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       await _chats.load();
       if (!mounted) return;
       if (_chats.lastError != null) throw _chats.lastError!;
-      if (_chats.conversations.isNotEmpty) {
-        await _open(_chats.conversations.first.id);
-      } else {
-        await _newChat();
+      var openedPending = false;
+      final pending = _services.backgroundRuns.pendingConversationId.value;
+      if (pending != null && pending.isNotEmpty) {
+        _services.backgroundRuns.pendingConversationId.value = null;
+        unawaited(_services.backgroundRuns.cancelResult(pending));
+        final exists =
+            _chats.byId(pending) != null ||
+            await _services.repository.conversation(pending) != null;
+        if (exists && mounted) {
+          await _open(pending);
+          openedPending = true;
+        }
+      }
+      if (!openedPending) {
+        if (_chats.conversations.isNotEmpty) {
+          await _open(_chats.conversations.first.id);
+        } else {
+          await _newChat();
+        }
       }
       if (!mounted) return;
       if (_fatalError != null) {
@@ -324,6 +356,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         });
         return;
       }
+      unawaited(_services.backgroundRuns.cancelResult(id));
 
       final controller = ChatController(
         repository: _services.repository,
@@ -331,8 +364,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         keyStore: _services.keyStore,
         settings: _services.settings,
         conversation: conversation,
+        providers: _services.providers,
         apiStatus: _services.apiStatus,
         workspace: _services.workspace,
+        backgroundRuns: _services.backgroundRuns,
         draft: draft,
         onConversationChanged: (updated) {
           _chats.upsertLocal(updated);
@@ -488,9 +523,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     AppFeedback.selection();
     FocusManager.instance.primaryFocus?.unfocus();
     _scaffoldKey.currentState?.closeDrawer();
-    await Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => const WorkspaceScreen()),
-    );
+    await Navigator.of(context)
+        .push(MaterialPageRoute(builder: (_) => const WorkspaceScreen()));
   }
 
   Future<void> _openSettings() async {
@@ -499,6 +533,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     _scaffoldKey.currentState?.closeDrawer();
     await Navigator.of(context)
         .push(MaterialPageRoute(builder: (_) => const SettingsScreen()));
+    if (!mounted) return;
+    await _services.refreshHasKey();
+    await _initStatus();
+    // Пустой черновик ещё не начал диалог — подхватываем нового провайдера
+    // и модель из настроек, чтобы не отправлять запрос старому провайдеру.
+    _chat?.updateProviders(_services.providers);
+    await _chat?.adoptProviderIfDraft(
+      providerId: _services.settings.providerId,
+      model: _services.settings.model,
+    );
     // После настроек мог измениться список чатов (импорт, удаление).
     if (mounted) {
       await _chats.load();
@@ -506,6 +550,30 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         _showError(_chats.lastError!);
       }
     }
+  }
+
+  Future<void> _addKey() async {
+    AppFeedback.light();
+    FocusManager.instance.primaryFocus?.unfocus();
+    _scaffoldKey.currentState?.closeDrawer();
+    final saved = await showKeySetupDialog(
+      context,
+      _services,
+      title: context.l10n.t('chat.addKeyTitle'),
+    );
+    if (!saved || !mounted) return;
+    await _initStatus();
+    _restartStatusTimer();
+  }
+
+  Future<void> _openUpdateFromDrawer(AppUpdate update) async {
+    _scaffoldKey.currentState?.closeDrawer();
+    await showUpdateDialog(
+      context,
+      update: update,
+      service: _services.updates,
+      onLater: () => _services.updateController.dismiss(update.version),
+    );
   }
 
   PreferredSizeWidget _buildAppBar(
@@ -604,25 +672,38 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
   Widget _buildDrawer({required bool embedded}) {
     return ListenableBuilder(
-      listenable: _chats,
-      builder: (context, _) => ChatsDrawer(
-        embedded: embedded,
-        chats: _chats,
-        currentId: _currentId,
-        onSelect: (id) async {
-          AppFeedback.selection();
-          FocusManager.instance.primaryFocus?.unfocus();
-          _scaffoldKey.currentState?.closeDrawer();
-          await _open(id);
-        },
-        onNewChat: _newChat,
-        onSettings: _openSettings,
-        onStats: _showStats,
-        onWorkspace: _openWorkspace,
-        onRename: _rename,
-        onDelete: _delete,
-        onTogglePin: (conversation) => _chats.togglePin(conversation.id),
-      ),
+      listenable: Listenable.merge([
+        _chats,
+        _services.updateController,
+        _services.hasKey,
+      ]),
+      builder: (context, _) {
+        final update = _services.updateController.available;
+        return ChatsDrawer(
+          embedded: embedded,
+          chats: _chats,
+          currentId: _currentId,
+          hasKey: _services.hasKey.value,
+          onAddKey: _addKey,
+          updateVersion: update?.version,
+          onOpenUpdate: update == null
+              ? null
+              : () => _openUpdateFromDrawer(update),
+          onSelect: (id) async {
+            AppFeedback.selection();
+            FocusManager.instance.primaryFocus?.unfocus();
+            _scaffoldKey.currentState?.closeDrawer();
+            await _open(id);
+          },
+          onNewChat: _newChat,
+          onSettings: _openSettings,
+          onStats: _showStats,
+          onWorkspace: _openWorkspace,
+          onRename: _rename,
+          onDelete: _delete,
+          onTogglePin: (conversation) => _chats.togglePin(conversation.id),
+        );
+      },
     );
   }
 
@@ -632,7 +713,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     // Scaffold.resizeToAvoidBottomInset: на части клавиатур (SwiftKey в
     // ландшафте) этого недостаточно.
     return AnimatedPadding(
-      duration: const Duration(milliseconds: 180),
+      duration: skipLayoutAnimationOnRotation
+          ? Duration.zero
+          : const Duration(milliseconds: 180),
       curve: Curves.easeOutCubic,
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: SafeArea(

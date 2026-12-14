@@ -1,6 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
 
+/// Максимальный объём `out.log` интерактивной сессии.
+const int kSessionMaxOutputBytes = 2 * 1024 * 1024;
+
 /// Файловый протокол интерактивного запуска.
 ///
 /// Скрипт и Flutter общаются через обычные файлы в каталоге сессии:
@@ -9,10 +12,33 @@ import 'dart:io';
 /// одинаково для Python, JavaScript и Lua и не требует платформенных каналов.
 String sessionChildPath(String directory, String name) => '$directory/$name';
 
-/// Дописывает текст в файл вывода и сразу сбрасывает его на диск.
+void _markSessionOutputLimit(String path) {
+  try {
+    File('$path.limit').writeAsStringSync('1', flush: true);
+  } catch (_) {}
+}
+
+/// Дописывает текст в файл вывода и сразу сбрасывает его на диск, соблюдая
+/// байтовый лимит сессии. При превышении создаёт рядом `<path>.limit`.
 void appendSessionText(String path, String text) {
   if (text.isEmpty) return;
-  File(path).writeAsStringSync(text, mode: FileMode.append, flush: true);
+  try {
+    final file = File(path);
+    final length = file.existsSync() ? file.lengthSync() : 0;
+    if (length >= kSessionMaxOutputBytes) {
+      _markSessionOutputLimit(path);
+      return;
+    }
+    final bytes = utf8.encode(text);
+    final remaining = kSessionMaxOutputBytes - length;
+    if (bytes.length > remaining) {
+      final cut = utf8.decode(bytes.sublist(0, remaining), allowMalformed: true);
+      file.writeAsStringSync(cut, mode: FileMode.append, flush: true);
+      _markSessionOutputLimit(path);
+      return;
+    }
+    file.writeAsStringSync(text, mode: FileMode.append, flush: true);
+  } catch (_) {}
 }
 
 /// Атомарно записывает JSON-результат запуска.
@@ -82,7 +108,11 @@ class SyncLineReader {
       final handle = file.openSync(mode: FileMode.read);
       try {
         handle.setPositionSync(_offset);
-        final bytes = handle.readSync(length - _offset);
+        // Ограничиваем порцию чтения, чтобы ввод не раздувал память.
+        final toRead = length - _offset > 64 * 1024
+            ? 64 * 1024
+            : length - _offset;
+        final bytes = handle.readSync(toRead);
         if (bytes.isEmpty) return false;
         _offset += bytes.length;
         _buffer += utf8.decode(bytes, allowMalformed: true);

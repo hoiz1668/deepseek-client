@@ -1,0 +1,75 @@
+{
+  "schema": 1,
+  "python": "3.14",
+  "bundled": [
+    {
+      "name": "requests",
+      "version": "2.34.2",
+      "summary": {
+        "ru": "Удобный HTTP-клиент: GET, POST, JSON, заголовки и сессии.",
+        "en": "Ergonomic HTTP client: GET, POST, JSON, headers and sessions."
+      }
+    },
+    {
+      "name": "certifi",
+      "version": "2026.11.20",
+      "summary": {
+        "ru": "Проверенный набор корневых CA-сертификатов для HTTPS.",
+        "en": "Curated bundle of root CA certificates for HTTPS."
+      }
+    },
+    {
+      "name": "urllib3",
+      "version": "2.8.0",
+      "summary": {
+        "ru": "Низкоуровневый HTTP-клиент с пулами соединений и повторами.",
+        "en": "Low-level HTTP client with connection pools and retries."
+      }
+    },
+    {
+      "name": "idna",
+      "version": "3.22",
+      "summary": {
+        "ru": "Поддержка интернационализированных доменных имён (IDNA).",
+        "en": "Internationalized domain names (IDNA) support."
+      }
+    },
+    {
+      "name": "charset-normalizer",
+      "version": "3.5.3",
+      "summary": {
+        "ru": "Определение кодировки текста и ответов сервера.",
+        "en": "Character encoding detection for text and server responses."
+      }
+    }
+  ],
+  "installable_allowlist": [
+    "click",
+    "colorama",
+    "packaging",
+    "six",
+    "typing-extensions"
+  ],
+  "installable_packages": {
+    "click": {
+      "version": "8.5.1",
+      "sha256": "8bb5376d2006950386f8c6427613334a2acadc5f559cb80e638d00b4df957e37"
+    },
+    "colorama": {
+      "version": "0.4.6",
+      "sha256": "4f1d9991f5acc0ca119f9d443620b77f9d6b33703e51011c16baf57afb285fc6"
+    },
+    "packaging": {
+      "version": "26.4",
+      "sha256": "81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2"
+    },
+    "six": {
+      "version": "1.17.0",
+      "sha256": "4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274"
+    },
+    "typing-extensions": {
+      "version": "4.16.0",
+      "sha256": "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8"
+    }
+  }
+}

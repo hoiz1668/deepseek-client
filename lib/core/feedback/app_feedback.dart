@@ -1,4 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
+
+import 'sound_player.dart';
 
 enum AppFeedbackTone {
   selection,
@@ -10,7 +14,7 @@ enum AppFeedbackTone {
   error,
 }
 
-/// Единая точка тактильной отдачи и системных звуков.
+/// Единая точка тактильной отдачи и звуков интерфейса.
 ///
 /// Настройки хранятся в SettingsController, а сюда попадают через
 /// [configure] из корневого виджета. Если пользователь выключил вибрацию
@@ -18,12 +22,26 @@ enum AppFeedbackTone {
 class AppFeedback {
   AppFeedback._();
 
+  static const String successAsset = 'assets/sounds/success.wav';
+  static const String errorAsset = 'assets/sounds/error.wav';
+
   static bool hapticsEnabled = true;
   static bool soundsEnabled = true;
+
+  /// Плеер можно подменить в тестах.
+  static AppSoundPlayer soundPlayer = AudioPlayersSoundPlayer();
 
   static void configure({required bool haptics, required bool sounds}) {
     hapticsEnabled = haptics;
     soundsEnabled = sounds;
+  }
+
+  /// Прогревает короткие звуки при старте, чтобы первый успех/ошибка не
+  /// подвисали на загрузке ассета.
+  static void preload() {
+    unawaited(
+      soundPlayer.preload([successAsset, errorAsset]).catchError((Object _) {}),
+    );
   }
 
   static void selection() => play(AppFeedbackTone.selection);
@@ -46,6 +64,18 @@ class AppFeedback {
   static void warning() => play(AppFeedbackTone.warning);
 
   static void error() => play(AppFeedbackTone.error);
+
+  /// Фоновая задача завершилась успешно.
+  static void taskCompleted() {
+    if (hapticsEnabled) HapticFeedback.lightImpact();
+    if (soundsEnabled) unawaited(_playAsset(successAsset));
+  }
+
+  /// Фоновая задача завершилась ошибкой.
+  static void taskFailed() {
+    if (hapticsEnabled) HapticFeedback.mediumImpact();
+    if (soundsEnabled) unawaited(_playAsset(errorAsset));
+  }
 
   static void play(AppFeedbackTone tone) {
     if (hapticsEnabled) {
@@ -77,12 +107,27 @@ class AppFeedback {
         break;
       case AppFeedbackTone.success:
       case AppFeedbackTone.warning:
-        SystemSound.play(SystemSoundType.click);
+        unawaited(_playAsset(successAsset));
         break;
       case AppFeedbackTone.heavy:
       case AppFeedbackTone.error:
-        SystemSound.play(SystemSoundType.alert);
+        unawaited(_playAsset(errorAsset));
         break;
+    }
+  }
+
+  static Future<void> _playAsset(String asset) async {
+    try {
+      final ok = await soundPlayer.play(asset);
+      if (!ok) {
+        SystemSound.play(
+          asset == errorAsset ? SystemSoundType.alert : SystemSoundType.click,
+        );
+      }
+    } catch (_) {
+      SystemSound.play(
+        asset == errorAsset ? SystemSoundType.alert : SystemSoundType.click,
+      );
     }
   }
 }

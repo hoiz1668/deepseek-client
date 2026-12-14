@@ -9,6 +9,8 @@ import '../../l10n/app_strings.dart';
 import '../models/models.dart';
 import '../files/attachment_rules.dart';
 import 'api_exception.dart';
+import 'chat_provider.dart';
+import 'provider_registry.dart';
 
 sealed class ChatEvent {
   const ChatEvent();
@@ -122,6 +124,8 @@ class DeepSeekApi {
 
   static const String baseUrl = 'https://api.deepseek.com';
 
+  static const ChatProvider officialProvider = ProviderRegistry.deepSeek;
+
   final http.Client Function() _clientFactory;
   http.Client? _client;
 
@@ -133,9 +137,64 @@ class DeepSeekApi {
     _client = null;
   }
 
-  Future<void> validateKey(String apiKey) => validateApiKey(apiKey);
+  Future<void> validateKey(String apiKey, {ChatProvider? provider}) =>
+      validateApiKey(apiKey, client: _httpClient(), provider: provider);
 
-  ChatSession startChat(ChatTurnRequest request) {
+  /// Возвращает список id моделей провайдера через `GET /models`.
+  Future<List<String>> fetchModels({
+    required String apiKey,
+    ChatProvider? provider,
+  }) async {
+    final active = provider ?? officialProvider;
+    final response = await _httpClient()
+        .get(
+          active.modelsUri(),
+          headers: {
+            'Accept': 'application/json',
+            ...active.authHeaders(apiKey),
+          },
+        )
+        .timeout(const Duration(seconds: 25));
+    if (response.statusCode != 200) {
+      throw ApiException.fromStatus(
+        response.statusCode,
+        response.body,
+        providerLabel: active.id == ProviderRegistry.officialId
+            ? null
+            : active.label,
+      );
+    }
+    final decoded = jsonDecode(response.body);
+    final rawList = decoded is Map
+        ? (decoded['data'] ?? decoded['models'])
+        : decoded;
+    if (rawList is! List) return const [];
+    final ids = <String>[];
+    for (final item in rawList) {
+      if (item is String && item.trim().isNotEmpty) {
+        ids.add(item.trim());
+      } else if (item is Map && item['id'] is String) {
+        final id = (item['id'] as String).trim();
+        if (id.isNotEmpty) ids.add(id);
+      }
+    }
+    ids.sort();
+    return ids;
+  }
+
+  /// Список моделей провайдера, содержащих `deepseek` (регистронезависимо).
+  Future<List<String>> fetchDeepSeekModels({
+    required String apiKey,
+    ChatProvider? provider,
+  }) async {
+    final all = await fetchModels(apiKey: apiKey, provider: provider);
+    return all
+        .where((id) => id.toLowerCase().contains('deepseek'))
+        .toList(growable: false);
+  }
+
+  ChatSession startChat(ChatTurnRequest request, {ChatProvider? provider}) {
+    final activeProvider = provider ?? officialProvider;
     final client = _httpClient();
     final controller = StreamController<ChatEvent>();
     final abort = Completer<void>();
@@ -168,24 +227,39 @@ class DeepSeekApi {
       try {
         final httpRequest = http.AbortableRequest(
           'POST',
-          Uri.parse('$baseUrl/chat/completions'),
+          activeProvider.chatUri(),
           abortTrigger: abort.future,
         );
         httpRequest.headers.addAll({
           'Content-Type': 'application/json',
           'Accept': 'text/event-stream',
-          'Authorization': 'Bearer ${request.apiKey}',
+          ...activeProvider.authHeaders(request.apiKey),
         });
+        final payload = _payload(request, activeProvider);
+        if (kDebugMode) {
+          debugPrint(
+            'Chat request provider=${activeProvider.id} model=${payload['model']} '
+            'thinking=${payload['thinking']} reasoning=${payload['reasoning']} '
+            'reasoning_effort=${payload['reasoning_effort']} '
+            'enable_thinking=${payload['enable_thinking']}',
+          );
+        }
         // Сериализация полной истории может занимать десятки миллисекунд
         // на 1M контекста — уводим её с UI-изолята.
-        httpRequest.body = await compute(_encodeChatBody, request);
+        httpRequest.body = await compute(_encodeMap, payload);
 
         final response = await client
             .send(httpRequest)
             .timeout(const Duration(seconds: 30));
         if (response.statusCode != 200) {
           final body = await response.stream.bytesToString();
-          throw ApiException.fromStatus(response.statusCode, body);
+          throw ApiException.fromStatus(
+            response.statusCode,
+            body,
+            providerLabel: activeProvider.id == ProviderRegistry.officialId
+                ? null
+                : activeProvider.label,
+          );
         }
 
         String? finishReason;
@@ -225,22 +299,34 @@ class DeepSeekApi {
             final choice = choices.first as Map<String, dynamic>;
 
             // Прогресс серверных tools приходит отдельным полем рядом с delta.
-            final toolEvent = choice['server_tool_event'];
-            if (toolEvent is Map<String, dynamic>) {
-              final call = toolEvent['call'];
-              if (call is Map<String, dynamic>) {
-                switch (toolEvent['type']) {
-                  case 'call_started':
-                    emit(ToolStepStarted(call));
-                  case 'call_completed':
-                    emit(ToolStepCompleted(call));
+            // Это возможно только у официального DeepSeek: сторонние
+            // OpenAI-совместимые шлюзы такое поле не отдают.
+            if (activeProvider.capabilities.serverTools) {
+              final toolEvent = choice['server_tool_event'];
+              if (toolEvent is Map<String, dynamic>) {
+                final call = toolEvent['call'];
+                if (call is Map<String, dynamic>) {
+                  switch (toolEvent['type']) {
+                    case 'call_started':
+                      emit(ToolStepStarted(call));
+                    case 'call_completed':
+                      emit(ToolStepCompleted(call));
+                  }
                 }
               }
             }
 
             final delta = choice['delta'];
             if (delta is Map<String, dynamic>) {
-              final reasoning = delta['reasoning_content'];
+              // DeepSeek отдаёт reasoning_content, OpenRouter/RouterAI и
+              // часть совместимых шлюзов — reasoning. Проверяем оба поля
+              // независимо: пустой reasoning_content не должен затирать
+              // непустой reasoning.
+              final reasoningContent = delta['reasoning_content'];
+              if (reasoningContent is String && reasoningContent.isNotEmpty) {
+                emit(ReasoningDelta(reasoningContent));
+              }
+              final reasoning = delta['reasoning'];
               if (reasoning is String && reasoning.isNotEmpty) {
                 emit(ReasoningDelta(reasoning));
               }
@@ -273,14 +359,16 @@ class DeepSeekApi {
                   }
                 }
               }
-              // Финальный чанк приносит полные блоки и цитаты.
-              final blocks = delta['server_tool_calls'];
-              if (blocks is List && blocks.isNotEmpty) {
-                blocksJson = jsonEncode(blocks);
-              }
-              final annotations = delta['annotations'];
-              if (annotations is List && annotations.isNotEmpty) {
-                citationsJson = jsonEncode(annotations);
+              if (activeProvider.capabilities.serverTools) {
+                // Финальный чанк приносит полные блоки и цитаты.
+                final blocks = delta['server_tool_calls'];
+                if (blocks is List && blocks.isNotEmpty) {
+                  blocksJson = jsonEncode(blocks);
+                }
+                final annotations = delta['annotations'];
+                if (annotations is List && annotations.isNotEmpty) {
+                  citationsJson = jsonEncode(annotations);
+                }
               }
             }
 
@@ -367,16 +455,24 @@ class DeepSeekApi {
   }
 
   /// Загружает файл в Files API и возвращает вложение с его `file_id`.
+  /// Доступно только провайдерам с `capabilities.filesApi`.
   Future<Attachment> uploadFile({
     required String apiKey,
     required String path,
     required String filename,
     String? mime,
     bool isImage = false,
+    ChatProvider? provider,
   }) async {
+    final active = provider ?? officialProvider;
+    if (!active.capabilities.filesApi) {
+      throw ApiException(
+        AppStrings.current.t('chat.attachmentsUnsupportedProvider'),
+      );
+    }
     final client = _httpClient();
-    final request = http.MultipartRequest('POST', Uri.parse('$baseUrl/files'));
-    request.headers['Authorization'] = 'Bearer $apiKey';
+    final request = http.MultipartRequest('POST', active.filesUri());
+    request.headers.addAll(active.authHeaders(apiKey));
     // purpose должен идти до file — multipart-поля отправляются первыми.
     request.fields['purpose'] = AttachmentRules.purposeFor(
       filename,
@@ -391,7 +487,13 @@ class DeepSeekApi {
         .timeout(AttachmentRules.uploadTimeoutFor(filename));
     final body = await response.stream.bytesToString();
     if (response.statusCode != 200) {
-      throw ApiException.fromStatus(response.statusCode, body);
+      throw ApiException.fromStatus(
+        response.statusCode,
+        body,
+        providerLabel: active.id == ProviderRegistry.officialId
+            ? null
+            : active.label,
+      );
     }
     final json = jsonDecode(body) as Map<String, dynamic>;
     return Attachment(
@@ -404,34 +506,73 @@ class DeepSeekApi {
     );
   }
 
-  static Map<String, dynamic> _payload(ChatTurnRequest request) {
+  static Map<String, dynamic> _payload(
+    ChatTurnRequest request,
+    ChatProvider provider,
+  ) {
+    final caps = provider.capabilities;
+    final webSearch = request.webSearch && caps.serverTools;
     // DeepSeek API отклоняет запрос (400), если серверный веб-поиск объявлен
     // вместе с function-calling инструментами: «other tools cannot be used
     // together with deepseek_web_search...». Поэтому режимы взаимоисключающие:
     // при включённом поиске отправляем только серверные инструменты.
     final tools = <Map<String, dynamic>>[
-      if (request.webSearch) ...[
+      if (webSearch) ...[
         {'type': 'deepseek_web_search'},
         {'type': 'deepseek_read_url'},
       ] else
         ...request.tools,
     ];
-    return {
-      'model': request.model,
+    // Официальный DeepSeek понимает low/high/max; сторонние шлюзы обычно
+    // только low/medium/high, поэтому max для них понижаем до high.
+    final effort =
+        request.effort == 'max' && provider.id != ProviderRegistry.officialId
+        ? 'high'
+        : request.effort;
+
+    final hasExplicitDisable =
+        caps.thinkingObject || caps.reasoningObject || caps.enableThinkingBool;
+    final body = <String, dynamic>{
+      'model': provider.resolveModel(request.model),
       'messages': request.messages,
       'stream': true,
-      'stream_options': {'include_usage': true},
+      if (caps.streamUsage) 'stream_options': {'include_usage': true},
       'max_tokens': request.maxTokens,
-      'thinking': {'type': request.thinking ? 'enabled' : 'disabled'},
-      if (request.thinking) 'reasoning_effort': request.effort,
-      if (tools.isNotEmpty) 'tools': tools,
     };
+
+    // DeepSeek: thinking: {type: enabled|disabled}.
+    if (caps.thinkingObject) {
+      body['thinking'] = {'type': request.thinking ? 'enabled' : 'disabled'};
+    }
+    // OpenRouter/RouterAI: reasoning: {enabled, effort?}. Явный enabled:false
+    // обязателен, иначе модели с thinking по умолчанию продолжат думать.
+    if (caps.reasoningObject) {
+      body['reasoning'] = {
+        'enabled': request.thinking,
+        if (request.thinking) 'effort': effort,
+      };
+    }
+    // SiliconFlow: enable_thinking: true|false.
+    if (caps.enableThinkingBool) {
+      body['enable_thinking'] = request.thinking;
+    }
+    // reasoning_effort: для official DeepSeek вместе с thinking; для
+    // OpenAI-совместимых шлюзов без других переключателей — ещё и none при
+    // выключенном DeepThink, чтобы точно отключить размышления.
+    if (caps.reasoningEffort && !caps.reasoningObject) {
+      if (request.thinking) {
+        body['reasoning_effort'] = effort;
+      } else if (!hasExplicitDisable) {
+        body['reasoning_effort'] = 'none';
+      }
+    }
+    if (tools.isNotEmpty) body['tools'] = tools;
+    return body;
   }
 
-  /// Сборка тела запроса вместе с сериализацией выполняется в фоне: на
-  /// длинном чате это O(n) по числу сообщений и иначе подвешивает UI.
-  static String _encodeChatBody(ChatTurnRequest request) =>
-      jsonEncode(_payload(request));
+  /// Сериализация вынесена в отдельную функцию, чтобы compute получил
+  /// простую Map и не зависел от передачи профиля между изолятами.
+  static String _encodeMap(Map<String, dynamic> map) => jsonEncode(map);
 
   String _friendlyError(Object error) {
     if (kDebugMode) {

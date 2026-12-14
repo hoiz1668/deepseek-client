@@ -1,8 +1,8 @@
 # Ownkey Chat
 
-**Unofficial Android client for the DeepSeek API — bring your own key.**
+**Неофициальный Android-клиент DeepSeek API на вашем ключе.**
 
-A Flutter client that talks to `api.deepseek.com` directly. No account with us, no backend, no telemetry: your API key is stored on your device and sent only to DeepSeek, and chat requests go straight from your phone to `api.deepseek.com`.
+Ownkey Chat отправляет запросы напрямую в `api.deepseek.com`: без аккаунта, собственного сервера и телеметрии. API-ключ хранится на устройстве в Android Keystore, история чатов — в зашифрованной базе SQLCipher. Опционально в расширенных настройках включаются сторонние OpenAI-совместимые провайдеры (OpenRouter, SiliconFlow или собственный HTTPS-шлюз) — только для моделей DeepSeek и с отдельным ключом для каждого провайдера.
 
 [![CI](https://github.com/hoiz1668/deepseek-client/actions/workflows/ci.yml/badge.svg)](https://github.com/hoiz1668/deepseek-client/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/hoiz1668/deepseek-client?display_name=tag&sort=semver)](https://github.com/hoiz1668/deepseek-client/releases/latest)
@@ -11,214 +11,126 @@ A Flutter client that talks to `api.deepseek.com` directly. No account with us, 
 [![Flutter](https://img.shields.io/badge/Flutter-3.50-02569B.svg)](https://flutter.dev)
 
 <p align="center">
-  <img src="docs/screenshots/01-new-chat.png" width="220" alt="New chat with prompt suggestions">
-  <img src="docs/screenshots/02-settings-dark.png" width="220" alt="Settings in the OLED theme">
-  <img src="docs/screenshots/03-settings-light.png" width="220" alt="Settings in the light theme">
+  <img src="docs/screenshots/01-new-chat.png" width="220" alt="Новый чат с подсказками">
+  <img src="docs/screenshots/02-settings-dark.png" width="220" alt="Настройки в OLED-теме">
+  <img src="docs/screenshots/03-settings-light.png" width="220" alt="Настройки в светлой теме">
 </p>
 <p align="center">
-  <img src="docs/screenshots/04-usage.png" width="220" alt="Token usage and cost per chat">
-  <img src="docs/screenshots/05-attachments.png" width="340" alt="Files and photos attachment menu">
+  <img src="docs/screenshots/04-usage.png" width="220" alt="Токены и стоимость чата">
+  <img src="docs/screenshots/05-attachments.png" width="340" alt="Меню вложений">
 </p>
 <p align="center">
-  <img src="docs/screenshots/06-tablet-adaptive.png" width="520" alt="Adaptive two-pane tablet layout">
+  <img src="docs/screenshots/06-tablet-adaptive.png" width="520" alt="Двухпанельный режим на планшете">
 </p>
 <p align="center">
-  <img src="docs/screenshots/07-export.png" width="520" alt="Export and import chat history">
+  <img src="docs/screenshots/07-export.png" width="520" alt="Экспорт и импорт истории">
 </p>
 
-## Features
+## Возможности
 
-- **Streaming chat** with the DeepSeek Chat Completions API (`deepseek-flash`, `deepseek-v4-pro`).
-- **Large chats**: paginated history, “load earlier” keeps your place, instant jump to the latest message, and unsent drafts survive a restart.
-- **Live API health indicator**: green/yellow/red/grey dot driven by real request latency and HTTP status, with a cached `GET /models` probe and network-vs-API distinction.
-- **DeepThink** — `reasoning_content` streamed into a collapsible reasoning panel, with `low` / `high` / `max` effort.
-- **Tactile and sound feedback** with independent switches, Liquid Glass-style press animations, and animated chat deletion.
-- **Adaptive phone and tablet layout**: on tablets the chat list stays visible in a two-pane layout, while the message feed, composer and settings keep a readable width. Phones keep the familiar drawer navigation, and the layout adapts to rotation and large system fonts. In phone landscape the app bar steps aside while the keyboard is open, so the input field, tools and send button stay visible even with SwiftKey.
-- **Web search** with citations: server-side `deepseek_web_search` and `deepseek_read_url`, query cards, source list, inline citation links. Search uses `deepseek-flash` and is mutually exclusive with local function tools in the same request, as required by the DeepSeek API.
-- **Files and photos**: PDF, Word, PowerPoint via layout recognition; text, spreadsheets and ebooks as plain data; images through vision. Files are checked on the device before upload against the DeepSeek size, type and filename limits.
-- **Rich rendering**: markdown, tables, code blocks with a copy button, and native LaTeX formulas.
-- **Token usage and cost** for every reply, estimated from the DeepSeek tariff table of 2026-12-05 with peak/off-peak hours, shown in RUB, USD, CNY or EUR. The chat menu also has overall usage across all chats, with a per-model breakdown.
-- **Voice input** through the system speech recognition service (depending on the device, audio may be processed in the cloud by that service) and **read aloud** via system TTS.
-- **Local history** in SQLCipher-encrypted SQLite: search by text, rename, pin, animated delete, restore after restart; unsent drafts are stored in the same encrypted database and survive force-stop.
-- **Message branches**: regenerate keeps previous answers, switch with ‹ 1/2 ›.
-- **Ownkey Workspace**: a private on-device folder for code and notes with a
-  file browser, editor and run console. The agent can list, search, read, write
-  and run files, always with explicit confirmation; writes show a diff and runs
-  show the source.
-- **Interactive run console**: output streams while the program runs, and the
-  input bar sends lines to stdin. Python `input()`, JavaScript
-  `readLine()`/`prompt()` and Lua `io.read()` all work; a Stop button ends the
-  program.
-- **Three local runtimes**: JavaScript via QuickJS, Python 3.14 via an embedded
-  CPython, and Lua 5.3 in pure Dart. Every run has a timeout and captured
-  output; Python also returns tracebacks and runs inside the workspace folder.
-- **Export / import**: a chat as Markdown, the whole history as JSON, or a
-  password-protected `.ownkey` file (PBKDF2 + AES-256-GCM). Import supports
-  Ownkey JSON, `.ownkey` and DeepSeek ZIP.
-- **Wi-Fi sync**: transfer history directly to another device on the same
-  network using mDNS discovery, TCP, X25519 key exchange, a six-digit
-  comparison code and AES-256-GCM frames. No internet server is involved.
-- **DeepSeek export import**: `deepseek_data-*.zip` up to 1 GB, streamed to disk,
-  with the full message tree, branches and images. Progress shows
-  “processed X of Y” and the current chat title.
-- **Tools (function calling)**: time, calculator, reading a text file and saving
-  a file to `Downloads/Ownkey` on Android 10+, or to the app folder on Android 9
-  and below — every call requires explicit confirmation.
-- **Over-the-air updates** via GitHub Releases.
+- **Чат и DeepThink.** Потоковые ответы моделей DeepSeek, размышления в сворачиваемой панели, глубина `low` / `high` / `max`, ветки сообщений и черновики, которые переживают перезапуск.
+- **Большие чаты.** Постраничная загрузка истории без смены позиции чтения, мгновенный переход к последнему сообщению, поиск по истории, закрепление и статистика.
+- **Веб-поиск с цитатами.** Серверные инструменты `deepseek_web_search` и `deepseek_read_url`, карточки поиска, список источников и ссылки-цитаты.
+- **Файлы и фото.** PDF, Word, PowerPoint, таблицы, текст и изображения. Вложения проверяются на устройстве до отправки.
+- **Render.** Markdown, таблицы, код с копированием и формулы LaTeX.
+- **Стоимость и лимиты.** Оценка токенов и стоимости каждого ответа по тарифам DeepSeek с учётом пиковых часов, сводка по всем чатам, валюты RUB / USD / CNY / EUR, лимиты шагов, токенов и бюджета агентного хода.
+- **Ownkey Workspace.** Приватная папка с браузером файлов, редактором, консолью запусков и интерактивным вводом. Агент умеет читать, искать, писать и запускать файлы с подтверждением и полным preview; запись всегда подтверждается.
+- **Три локальных рантайма.** JavaScript (QuickJS), Python 3.14 (CPython) и Lua 5.3 (чистый Dart). В APK встроены `requests`, `certifi`, `urllib3`, `idna` и `charset-normalizer`; pure-Python пакеты можно опционально установить из PyPI в Workspace с проверкой версии и SHA-256.
+- **Автономный агент.** Отключаемый режим, в котором инструменты чтения/поиска Workspace выполняются без диалогов; запуск кода (`workspace_run`) включается отдельно, запись файлов не автоматизируется.
+- **Сторонние провайдеры (бета).** Только модели DeepSeek. Провайдер закрепляется за чатом, ключи хранятся раздельно (`provider_key_<id>`), неподдерживаемые функции скрываются матрицей возможностей.
+- **Экспорт, импорт и синхронизация.** Markdown, JSON, шифрованный `.ownkey` (Argon2id + AES-256-GCM), импорт DeepSeek ZIP до 1 ГБ и передача истории по Wi-Fi (X25519, AES-256-GCM, 8-значный код сверки).
+- **Интерфейс.** Тёмная, OLED и светлая темы, адаптивный двухпанельный режим для планшетов, RU / EN, системные голосовой ввод и TTS, звуки и тактильная отдача, фоновая работа с уведомлениями, тихая проверка обновлений через GitHub Releases.
 
-## Install
+## Установка
 
-1. Download the latest `ownkey-*.apk` from [Releases](https://github.com/hoiz1668/deepseek-client/releases/latest).
-2. Allow installing from unknown sources for your file manager.
-3. Open the app, paste your DeepSeek API key and tap **Validate and start**. The UI follows the system language: Russian or English.
+1. Скачайте последний `ownkey-*.apk` из [GitHub Releases](https://github.com/hoiz1668/deepseek-client/releases/latest).
+2. Разрешите установку из неизвестных источников для файлового менеджера.
+3. Откройте приложение, вставьте API-ключ DeepSeek и нажмите «Проверить и начать». Ключ можно добавить позже — без него доступны настройки, темы и Workspace.
 
-> **Upgrading from DeepChat 2.x?** Ownkey Chat 3.x uses a new package id
-> (`io.github.hoiz1668.ownkey`) and does not update the old app automatically.
-> Export history in DeepChat (**Settings → Export to JSON**), then import it in
-> Ownkey Chat (**Settings → Import**). The API key has to be entered again.
+> **Переход с DeepChat 2.x.** Ownkey Chat 3.x использует новый package id `io.github.hoiz1668.ownkey` и не обновляет старое приложение автоматически. Экспортируйте историю в DeepChat (**Настройки → Экспорт в JSON**) и импортируйте её в Ownkey Chat (**Настройки → Импорт**). API-ключ потребуется ввести заново.
 
-The key is validated with `GET /models` before it is stored. It is stored on your device and sent only to `api.deepseek.com` in the `Authorization` header.
+Ключ проверяется через `GET /models` и хранится только на устройстве. Обновления приходят через GitHub Releases: приложение тихо проверяет последний релиз и предлагает установить более новую версию.
 
-Updates are delivered in-app: at most once every 24 hours the client checks the latest GitHub release and offers to install a newer APK.
+## Документация
 
-Ownkey Chat is distributed via GitHub Releases. If you plan to publish it on Google Play, review the self-update and `REQUEST_INSTALL_PACKAGES` policy plus the AI-content requirements; see [docs/STORE_LISTING.md](docs/STORE_LISTING.md).
+| Документ | Содержание |
+|---|---|
+| [Архитектура](docs/ARCHITECTURE.md) | Стек, слои, данные, поток запроса и релизы |
+| [Ownkey Workspace](docs/WORKSPACE.md) | Файлы, агентские инструменты, рантаймы и Python-пакеты |
+| [Экспорт и синхронизация](docs/SYNC.md) | Формат `.ownkey`, LAN-передача и проверка безопасности |
+| [Безопасность](docs/SECURITY.md) | Модель угроз, меры защиты, остаточные риски и CI |
+| [Сборка и окружение](docs/SETUP.md) | Подготовка Windows-окружения, сборка и тесты |
+| [Проверка релизного APK](docs/SIGNING.md) | Сертификат, fingerprint и правила установки |
+| [Сравнение с аналогами](docs/COMPARISON.md) | Позиционирование Ownkey Chat на декабрь 2026 |
+| [Бренд](docs/BRAND.md) | Название, палитра, контрасты и иконка |
+| [Store listing](docs/STORE_LISTING.md) | Черновик описания и Data Safety для Google Play |
+| [История изменений](CHANGELOG.md) | Все релизы проекта |
 
-## Build from source
+## Сборка из исходников
 
-Requirements: Flutter 3.50+, JDK 17, Android SDK 36, and Python 3 for the
-`serious_python` packaging helper.
+Нужны Flutter 3.50+, JDK 17, Android SDK 36 и Python 3 для упаковки `serious_python`. Перед любой Android-сборкой упакуйте Python-рантайм и зависимости из `python_app/requirements.txt`.
 
-```bash
-git clone https://github.com/hoiz1668/deepseek-client.git
-cd deepseek-client
-flutter pub get
-```
-
-Any Android build, including `flutter run`, needs the packaged Python payload
-and the environment variables described below. On Windows the quickest path is
-`.\tool\build_android_release.ps1`; for a debug run set the same variables and
-run `dart run serious_python:main package python_app -p Android` first.
-
-The app embeds CPython for the Workspace runner. Android builds therefore need
-the Python payload packaged first and two environment variables, otherwise
-Gradle fails with `SERIOUS_PYTHON_SITE_PACKAGES environment variable is not set`.
-
-Windows release build:
+Windows, release-сборка:
 
 ```powershell
+flutter pub get
 .\tool\build_android_release.ps1
 ```
 
-Manual Linux/macOS build:
+Linux / macOS:
 
 ```bash
 export SERIOUS_PYTHON_VERSION=3.14
 export SERIOUS_PYTHON_APP="$PWD/build/serious_python_app"
 export SERIOUS_PYTHON_SITE_PACKAGES="$PWD/build/serious_python_site_packages"
 mkdir -p "$SERIOUS_PYTHON_APP" "$SERIOUS_PYTHON_SITE_PACKAGES"
-dart run serious_python:main package python_app -p Android
+dart run serious_python:main package python_app -p Android -r -r -r python_app/requirements.txt
 flutter build apk --release --target-platform android-arm64
 ```
 
-The output is `build/app/outputs/flutter-apk/app-release.apk`. A release APK is
-about 51 MB because it includes CPython; only `arm64-v8a` is packaged. See
-[docs/WORKSPACE.md](docs/WORKSPACE.md) for the runner details and limitations.
+Результат: `build/app/outputs/flutter-apk/app-release.apk` (около 53 МБ, только `arm64-v8a`). Debug-сборка использует `applicationId` `io.github.hoiz1668.ownkey.debug` и ставится рядом с release-версией. Подробности — в [docs/SETUP.md](docs/SETUP.md) и [docs/WORKSPACE.md](docs/WORKSPACE.md).
 
-Debug builds use the `io.github.hoiz1668.ownkey.debug` application id, so they
-can be installed alongside a release build without replacing its data.
-
-### Tests
+Проверки:
 
 ```bash
 flutter analyze --no-fatal-infos
 flutter test
 ```
 
-Device test for large chats (seeds 5 000 messages into the real SQLCipher
-database and checks pagination, scroll anchoring and the long jump):
+Релизы собираются GitHub Actions по тегу `v*`; подпись настраивается через `android/key.properties` и `android/app/release.jks` (или каталог `OWNKEY_SIGNING_DIR`). Debug-подпись для release не используется. Сертификат и SHA-256 fingerprint опубликованы в [docs/SIGNING.md](docs/SIGNING.md).
 
-```bash
-flutter test integration_test/large_chat_seed_test.dart -d <device-id>
-```
+## Структура проекта
 
-### Signing
-
-Release builds are signed with `android/key.properties` + `android/app/release.jks`, both git-ignored. To keep signing material out of the project tree, the build also looks for `key.properties` + `release.jks` in `OWNKEY_SIGNING_DIR` (default: `~/.ownkey-signing`). There is **no fallback to the debug signature**: `flutter build apk --release` fails if the release keystore is not configured. Debug builds (`flutter build apk --debug`) work without it.
-
-The release workflow packages the Python payload, builds only `arm64-v8a`, and
-derives `versionCode` as `1025 + github.run_number`, so every published APK has
-a monotonically increasing build number and can update the previous one.
-
-The release workflow expects these repository secrets:
-
-| Secret | Purpose |
-|---|---|
-| `KEYSTORE_BASE64` | Base64 of `release.jks` |
-| `KEYSTORE_PASSWORD` | Keystore password |
-| `KEY_PASSWORD` | Key password |
-| `KEY_ALIAS` | Key alias (`deepchat`; keep it — this is the alias in the already-issued keystore) |
-
-### Verifying a release APK
-
-Every release is built by GitHub Actions and signed with the same release certificate. The certificate SHA-256 fingerprint is `31e73eb58536b1440284e44121116647600812e6260525e916652af9c249042f`. See [docs/SIGNING.md](docs/SIGNING.md) for the full verification steps and safety rules.
-
-```bash
-apksigner verify --print-certs ownkey-v3.1.2.apk
-sha256sum ownkey-v3.1.2.apk
-```
-
-Download APKs only from [GitHub Releases](https://github.com/hoiz1668/deepseek-client/releases/latest). Do not install builds from mirrors or file-sharing sites.
-
-## Project structure
-
-```
+```text
 lib/
-  app/            app shell, theme, dependency wiring
+  app/            оболочка приложения, темы, адаптивная вёрстка
   core/
-    api/          SSE client, request/response models, errors
-    billing/      tariffs, peak hours, currency formatting
-    db/           SQLite schema, migrations, repository
-    models/       conversations, messages, attachments, usage
-    storage/      Keystore, settings, FX rates
-    text/         input normalization helpers
-    update/       GitHub Releases update checks and download
-  features/
-    onboarding/   API key setup
-    chats/        history drawer
-    chat/         chat screen, streaming controller, widgets
-    settings/     preferences, currency, updates
-    update/       update dialog
+    api/          SSE-клиент, провайдеры и матрица возможностей
+    billing/      тарифы, пиковые часы, валюты
+    db/           SQLite/SQLCipher схема и репозиторий
+    export/       экспорт, импорт DeepSeek ZIP, `.ownkey`
+    sync/         LAN-синхронизация: X25519, AES-GCM, mDNS
+    tools/        клиентские инструменты агента
+    update/       проверка и установка обновлений
+    workspace/    файлы, раннеры JS / Python / Lua, пакеты
+  features/       чаты, настройки, Workspace, онбординг, синхронизация
+  l10n/           строки RU / EN
 ```
 
-Architecture notes: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) (Russian).
-Local environment setup: [`docs/SETUP.md`](docs/SETUP.md) (Russian).
+Подробное описание — в [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-## How requests are built
+## Приватность и безопасность
 
-- Streaming SSE with `stream: true` and `stream_options.include_usage`.
-- `thinking: {type: enabled}` + `reasoning_effort` for DeepThink.
-- Server-side tools declared only when Search is on; the raw `server_tool_calls` blocks are stored and replayed verbatim on the next turn, as the API requires.
-- Files are uploaded with `POST /files` and referenced by `file_id`; images are auto-switched to `deepseek-flash`, the only vision model.
-- Cost is estimated from `usage` with the published per-million prices, halved outside peak hours (01:00–04:00 and 06:00–10:00 UTC, Mon–Fri).
+- Приложение не имеет собственного сервера, аналитики, рекламы и crash-репортинга.
+- API-ключи хранятся в защищённом хранилище Android отдельно для каждого провайдера и никогда не логируются.
+- История чатов и черновики — в зашифрованной базе SQLCipher; ключ базы хранится в Android Keystore.
+- Запросы уходят только выбранному провайдеру: по умолчанию `api.deepseek.com`, либо явно настроенному HTTPS-провайдеру.
+- Полный список сетевых запросов, хранение и удаление данных описаны в [PRIVACY.md](PRIVACY.md); условия использования — в [TERMS.md](TERMS.md). Меры защиты и принятые остаточные риски — в [docs/SECURITY.md](docs/SECURITY.md).
 
-## Privacy
+## Дисклеймер
 
-- The API key is stored on your device in encrypted storage backed by the Android Keystore through `flutter_secure_storage`. It is sent only to `api.deepseek.com` in the `Authorization` header.
-- Conversations and attachments metadata live in a local SQLCipher-encrypted SQLite database; the database key is stored separately in the Android Keystore.
-- Network calls are made to `api.deepseek.com` (your requests), `open.er-api.com` and currency-rate mirrors (`latest.currency-api.pages.dev`, jsDelivr, the Bank of Russia daily feed) for daily FX rates, and `api.github.com` plus GitHub download hosts such as `objects.githubusercontent.com` (update checks and APK download). Voice input uses the system speech recognition service, which may process audio in the cloud depending on the device. External links open in your browser, and sharing opens the app you choose.
-- No analytics, no crash reporting, no advertising SDKs. The app uses open-source Flutter libraries only.
-- Full policy: [PRIVACY.md](PRIVACY.md) / [PRIVACY.en.md](PRIVACY.en.md). It describes local storage, data sent to DeepSeek, retention, deletion and contacts.
+Ownkey Chat — независимый проект сообщества. Он **не связан с DeepSeek, не одобрен и не поддерживается компанией DeepSeek**. DeepSeek и логотип DeepSeek являются товарными знаками их правообладателей. Ответственность за использование API и соблюдение условий DeepSeek Open Platform лежит на пользователе.
 
-## Disclaimer
-
-This is an independent, community-built client. It is **not affiliated with, endorsed by, or supported by DeepSeek**. DeepSeek and the DeepSeek logo are trademarks of their respective owners. You are responsible for your own API usage and for complying with the DeepSeek Open Platform Terms of Service. See [PRIVACY.md](PRIVACY.md) / [PRIVACY.en.md](PRIVACY.en.md) for how data is handled and [TERMS.md](TERMS.md) / [TERMS.en.md](TERMS.en.md) for the terms of use.
-
-## License
+## Лицензия
 
 [GNU General Public License v3.0](LICENSE).
-
----
-
-### Кратко по-русски
-
-Неофициальный Android-клиент DeepSeek, работающий напрямую с API на вашем ключе: стриминг, DeepThink, веб-поиск с цитатами, файлы и фото, формулы, стоимость запросов и обновления через GitHub Releases. Ключ хранится на устройстве и передаётся только в DeepSeek, своего сервера нет. Лицензия GPL-3.0. Политика конфиденциальности: [PRIVACY.md](PRIVACY.md). Условия использования: [TERMS.md](TERMS.md).

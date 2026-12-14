@@ -131,6 +131,72 @@ void main() {
     expect(columns.map((row) => row['name']), contains('draft_text'));
   });
 
+  test(
+    'миграция 11 → 12 добавляет provider_id со значением deepseek',
+    () async {
+      final old = await databaseFactoryFfi.openDatabase(
+        inMemoryDatabasePath,
+        options: OpenDatabaseOptions(singleInstance: false),
+      );
+      addTearDown(old.close);
+      await old.execute('''
+      CREATE TABLE conversations (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        title_auto INTEGER NOT NULL DEFAULT 1,
+        model TEXT NOT NULL,
+        thinking INTEGER NOT NULL DEFAULT 1,
+        effort TEXT NOT NULL DEFAULT 'high',
+        web_search INTEGER NOT NULL DEFAULT 0,
+        pinned INTEGER NOT NULL DEFAULT 0,
+        preview TEXT NOT NULL DEFAULT '',
+        draft_text TEXT NOT NULL DEFAULT '',
+        current_message_id TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      )
+    ''');
+      await old.insert('conversations', {
+        'id': 'old-chat',
+        'title': 'Old',
+        'model': 'deepseek-flash',
+        'created_at': 1,
+        'updated_at': 1,
+      });
+
+      await AppDatabase.upgradeForTesting(old, 11, 12);
+      final columns = await old.rawQuery('PRAGMA table_info(conversations)');
+      expect(columns.map((row) => row['name']), contains('provider_id'));
+      final rows = await old.query('conversations');
+      expect(rows.single['provider_id'], 'deepseek');
+    },
+  );
+
+  test('превью очищается от Markdown при записи и находится поиском', () async {
+    await repository.saveConversation(_conversation());
+    await repository.saveMessage(
+      ChatMessage(
+        id: 'preview-msg',
+        conversationId: _conversationId,
+        seq: 0,
+        role: MessageRole.user,
+        createdAt: DateTime.utc(2026, 1, 1),
+        content: 'привет',
+      ),
+    );
+    await repository.touchConversation(
+      _conversationId,
+      preview: '**важно** и `код` [ссылка](https://example.com)',
+    );
+
+    final stored = await repository.conversation(_conversationId);
+    expect(stored?.preview, 'важно и код ссылка');
+    expect(stored?.providerId, 'deepseek');
+
+    final found = await repository.searchConversations('важно');
+    expect(found.map((c) => c.id), contains(_conversationId));
+  });
+
   test('страница старых сообщений: порядок и скорость на 5000 строк', () async {
     await repository.saveConversation(
       _conversation(updatedAt: DateTime.utc(2026, 1, 2)),
@@ -161,11 +227,7 @@ void main() {
     await repository.saveConversation(
       _conversation(id: 'db-chat-2', title: 'Second'),
     );
-    Future<void> save(
-      String conversationId,
-      int seq,
-      TokenUsage usage,
-    ) async {
+    Future<void> save(String conversationId, int seq, TokenUsage usage) async {
       await repository.saveMessage(
         ChatMessage(
           id: '$conversationId-$seq',

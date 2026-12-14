@@ -12,19 +12,27 @@ Future<void> showUpdateDialog(
   BuildContext context, {
   required AppUpdate update,
   required UpdateService service,
+  VoidCallback? onLater,
 }) {
   return showDialog<void>(
     context: context,
     barrierDismissible: false,
-    builder: (_) => UpdateDialog(update: update, service: service),
+    builder: (_) =>
+        UpdateDialog(update: update, service: service, onLater: onLater),
   );
 }
 
 class UpdateDialog extends StatefulWidget {
-  const UpdateDialog({super.key, required this.update, required this.service});
+  const UpdateDialog({
+    super.key,
+    required this.update,
+    required this.service,
+    this.onLater,
+  });
 
   final AppUpdate update;
   final UpdateService service;
+  final VoidCallback? onLater;
 
   @override
   State<UpdateDialog> createState() => _UpdateDialogState();
@@ -71,7 +79,15 @@ class _UpdateDialogState extends State<UpdateDialog> {
       if (!mounted || _cancelled) return;
 
       try {
-        await ApkVerifier.verify(file.path);
+        final verified = await ApkVerifier.verify(file.path);
+        final digestMatches = await UpdateService.fileMatchesDigest(
+          file,
+          widget.update.digest,
+        );
+        if (!digestMatches ||
+            verified.versionName.trim() != widget.update.version.trim()) {
+          throw const FormatException('APK не соответствует релизу');
+        }
       } catch (error) {
         try {
           await file.delete();
@@ -236,7 +252,12 @@ class _UpdateDialogState extends State<UpdateDialog> {
       ),
       actions: [
         TextButton(
-          onPressed: _downloading ? _cancel : () => Navigator.of(context).pop(),
+          onPressed: _downloading
+              ? _cancel
+              : () {
+                  widget.onLater?.call();
+                  Navigator.of(context).pop();
+                },
           child: Text(l10n.t(_downloading ? 'update.cancel' : 'update.later')),
         ),
         FilledButton(

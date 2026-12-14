@@ -41,6 +41,12 @@ class WorkspaceService {
   static const int maxWriteChars = 1024 * 1024;
   static const int maxEntries = 5000;
   static const int maxNameChars = 120;
+  static const int maxSearchQueryChars = 200;
+  static const int maxSearchLineChars = 400;
+  static const int maxSearchFiles = 500;
+  static const int maxSearchBytes = 8 * 1024 * 1024;
+  static const int maxWorkspaceFiles = 2000;
+  static const int maxWorkspaceBytes = 32 * 1024 * 1024;
 
   final Directory? _rootOverride;
   Directory? _cachedRoot;
@@ -70,7 +76,7 @@ class WorkspaceService {
       if (result.length >= maxEntries) break;
       if (entity is! File) continue;
       final relative = _relative(directory, entity.path);
-      if (relative == null) continue;
+      if (relative == null || _isInternal(relative)) continue;
       try {
         final stat = await entity.stat();
         result.add(
@@ -91,9 +97,12 @@ class WorkspaceService {
 
   Future<String> readText(String relativePath) async {
     final file = await _file(relativePath);
+    await _ensureNotLink(file);
     if (!await file.exists()) {
       throw WorkspaceException('Файл не найден: $relativePath');
     }
+    await _ensureRegularFile(file);
+    await _ensureCanonicalInsideRoot(file);
     final size = await file.length();
     if (size > maxReadChars) {
       throw WorkspaceException(
@@ -114,7 +123,34 @@ class WorkspaceService {
     }
     final file = await _file(relativePath, createParents: true);
     await _ensureNotLink(file);
+    await _ensureCanonicalParentInsideRoot(file);
+    final newBytes = utf8.encode(content).length;
+    final existingSize = await file.exists() ? await file.length() : 0;
+    final directory = await root();
+    var files = 0;
+    var totalBytes = 0;
+    await for (final entity in directory.list(
+      recursive: true,
+      followLinks: false,
+    )) {
+      if (entity is! File) continue;
+      final relative = _relative(directory, entity.path);
+      if (relative == null || _isInternal(relative)) continue;
+      files++;
+      try {
+        totalBytes += await entity.length();
+      } catch (_) {}
+      if (files > maxWorkspaceFiles || totalBytes > maxWorkspaceBytes) break;
+    }
+    final nextFiles = files + (existingSize == 0 && !await file.exists() ? 1 : 0);
+    final nextBytes = totalBytes - existingSize + newBytes;
+    if (nextFiles > maxWorkspaceFiles || nextBytes > maxWorkspaceBytes) {
+      throw const WorkspaceException(
+        'Рабочая область заполнена: превышен лимит файлов или размера.',
+      );
+    }
     await file.writeAsString(content, flush: true);
+    await _ensureCanonicalInsideRoot(file);
     final stat = await file.stat();
     return WorkspaceEntry(
       path: _cleanPath(relativePath),
@@ -128,6 +164,7 @@ class WorkspaceService {
     final file = await _file(relativePath);
     if (!await file.exists()) return;
     await _ensureNotLink(file);
+    await _ensureCanonicalInsideRoot(file);
     await file.delete();
     await _deleteEmptyParents(file.parent);
   }
@@ -142,6 +179,8 @@ class WorkspaceService {
       throw WorkspaceException('Файл уже существует: $to');
     }
     await _ensureNotLink(source);
+    await _ensureCanonicalInsideRoot(source);
+    await _ensureCanonicalParentInsideRoot(target);
     await source.rename(target.path);
   }
 
@@ -150,18 +189,36 @@ class WorkspaceService {
   ) async {
     final trimmed = query.trim();
     if (trimmed.isEmpty) return const [];
+    if (trimmed.length > maxSearchQueryChars) {
+      throw const WorkspaceException('Слишком длинный поисковый запрос.');
+    }
     final lower = trimmed.toLowerCase();
     final matches = <({String path, int line, String text})>[];
+    var scannedFiles = 0;
+    var scannedBytes = 0;
     for (final entry in await list()) {
-      if (matches.length >= 200) break;
+      if (matches.length >= 200 ||
+          scannedFiles >= maxSearchFiles ||
+          scannedBytes >= maxSearchBytes) {
+        break;
+      }
       if (entry.size > maxReadChars) continue;
+      scannedFiles++;
+      scannedBytes += entry.size;
       final file = await _file(entry.path);
+      await _ensureNotLink(file);
+      await _ensureRegularFile(file);
+      await _ensureCanonicalInsideRoot(file);
       try {
         final content = await file.readAsString();
         final lines = content.split('\n');
         for (var i = 0; i < lines.length; i++) {
           if (lines[i].toLowerCase().contains(lower)) {
-            matches.add((path: entry.path, line: i + 1, text: lines[i]));
+            final line = lines[i];
+            final text = line.length > maxSearchLineChars
+                ? '${line.substring(0, maxSearchLineChars)}…'
+                : line;
+            matches.add((path: entry.path, line: i + 1, text: text));
             if (matches.length >= 200) break;
           }
         }
@@ -199,7 +256,15 @@ class WorkspaceService {
     if (segments.isEmpty) {
       throw const WorkspaceException('Укажите имя файла.');
     }
+    if (segments.first.toLowerCase() == '.ownkey') {
+      throw const WorkspaceException('Служебная папка workspace недоступна.');
+    }
     return segments.join('/');
+  }
+
+  bool _isInternal(String relativePath) {
+    final normalized = relativePath.replaceAll('\\', '/').toLowerCase();
+    return normalized == '.ownkey' || normalized.startsWith('.ownkey/');
   }
 
   Future<File> _file(String relativePath, {bool createParents = false}) async {
@@ -233,6 +298,50 @@ class WorkspaceService {
   Future<void> _ensureNotLink(FileSystemEntity entity) async {
     if (await Link(entity.path).exists()) {
       throw const WorkspaceException('Симлинки в workspace запрещены.');
+    }
+  }
+
+  Future<void> _ensureCanonicalInsideRoot(File file) async {
+    final directory = await root();
+    try {
+      final rootReal = await directory.resolveSymbolicLinks();
+      final targetReal = await file.resolveSymbolicLinks();
+      if (!p.isWithin(rootReal, targetReal)) {
+        throw const WorkspaceException('Выход за пределы workspace запрещён.');
+      }
+    } on WorkspaceException {
+      rethrow;
+    } catch (_) {
+      throw const WorkspaceException('Выход за пределы workspace запрещён.');
+    }
+  }
+
+  Future<void> _ensureCanonicalParentInsideRoot(File file) async {
+    final directory = await root();
+    try {
+      final rootReal = await directory.resolveSymbolicLinks();
+      final parentReal = await file.parent.resolveSymbolicLinks();
+      final target = p.join(parentReal, p.basename(file.path));
+      if (!p.isWithin(rootReal, target)) {
+        throw const WorkspaceException('Выход за пределы workspace запрещён.');
+      }
+    } on WorkspaceException {
+      rethrow;
+    } catch (_) {
+      throw const WorkspaceException('Выход за пределы workspace запрещён.');
+    }
+  }
+
+  /// Проверяет, что по пути лежит обычный файл, а не symlink/каталог.
+  /// `Link.exists()` недостаточно: некоторые платформы/гонки требуют
+  /// проверки типа без перехода по ссылке непосредственно перед чтением.
+  Future<void> _ensureRegularFile(File file) async {
+    final type = await FileSystemEntity.type(file.path, followLinks: false);
+    if (type != FileSystemEntityType.file) {
+      if (type == FileSystemEntityType.link) {
+        throw const WorkspaceException('Симлинки в workspace запрещены.');
+      }
+      throw WorkspaceException('Файл не найден: ${file.path}');
     }
   }
 

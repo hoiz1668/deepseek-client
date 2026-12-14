@@ -64,6 +64,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     final services = ref.read(appServicesProvider);
     await services.keyStore.write(key);
     services.hasKey.value = true;
+    services.hasAnyKey.value = true;
   }
 
   Future<void> _submit() async {
@@ -123,6 +124,12 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     setState(() => _busy = false);
   }
 
+  Future<void> _skip() async {
+    if (_busy) return;
+    final services = ref.read(appServicesProvider);
+    await services.settings.setOnboardingSkipped(true);
+  }
+
   Future<void> _openLink(String url) async {
     final opened = await openSafeExternalLink(url);
     if (!mounted || opened) return;
@@ -151,9 +158,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Center(
-                    child: const KeyholeLogo(size: 76),
-                  ),
+                  Center(child: const KeyholeLogo(size: 76)),
                   const SizedBox(height: 24),
                   Text(
                     'Ownkey Chat',
@@ -237,6 +242,26 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                           )
                         : Text(l10n.t('onboarding.validateStart')),
                   ),
+                  const SizedBox(height: 10),
+                  OutlinedButton(
+                    onPressed: _busy ? null : _skip,
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size.fromHeight(48),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                    ),
+                    child: Text(l10n.t('onboarding.skip')),
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    l10n.t('onboarding.skipHint'),
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                      height: 1.4,
+                    ),
+                  ),
                   const SizedBox(height: 20),
                   Text(
                     l10n.t('onboarding.keyStorage'),
@@ -272,14 +297,11 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                     spacing: 4,
                     children: [
                       TextButton(
-                        onPressed: () => _openLink(
-                          privacyPolicyUrlFor(l10n.locale.languageCode),
-                        ),
+                        onPressed: () => _openLink(privacyPolicyUrl),
                         child: Text(l10n.t('onboarding.privacy')),
                       ),
                       TextButton(
-                        onPressed: () =>
-                            _openLink(termsUrlFor(l10n.locale.languageCode)),
+                        onPressed: () => _openLink(termsUrl),
                         child: Text(l10n.t('onboarding.terms')),
                       ),
                     ],

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -85,5 +86,71 @@ void main() {
         ),
       ),
     );
+    final nonAsciiMagic = Uint8List.fromList(List<int>.filled(200, 0xff));
+    expect(
+      () => service.decrypt(nonAsciiMagic, password),
+      throwsA(
+        isA<EncryptedExportException>().having(
+          (e) => e.error,
+          'error',
+          EncryptedExportError.corrupted,
+        ),
+      ),
+    );
   });
+
+  test('слишком большой .ownkey отклоняется до чтения в память', () async {
+    final dir = await Directory.systemTemp.createTemp('ownkey-export-size');
+    addTearDown(() async {
+      if (await dir.exists()) await dir.delete(recursive: true);
+    });
+    final file = File('${dir.path}/big.ownkey');
+    final raf = await file.open(mode: FileMode.write);
+    await raf.truncate(EncryptedExport.maxFileBytes + 1);
+    await raf.close();
+    final service = EncryptedExport();
+    await expectLater(
+      service.decryptFile(file, password),
+      throwsA(
+        isA<EncryptedExportException>().having(
+          (e) => e.error,
+          'error',
+          EncryptedExportError.tooLarge,
+        ),
+      ),
+    );
+  });
+
+  test('слишком большое число итераций отклоняется', () async {
+    final service = EncryptedExport();
+    expect(
+      () => service.encrypt(
+        utf8.encode('data'),
+        password,
+        iterations: EncryptedExport.maxIterations + 1,
+      ),
+      throwsArgumentError,
+    );
+  });
+
+  test(
+    'формат по умолчанию использует Argon2id и аутентифицирует заголовок',
+    () async {
+      final service = EncryptedExport();
+      final plain = utf8.encode('{"app":"Ownkey Chat"}');
+      final encrypted = await service.encrypt(plain, password);
+      expect(encrypted[8], EncryptedExport.formatVersion);
+      expect(
+        utf8.decode(await service.decrypt(encrypted, password)),
+        '{"app":"Ownkey Chat"}',
+      );
+      // Изменение заголовка (memory) должно ломать аутентификацию/AAD.
+      final tampered = Uint8List.fromList(encrypted);
+      tampered[12] ^= 0x01;
+      expect(
+        () => service.decrypt(tampered, password),
+        throwsA(isA<EncryptedExportException>()),
+      );
+    },
+  );
 }

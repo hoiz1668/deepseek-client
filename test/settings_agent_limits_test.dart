@@ -50,4 +50,48 @@ void main() {
     expect(updated.model, settings.model);
     expect(updated.tools, settings.tools);
   });
+
+  test('автономный агент — алиас secret_mode, запуск кода выключен', () {
+    const settings = AppSettings();
+    expect(settings.autonomousAgent, isFalse);
+    expect(settings.autonomousCodeRun, isFalse);
+
+    final enabled = settings.copyWith(secretMode: true);
+    expect(enabled.autonomousAgent, isTrue);
+    expect(enabled.autonomousCodeRun, isFalse);
+
+    final run = enabled.copyWith(autonomousCodeRun: true);
+    final restored = AppSettings.fromJson(run.toJson());
+    expect(restored.secretMode, isTrue);
+    expect(restored.autonomousCodeRun, isTrue);
+  });
+
+  test('новые поля настроек переживают сериализацию', () {
+    const settings = AppSettings(
+      locale: 'en',
+      onboardingSkipped: true,
+      providerId: 'openrouter',
+      notifyOnComplete: false,
+      backgroundWork: false,
+      backgroundPermissionAsked: true,
+      providerModels: {'openrouter': 'deepseek/deepseek-chat'},
+      customProviders: [
+        {'id': 'custom-1', 'label': 'LiteLLM'},
+      ],
+    );
+    final restored = AppSettings.fromJson(settings.toJson());
+    expect(restored.locale, 'en');
+    expect(restored.onboardingSkipped, isTrue);
+    expect(restored.providerId, 'openrouter');
+    expect(restored.notifyOnComplete, isFalse);
+    expect(restored.backgroundWork, isFalse);
+    expect(restored.backgroundPermissionAsked, isTrue);
+    expect(restored.providerModels['openrouter'], 'deepseek/deepseek-chat');
+    expect(restored.customProviders.single['label'], 'LiteLLM');
+  });
+
+  test('неизвестный язык сбрасывается на системный', () {
+    expect(AppSettings.fromJson({'locale': 'de'}).locale, 'system');
+    expect(AppSettings.normalizeLocale('ru'), 'ru');
+  });
 }

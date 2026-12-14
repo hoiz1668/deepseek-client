@@ -7,12 +7,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/app_services.dart';
 import '../../app/widgets/adaptive_layout.dart';
 import '../../app/widgets/app_bottom_sheet.dart';
+import '../../core/background/background_run_coordinator.dart';
 import '../../core/feedback/app_feedback.dart';
 import '../../core/workspace/run_history.dart';
 import '../../core/workspace/script_runner.dart';
 import '../../core/workspace/workspace_service.dart';
 import '../../l10n/app_strings.dart';
 import 'interactive_run_screen.dart';
+import 'python_packages_screen.dart';
 
 /// Локальная рабочая область Ownkey: файлы проекта и простой редактор.
 class WorkspaceScreen extends ConsumerStatefulWidget {
@@ -23,18 +25,22 @@ class WorkspaceScreen extends ConsumerStatefulWidget {
 }
 
 class _WorkspaceScreenState extends ConsumerState<WorkspaceScreen> {
+  late final AppServices _services;
   late final WorkspaceService _workspace;
   late Future<List<WorkspaceEntry>> _entries;
 
   @override
   void initState() {
     super.initState();
-    _workspace = ref.read(appServicesProvider).workspace;
+    _services = ref.read(appServicesProvider);
+    _workspace = _services.workspace;
     _entries = _workspace.list();
   }
 
   void _reload() {
-    setState(() => _entries = _workspace.list());
+    setState(() {
+      _entries = _workspace.list();
+    });
   }
 
   Future<void> _createFile() async {
@@ -60,8 +66,11 @@ class _WorkspaceScreenState extends ConsumerState<WorkspaceScreen> {
   Future<void> _openFile(String path) async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
-        builder: (_) =>
-            WorkspaceEditorScreen(workspace: _workspace, path: path),
+        builder: (_) => WorkspaceEditorScreen(
+          workspace: _workspace,
+          path: path,
+          backgroundRuns: _services.backgroundRuns,
+        ),
       ),
     );
     if (mounted) _reload();
@@ -128,42 +137,11 @@ class _WorkspaceScreenState extends ConsumerState<WorkspaceScreen> {
     required String title,
     required String hint,
     String initial = '',
-  }) async {
-    final controller = TextEditingController(text: initial);
-    final result = await showDialog<String>(
+  }) {
+    return showDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(title),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          textCapitalization: TextCapitalization.none,
-          autocorrect: false,
-          enableSuggestions: false,
-          decoration: InputDecoration(hintText: hint),
-          onSubmitted: (value) {
-            if (value.trim().isNotEmpty) Navigator.pop(context, value.trim());
-          },
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(context.l10n.t('common.cancel')),
-          ),
-          ValueListenableBuilder<TextEditingValue>(
-            valueListenable: controller,
-            builder: (context, value, _) => FilledButton(
-              onPressed: value.text.trim().isEmpty
-                  ? null
-                  : () => Navigator.pop(context, value.text.trim()),
-              child: Text(context.l10n.t('common.save')),
-            ),
-          ),
-        ],
-      ),
+      builder: (_) => _NameDialog(title: title, hint: hint, initial: initial),
     );
-    controller.dispose();
-    return result;
   }
 
   void _showError(String message) {
@@ -180,6 +158,15 @@ class _WorkspaceScreenState extends ConsumerState<WorkspaceScreen> {
       appBar: AppBar(
         title: Text(l10n.t('workspace.title')),
         actions: [
+          IconButton(
+            tooltip: l10n.t('workspace.libraries'),
+            onPressed: () => Navigator.of(context).push<void>(
+              MaterialPageRoute(
+                builder: (_) => PythonPackagesScreen(workspace: _workspace),
+              ),
+            ),
+            icon: const Icon(Icons.library_books_outlined),
+          ),
           IconButton(
             tooltip: l10n.t('workspace.console'),
             onPressed: _openConsole,
@@ -270,6 +257,69 @@ class _WorkspaceScreenState extends ConsumerState<WorkspaceScreen> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Диалог имени файла. Владеет текстовым контроллером сам, чтобы не
+/// уничтожать его, пока маршрут диалога ещё проигрывает анимацию закрытия.
+class _NameDialog extends StatefulWidget {
+  const _NameDialog({
+    required this.title,
+    required this.hint,
+    required this.initial,
+  });
+
+  final String title;
+  final String hint;
+  final String initial;
+
+  @override
+  State<_NameDialog> createState() => _NameDialogState();
+}
+
+class _NameDialogState extends State<_NameDialog> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initial,
+  );
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final value = _controller.text.trim();
+    if (value.isEmpty) return;
+    Navigator.pop(context, value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return AlertDialog(
+      title: Text(widget.title),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        textCapitalization: TextCapitalization.none,
+        autocorrect: false,
+        enableSuggestions: false,
+        decoration: InputDecoration(hintText: widget.hint),
+        onChanged: (_) => setState(() {}),
+        onSubmitted: (_) => _submit(),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(l10n.t('common.cancel')),
+        ),
+        FilledButton(
+          onPressed: _controller.text.trim().isEmpty ? null : _submit,
+          child: Text(l10n.t('common.save')),
+        ),
+      ],
     );
   }
 }
@@ -412,10 +462,12 @@ class WorkspaceEditorScreen extends StatefulWidget {
     super.key,
     required this.workspace,
     required this.path,
+    this.backgroundRuns,
   });
 
   final WorkspaceService workspace;
   final String path;
+  final BackgroundRunCoordinator? backgroundRuns;
 
   @override
   State<WorkspaceEditorScreen> createState() => _WorkspaceEditorScreenState();
@@ -498,15 +550,43 @@ class _WorkspaceEditorScreenState extends State<WorkspaceEditorScreen> {
       return;
     }
     setState(() => _running = true);
+    final runs = widget.backgroundRuns;
+    final runKey = 'workspace:${widget.path}';
     try {
       final root = await widget.workspace.root();
+      await runs?.begin(
+        conversationId: runKey,
+        title: widget.path,
+        kind: BackgroundRunKind.workspace,
+      );
       final session = await ScriptRunnerRegistry.startSession(
         _controller.text,
         path: widget.path,
         workingDirectory: root.path,
       );
+      unawaited(
+        session.done
+            .then((result) async {
+              if (result.stopped) {
+                await runs?.cancel(conversationId: runKey);
+              } else if (result.ok) {
+                await runs?.complete(
+                  conversationId: runKey,
+                  title: widget.path,
+                );
+              } else {
+                await runs?.fail(
+                  conversationId: runKey,
+                  title: widget.path,
+                  error: result.error ?? '',
+                );
+              }
+            })
+            .catchError((Object _) {}),
+      );
       if (!mounted) {
         await session.stop();
+        await runs?.cancel(conversationId: runKey);
         return;
       }
       await Navigator.of(context).push<void>(
@@ -517,6 +597,7 @@ class _WorkspaceEditorScreenState extends State<WorkspaceEditorScreen> {
       if (!mounted) return;
       setState(() => _running = false);
     } catch (error) {
+      await runs?.cancel(conversationId: runKey);
       if (!mounted) return;
       setState(() => _running = false);
       _showError(error.toString());

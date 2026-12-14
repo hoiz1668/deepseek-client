@@ -6,6 +6,7 @@ import '../../../app/theme.dart';
 import '../../../core/feedback/app_feedback.dart';
 import '../../../core/models/models.dart';
 import '../../../core/text/line_diff.dart';
+import '../../../core/tools/client_tools.dart';
 import '../../../core/workspace/workspace_service.dart';
 import '../../../l10n/app_strings.dart';
 
@@ -19,18 +20,55 @@ class ToolRequestCard extends StatelessWidget {
     this.onShare,
     this.workspace,
     this.resolvingCallId,
+    this.autonomousAgent = false,
+    this.autonomousCodeRun = false,
+    this.allowWorkspacePackages = false,
   });
 
   final ChatMessage message;
   final void Function(String text)? onShare;
   final WorkspaceService? workspace;
   final String? resolvingCallId;
+  final bool autonomousAgent;
+  final bool autonomousCodeRun;
+  final bool allowWorkspacePackages;
 
   /// allow = true — разрешить, false — отклонить.
-  final void Function(Map<String, dynamic> call, bool allow) onResolve;
+  final void Function(
+    Map<String, dynamic> call,
+    bool allow, {
+    String? approvedContent,
+  })
+  onResolve;
 
   @override
   Widget build(BuildContext context) {
+    final pending = message.pendingToolCalls;
+    final call = pending.isNotEmpty ? pending.first : null;
+    final callArgs = call == null
+        ? const <String, dynamic>{}
+        : _arguments(call);
+    if (call != null && call['name'] == 'workspace_run' && workspace != null) {
+      final path = callArgs['path'] as String? ?? '';
+      return _ScriptRunGate(
+        key: ValueKey('${call['id']}:$path'),
+        workspace: workspace!,
+        path: path,
+        builder: (context, source, loaded) => _buildCard(
+          context,
+          runSource: source,
+          runSourceLoaded: loaded,
+        ),
+      );
+    }
+    return _buildCard(context);
+  }
+
+  Widget _buildCard(
+    BuildContext context, {
+    String? runSource,
+    bool runSourceLoaded = true,
+  }) {
     final theme = Theme.of(context);
     final l10n = context.l10n;
     final pending = message.pendingToolCalls;
@@ -39,6 +77,21 @@ class ToolRequestCard extends StatelessWidget {
 
     final call = pending.isNotEmpty ? pending.first : null;
     final resolving = call != null && resolvingCallId == call['id'];
+    final callArgs = call == null
+        ? const <String, dynamic>{}
+        : _arguments(call);
+    final autoApproved =
+        call != null &&
+        autonomousToolAllowed(
+          call['name'] as String? ?? '',
+          autonomousAgent: autonomousAgent,
+          allowCodeRun: autonomousCodeRun,
+          allowWorkspacePackages: allowWorkspacePackages,
+          packageName: callArgs['name'] as String?,
+          packageVersion: callArgs['version'] as String?,
+        );
+    final isRun = call?['name'] == 'workspace_run';
+    final canApprove = !isRun || (runSourceLoaded && runSource != null);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
@@ -68,6 +121,28 @@ class ToolRequestCard extends StatelessWidget {
                   fontWeight: FontWeight.w600,
                 ),
               ),
+              if (autoApproved) ...[
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.errorContainer.withValues(
+                      alpha: 0.5,
+                    ),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    l10n.t('chat.toolAutoApproved'),
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: theme.colorScheme.error,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
           if (call != null) ...[
@@ -97,9 +172,13 @@ class ToolRequestCard extends StatelessWidget {
             if (call['name'] == 'workspace_run' && workspace != null) ...[
               const SizedBox(height: 8),
               _ScriptRunPreview(
-                workspace: workspace!,
-                path: _arguments(call)['path'] as String? ?? '',
+                source: runSource,
+                loaded: runSourceLoaded,
               ),
+            ],
+            if (call['name'] == 'save_file') ...[
+              const SizedBox(height: 8),
+              _SaveFilePreview(content: callArgs['content'] as String? ?? ''),
             ],
             const SizedBox(height: 6),
             if (resolving)
@@ -137,10 +216,16 @@ class ToolRequestCard extends StatelessWidget {
                   ),
                   const SizedBox(width: 4),
                   FilledButton(
-                    onPressed: () {
-                      AppFeedback.medium();
-                      onResolve(call, true);
-                    },
+                    onPressed: canApprove
+                        ? () {
+                            AppFeedback.medium();
+                            onResolve(
+                              call,
+                              true,
+                              approvedContent: isRun ? runSource : null,
+                            );
+                          }
+                        : null,
                     style: FilledButton.styleFrom(
                       minimumSize: const Size(0, 34),
                       padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -265,6 +350,12 @@ class ToolRequestCard extends StatelessWidget {
         });
       case 'workspace_run':
         return l10n.t('chat.toolWorkspaceRun', {'path': args['path'] ?? ''});
+      case 'workspace_packages':
+        return l10n.t('chat.toolWorkspacePackages');
+      case 'workspace_install_package':
+        return l10n.t('chat.toolWorkspaceInstallPackage', {
+          'name': args['name'] ?? '',
+        });
       default:
         return l10n.t('chat.toolUnknown');
     }
@@ -305,6 +396,12 @@ class ToolRequestCard extends StatelessWidget {
           : content;
       return l10n.t('chat.workspaceWriteBody', {'preview': preview});
     }
+    if (name == 'workspace_install_package') {
+      final packageName = (args['name'] as String? ?? '').trim();
+      final version = (args['version'] as String? ?? '').trim();
+      final label = version.isEmpty ? packageName : '$packageName==$version';
+      return l10n.t('chat.workspaceInstallBody', {'package': label});
+    }
     return null;
   }
 
@@ -315,28 +412,66 @@ class ToolRequestCard extends StatelessWidget {
   }
 }
 
-/// Показывает исходник файла перед разрешением `workspace_run`: модель может
-/// предложить запуск, но пользователь должен увидеть, что именно выполнится.
-class _ScriptRunPreview extends StatefulWidget {
-  const _ScriptRunPreview({required this.workspace, required this.path});
+/// Загружает исходник один раз для карточки подтверждения и передаёт тот же
+/// снимок в выполнение (защита от подмены файла между preview и Allow).
+class _ScriptRunGate extends StatefulWidget {
+  const _ScriptRunGate({
+    super.key,
+    required this.workspace,
+    required this.path,
+    required this.builder,
+  });
 
   final WorkspaceService workspace;
   final String path;
+  final Widget Function(
+    BuildContext context,
+    String? source,
+    bool loaded,
+  )
+  builder;
 
   @override
-  State<_ScriptRunPreview> createState() => _ScriptRunPreviewState();
+  State<_ScriptRunGate> createState() => _ScriptRunGateState();
 }
 
-class _ScriptRunPreviewState extends State<_ScriptRunPreview> {
-  late final Future<String?> _source = _read();
+class _ScriptRunGateState extends State<_ScriptRunGate> {
+  String? _source;
+  bool _loaded = false;
 
-  Future<String?> _read() async {
-    try {
-      return await widget.workspace.readText(widget.path);
-    } catch (_) {
-      return null;
-    }
+  @override
+  void initState() {
+    super.initState();
+    _load();
   }
+
+  Future<void> _load() async {
+    String? value;
+    try {
+      value = await widget.workspace.readText(widget.path);
+    } catch (_) {
+      value = null;
+    }
+    if (!mounted) return;
+    setState(() {
+      _source = value;
+      _loaded = true;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      widget.builder(context, _source, _loaded);
+}
+
+/// Показывает полный исходник файла (с прокруткой) перед разрешением
+/// `workspace_run`: модель может предложить запуск, но пользователь должен
+/// увидеть весь код, который выполнится.
+class _ScriptRunPreview extends StatelessWidget {
+  const _ScriptRunPreview({required this.source, required this.loaded});
+
+  final String? source;
+  final bool loaded;
 
   @override
   Widget build(BuildContext context) {
@@ -344,87 +479,99 @@ class _ScriptRunPreviewState extends State<_ScriptRunPreview> {
     final l10n = context.l10n;
     return Container(
       width: double.infinity,
-      constraints: const BoxConstraints(maxHeight: 220),
+      constraints: const BoxConstraints(maxHeight: 260),
       decoration: BoxDecoration(
         color: theme.colorScheme.surface.withValues(alpha: 0.6),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: theme.dividerColor),
       ),
-      child: FutureBuilder<String?>(
-        future: _source,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState != ConnectionState.done) {
-            return const Padding(
+      child: !loaded
+          ? const Padding(
               padding: EdgeInsets.all(10),
               child: SizedBox(
                 width: 16,
                 height: 16,
                 child: CircularProgressIndicator(strokeWidth: 2),
               ),
-            );
-          }
-          final source = snapshot.data;
-          if (source == null) {
-            return Padding(
-              padding: const EdgeInsets.all(10),
+            )
+          : _buildBody(theme, l10n),
+    );
+  }
+
+  Widget _buildBody(ThemeData theme, AppStrings l10n) {
+    final value = source;
+    if (value == null) {
+      return Padding(
+        padding: const EdgeInsets.all(10),
+        child: Text(
+          l10n.t('chat.workspaceRunPreviewMissing'),
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.error,
+          ),
+        ),
+      );
+    }
+    if (value.trim().isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.all(10),
+        child: Text(
+          l10n.t('chat.workspaceRunPreviewEmpty'),
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+      );
+    }
+    final lines = value.split('\n');
+    return SingleChildScrollView(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var index = 0; index < lines.length; index++)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
               child: Text(
-                l10n.t('chat.workspaceRunPreviewMissing'),
+                '${(index + 1).toString().padLeft(3)} ${lines[index]}',
                 style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.error,
+                  fontFamily: 'monospace',
+                  fontSize: 12,
+                  height: 1.3,
                 ),
               ),
-            );
-          }
-          if (source.trim().isEmpty) {
-            return Padding(
-              padding: const EdgeInsets.all(10),
-              child: Text(
-                l10n.t('chat.workspaceRunPreviewEmpty'),
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-            );
-          }
-          final lines = source.split('\n');
-          final shown = lines.take(80).toList(growable: false);
-          return SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(vertical: 6),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (var index = 0; index < shown.length; index++)
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 1,
-                    ),
-                    child: Text(
-                      '${(index + 1).toString().padLeft(3)} '
-                      '${shown[index]}',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        fontFamily: 'monospace',
-                        fontSize: 12,
-                        height: 1.3,
-                      ),
-                    ),
-                  ),
-                if (lines.length > shown.length)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(8, 4, 8, 2),
-                    child: Text(
-                      l10n.t('chat.workspaceRunPreviewMore', {
-                        'count': lines.length - shown.length,
-                      }),
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ),
-              ],
             ),
-          );
-        },
+        ],
+      ),
+    );
+  }
+}
+
+class _SaveFilePreview extends StatelessWidget {
+  const _SaveFilePreview({required this.content});
+
+  final String content;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      width: double.infinity,
+      constraints: const BoxConstraints(maxHeight: 220),
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surface.withValues(alpha: 0.6),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: theme.dividerColor),
+      ),
+      child: SingleChildScrollView(
+        child: SelectableText(
+          content,
+          style: theme.textTheme.bodySmall?.copyWith(
+            fontFamily: 'monospace',
+            fontSize: 12,
+            height: 1.3,
+          ),
+        ),
       ),
     );
   }
@@ -485,7 +632,7 @@ class _WorkspaceWritePreviewState extends State<_WorkspaceWritePreview> {
           if (existing == null) {
             return _buildLines(theme, [
               DiffLine(DiffKind.added, l10n.t('chat.workspaceDiffNew')),
-              for (final line in widget.content.split('\n').take(14))
+              for (final line in widget.content.split('\n'))
                 DiffLine(DiffKind.added, line),
             ]);
           }
@@ -514,7 +661,7 @@ class _WorkspaceWritePreviewState extends State<_WorkspaceWritePreview> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          for (final line in lines.take(60))
+          for (final line in lines)
             Container(
               color: switch (line.kind) {
                 DiffKind.added => added,

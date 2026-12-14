@@ -80,7 +80,7 @@ class _LanSyncScreenState extends ConsumerState<LanSyncScreen> {
     }
   }
 
-  Future<bool> _confirmCode(String code) async {
+  Future<bool> _confirmCode(String code, String peerLabel) async {
     if (!mounted) return false;
     final l10n = context.l10n;
     final confirmed = await showDialog<bool>(
@@ -96,7 +96,15 @@ class _LanSyncScreenState extends ConsumerState<LanSyncScreen> {
               style: Theme.of(context).textTheme.displaySmall?.copyWith(
                 fontFamily: 'monospace',
                 fontWeight: FontWeight.w700,
-                letterSpacing: 6,
+                letterSpacing: 4,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              l10n.t('lan.peerLabel', {'name': peerLabel}),
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                fontWeight: FontWeight.w600,
               ),
             ),
             const SizedBox(height: 12),
@@ -136,7 +144,10 @@ class _LanSyncScreenState extends ConsumerState<LanSyncScreen> {
       final result = await LanReceiver.receive(
         deviceName: lanDeviceName(),
         confirmCode: _confirmCode,
-        importExport: (file) => _services.exporter.importAll(file),
+        importExport: (file) => _services.exporter.importAll(
+          file,
+          allowedProviderIds: _services.providers.ids.toSet(),
+        ),
         onProgress: (name, received, total) {
           if (!mounted) return;
           setState(() {
@@ -205,6 +216,7 @@ class _LanSyncScreenState extends ConsumerState<LanSyncScreen> {
       if (!mounted) return;
       setState(() => _error = context.l10n.t('lan.failed'));
     } finally {
+      unawaited(_services.exporter.cleanupExports());
       if (mounted) setState(() => _running = false);
     }
   }

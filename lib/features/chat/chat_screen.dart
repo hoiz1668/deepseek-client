@@ -9,13 +9,16 @@ import '../../app/app_services.dart';
 import '../../app/widgets/app_bottom_sheet.dart';
 import '../../app/widgets/keyhole_logo.dart';
 import '../../app/widgets/adaptive_layout.dart';
+import '../../app/widgets/rotation_instant.dart';
 import '../../app/widgets/press_scale.dart';
+import '../../core/api/provider_registry.dart';
 import '../../core/errors/friendly_error.dart';
 import '../../core/feedback/app_feedback.dart';
 import '../../core/files/attachment_rules.dart';
 import '../../core/models/models.dart';
 import '../../core/tools/client_tools.dart';
 import '../../l10n/app_strings.dart';
+import '../settings/key_setup_sheet.dart';
 import '../chat/chat_controller.dart';
 import 'widgets/composer.dart';
 import 'widgets/message_view.dart';
@@ -40,7 +43,8 @@ class ChatScreen extends StatefulWidget {
   State<ChatScreen> createState() => _ChatScreenState();
 }
 
-class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
+class _ChatScreenState extends State<ChatScreen>
+    with WidgetsBindingObserver, SkipLayoutAnimationOnRotation {
   late final TextEditingController _textController;
   final _scroll = ScrollController();
   // Composer переезжает между обычной и прокручиваемой обёрткой при
@@ -255,7 +259,88 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     setState(() => _listening = true);
   }
 
+  Future<bool> _ensureKey() async {
+    final providerId = widget.controller.conversation.providerId;
+    final key = await widget.services.readKeyForProvider(providerId);
+    if (key != null) return true;
+    final saved = await showKeySetupDialog(
+      context,
+      widget.services,
+      providerId: providerId,
+      title: context.l10n.t('chat.addKeyTitle'),
+    );
+    return saved && mounted;
+  }
+
+  Future<void> _ensureBackgroundPermission() async {
+    final services = widget.services;
+    final runs = services.backgroundRuns;
+    if (!services.settings.backgroundWork) return;
+    if (await runs.hasNotificationPermission()) return;
+    if (services.settings.backgroundPermissionAsked) return;
+    if (!mounted) return;
+    final l10n = context.l10n;
+    final allow = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        icon: const Icon(Icons.notifications_active_outlined),
+        title: Text(l10n.t('background.permissionTitle')),
+        content: Text(l10n.t('background.permissionBody')),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(l10n.t('common.later')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(l10n.t('background.permissionAllow')),
+          ),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    await services.settings.setBackgroundPermissionAsked(true);
+    if (allow == true) {
+      await runs.requestNotificationPermission();
+    }
+  }
+
   Future<bool> _handleSend(String text) async {
+    final providerId = widget.controller.conversation.providerId;
+    final key = await widget.services.readKeyForProvider(providerId);
+    if (key == null) {
+      final saved = await showKeySetupDialog(
+        context,
+        widget.services,
+        providerId: providerId,
+        title: context.l10n.t('chat.addKeyTitle'),
+      );
+      if (!saved || !mounted) return false;
+      // Текст остался в поле ввода: предлагаем отправить его сразу.
+      final sendNow = await showDialog<bool>(
+        context: context,
+        builder: (context) {
+          final l10n = context.l10n;
+          return AlertDialog(
+            title: Text(l10n.t('chat.sendDeferredTitle')),
+            content: Text(l10n.t('chat.sendDeferredBody')),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: Text(l10n.t('common.later')),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: Text(l10n.t('common.send')),
+              ),
+            ],
+          );
+        },
+      );
+      if (sendNow != true || !mounted) return false;
+    }
+    await _ensureBackgroundPermission();
+    if (!mounted) return false;
     _follow = true;
     final accepted = await widget.controller.send(text);
     // Сообщение ушло — черновик больше не нужен, даже если экран уже
@@ -266,37 +351,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _editMessage(ChatMessage message) async {
-    final l10n = context.l10n;
-    final controller = TextEditingController(text: message.content);
     final result = await showDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(l10n.t('chat.editMessage')),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          minLines: 1,
-          maxLines: 8,
-          textCapitalization: TextCapitalization.sentences,
-          keyboardType: TextInputType.multiline,
-          decoration: InputDecoration(
-            hintText: l10n.t('chat.messageText'),
-            border: const OutlineInputBorder(),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(l10n.t('common.cancel')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, controller.text),
-            child: Text(l10n.t('chat.sendEdited')),
-          ),
-        ],
-      ),
+      builder: (_) => _EditMessageDialog(initialText: message.content),
     );
-    controller.dispose();
     if (result == null || !mounted) return;
     _follow = true;
     await widget.controller.editMessage(message.id, result);
@@ -306,8 +364,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   Future<void> _resolveTool(
     ChatMessage message,
     Map<String, dynamic> call,
-    bool allow,
-  ) async {
+    bool allow, {
+    String? approvedContent,
+  }) async {
     final callId = call['id'] as String? ?? '';
     final name = call['name'] as String? ?? '';
     if (callId.isEmpty) return;
@@ -373,46 +432,61 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       return;
     }
 
-    await widget.controller.resolveTool(message.id, callId, allow: allow);
+    await widget.controller.resolveTool(
+      message.id,
+      callId,
+      allow: allow,
+      approvedWorkspaceContent: approvedContent,
+    );
   }
 
   Future<void> _showAttachSheet(BuildContext context) async {
     final l10n = context.l10n;
+    final profile = widget.controller.provider ?? ProviderRegistry.deepSeek;
+    final images = profile.supportsImages;
+    final documents = profile.supportsDocuments;
     final choice = await showAppBottomSheet<String>(
       context: context,
       builder: (context) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            ListTile(
-              leading: const Icon(Icons.photo_library_outlined),
-              title: Text(l10n.t('chat.photoGallery')),
-              onTap: () {
-                AppFeedback.selection();
-                Navigator.pop(context, 'gallery');
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.photo_camera_outlined),
-              title: Text(l10n.t('chat.takePhoto')),
-              onTap: () {
-                AppFeedback.selection();
-                Navigator.pop(context, 'camera');
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.attach_file),
-              title: Text(l10n.t('chat.attachment')),
-              subtitle: Text(l10n.t('chat.attachmentTypes')),
-              onTap: () {
-                AppFeedback.selection();
-                Navigator.pop(context, 'file');
-              },
-            ),
+            if (images)
+              ListTile(
+                leading: const Icon(Icons.photo_library_outlined),
+                title: Text(l10n.t('chat.photoGallery')),
+                onTap: () {
+                  AppFeedback.selection();
+                  Navigator.pop(context, 'gallery');
+                },
+              ),
+            if (images)
+              ListTile(
+                leading: const Icon(Icons.photo_camera_outlined),
+                title: Text(l10n.t('chat.takePhoto')),
+                onTap: () {
+                  AppFeedback.selection();
+                  Navigator.pop(context, 'camera');
+                },
+              ),
+            if (documents)
+              ListTile(
+                leading: const Icon(Icons.attach_file),
+                title: Text(l10n.t('chat.attachment')),
+                subtitle: Text(l10n.t('chat.attachmentTypes')),
+                onTap: () {
+                  AppFeedback.selection();
+                  Navigator.pop(context, 'file');
+                },
+              ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
               child: Text(
-                l10n.t('chat.attachmentNotice'),
+                l10n.t(
+                  images && !documents
+                      ? 'chat.attachmentNoticeProvider'
+                      : 'chat.attachmentNotice',
+                ),
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
                   color: Theme.of(context).colorScheme.onSurfaceVariant,
                 ),
@@ -438,6 +512,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     BuildContext context, {
     required bool fromCamera,
   }) async {
+    if (!await _ensureKey()) return;
+    if (!mounted) return;
     try {
       final picker = ImagePicker();
       final file = await picker.pickImage(
@@ -468,6 +544,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _pickFile(BuildContext context) async {
+    if (!await _ensureKey()) return;
+    if (!mounted) return;
     try {
       final files = await FilePicker.pickFiles();
       if (files.isEmpty) return;
@@ -535,6 +613,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
               maxWidth: AppBreakpoints.chatMaxWidth,
               child: Column(
                 children: [
+                  if (controller.settings.secretMode)
+                    _AutonomousBanner(
+                      onDisable: () => controller.settings.setAutonomous(false),
+                    ),
                   Expanded(
                     child: messages.isEmpty
                         ? _Welcome(
@@ -625,8 +707,15 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                                                 !controller.streaming
                                             ? () => _editMessage(current)
                                             : null,
-                                        onResolveTool: (call, allow) =>
-                                            _resolveTool(current, call, allow),
+                                        onResolveTool:
+                                            (call, allow, {approvedContent}) =>
+                                                _resolveTool(
+                                                  current,
+                                                  call,
+                                                  allow,
+                                                  approvedContent:
+                                                      approvedContent,
+                                                ),
                                         onShareText: (text) => SharePlus
                                             .instance
                                             .share(ShareParams(text: text)),
@@ -703,7 +792,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                           ),
                   ),
                   AnimatedSize(
-                    duration: const Duration(milliseconds: 180),
+                    duration: skipLayoutAnimationOnRotation
+                        ? Duration.zero
+                        : const Duration(milliseconds: 180),
                     curve: Curves.easeOutCubic,
                     alignment: Alignment.topCenter,
                     child:
@@ -719,9 +810,14 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                   ),
                   Builder(
                     builder: (context) {
+                      final profile =
+                          controller.provider ?? ProviderRegistry.deepSeek;
                       final composer = Composer(
                         key: _composerKey,
                         thinking: controller.conversation.thinking,
+                        thinkingSupported: profile.supportsReasoning,
+                        webSearchSupported: profile.supportsWebSearch,
+                        attachmentsSupported: profile.supportsAttachments,
                         model: controller.conversation.model,
                         effort: controller.conversation.effort,
                         webSearch: controller.conversation.webSearch,
@@ -950,6 +1046,53 @@ class _ScrollToBottomButton extends StatelessWidget {
   }
 }
 
+class _AutonomousBanner extends StatelessWidget {
+  const _AutonomousBanner({required this.onDisable});
+
+  final VoidCallback onDisable;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final l10n = context.l10n;
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.fromLTRB(12, 6, 12, 4),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: scheme.errorContainer.withValues(alpha: 0.75),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: scheme.error.withValues(alpha: 0.6)),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.warning_amber_rounded, size: 16, color: scheme.error),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              l10n.t('chat.autonomousBanner'),
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: scheme.onErrorContainer,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          TextButton(
+            onPressed: onDisable,
+            style: TextButton.styleFrom(
+              foregroundColor: scheme.onErrorContainer,
+              minimumSize: const Size(0, 30),
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            child: Text(l10n.t('chat.autonomousDisable')),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _ErrorBanner extends StatelessWidget {
   const _ErrorBanner({required this.message, this.onRetry});
 
@@ -992,6 +1135,59 @@ class _ErrorBanner extends StatelessWidget {
             ),
         ],
       ),
+    );
+  }
+}
+
+/// Диалог редактирования сообщения. Контроллер освобождается вместе с State
+/// после закрытия маршрута, а не сразу после Navigator.pop.
+class _EditMessageDialog extends StatefulWidget {
+  const _EditMessageDialog({required this.initialText});
+
+  final String initialText;
+
+  @override
+  State<_EditMessageDialog> createState() => _EditMessageDialogState();
+}
+
+class _EditMessageDialogState extends State<_EditMessageDialog> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initialText,
+  );
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return AlertDialog(
+      title: Text(l10n.t('chat.editMessage')),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        minLines: 1,
+        maxLines: 8,
+        textCapitalization: TextCapitalization.sentences,
+        keyboardType: TextInputType.multiline,
+        decoration: InputDecoration(
+          hintText: l10n.t('chat.messageText'),
+          border: const OutlineInputBorder(),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(l10n.t('common.cancel')),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, _controller.text),
+          child: Text(l10n.t('chat.sendEdited')),
+        ),
+      ],
     );
   }
 }

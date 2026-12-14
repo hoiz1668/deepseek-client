@@ -1,5 +1,7 @@
 import '../../l10n/app_strings.dart';
 import '../storage/download_service.dart';
+import '../workspace/package_installer.dart';
+import '../workspace/python_packages.dart';
 import '../workspace/run_history.dart';
 import '../workspace/script_runner.dart';
 import '../workspace/workspace_service.dart';
@@ -173,6 +175,46 @@ const List<Map<String, dynamic>> kClientTools = [
       },
     },
   },
+  {
+    'type': 'function',
+    'function': {
+      'name': 'workspace_packages',
+      'description':
+          'Возвращает список библиотек Python, встроенных в сборку Ownkey, '
+          'и пакетов, установленных в Workspace. Используй перед импортом '
+          'сторонних модулей в Python-скриптах.',
+      'parameters': {
+        'type': 'object',
+        'properties': <String, dynamic>{},
+        'required': <String>[],
+      },
+    },
+  },
+  {
+    'type': 'function',
+    'function': {
+      'name': 'workspace_install_package',
+      'description':
+          'Скачивает и устанавливает pure-Python пакет с PyPI в Workspace. '
+          'Нативные библиотеки и пакеты с зависимостями не поддерживаются. '
+          'Требует включённой настройки разрешения пакетов и подтверждения '
+          'пользователя.',
+      'parameters': {
+        'type': 'object',
+        'properties': {
+          'name': {
+            'type': 'string',
+            'description': 'Имя пакета на PyPI, например six',
+          },
+          'version': {
+            'type': 'string',
+            'description': 'Необязательная точная версия пакета',
+          },
+        },
+        'required': ['name'],
+      },
+    },
+  },
 ];
 
 /// The same tool schemas with English descriptions for the English UI.
@@ -339,10 +381,102 @@ const List<Map<String, dynamic>> kClientToolsEn = [
       },
     },
   },
+  {
+    'type': 'function',
+    'function': {
+      'name': 'workspace_packages',
+      'description':
+          'Returns the Python libraries bundled with Ownkey and packages '
+          'installed in the workspace. Use it before importing third-party '
+          'modules in Python scripts.',
+      'parameters': {
+        'type': 'object',
+        'properties': <String, dynamic>{},
+        'required': <String>[],
+      },
+    },
+  },
+  {
+    'type': 'function',
+    'function': {
+      'name': 'workspace_install_package',
+      'description':
+          'Downloads and installs a pure-Python package from PyPI into the '
+          'workspace. Native libraries and packages with dependencies are '
+          'not supported. Requires the package permission setting and user '
+          'approval.',
+      'parameters': {
+        'type': 'object',
+        'properties': {
+          'name': {
+            'type': 'string',
+            'description': 'PyPI package name, for example six',
+          },
+          'version': {
+            'type': 'string',
+            'description': 'Optional exact package version',
+          },
+        },
+        'required': ['name'],
+      },
+    },
+  },
 ];
 
-List<Map<String, dynamic>> clientToolsFor(String languageCode) =>
-    languageCode == 'en' ? kClientToolsEn : kClientTools;
+List<Map<String, dynamic>> clientToolsFor(
+  String languageCode, {
+  bool allowWorkspacePackages = false,
+}) {
+  final tools = languageCode == 'en' ? kClientToolsEn : kClientTools;
+  if (allowWorkspacePackages) return tools;
+  return [
+    for (final tool in tools)
+      if ((tool['function'] as Map)['name'] != 'workspace_install_package')
+        tool,
+  ];
+}
+
+/// Инструменты Workspace, которые автономный агент может выполнять без
+/// подтверждения пользователя. `save_file` и `read_local_file` сюда
+/// намеренно не входят: они работают вне песочницы Workspace.
+/// `workspace_write` намеренно не входит в allowlist: запись и перезапись
+/// файлов всегда требуют подтверждения пользователя, даже в автономном режиме.
+const Set<String> kAutonomousWorkspaceTools = {
+  'workspace_list',
+  'workspace_read',
+  'workspace_search',
+  'workspace_packages',
+};
+
+/// Запуск кода — отдельное разрешение (по умолчанию выключено), потому
+/// что `workspace_run` исполняет произвольный код с правами приложения.
+const String kAutonomousCodeRunTool = 'workspace_run';
+
+/// Установка пакетов агентом. В автономном режиме без подтверждения
+/// разрешена только для allowlist из манифеста.
+const String kAutonomousPackageInstallTool = 'workspace_install_package';
+
+bool autonomousToolAllowed(
+  String name, {
+  required bool autonomousAgent,
+  required bool allowCodeRun,
+  bool allowWorkspacePackages = false,
+  String? packageName,
+  String? packageVersion,
+}) {
+  if (!autonomousAgent) return false;
+  if (name == kAutonomousCodeRunTool) return allowCodeRun;
+  if (name == kAutonomousPackageInstallTool) {
+    return allowWorkspacePackages &&
+        packageName != null &&
+        packageName.trim().isNotEmpty &&
+        PythonPackagesManifest.isAllowlistedPackage(
+          packageName,
+          version: packageVersion,
+        );
+  }
+  return kAutonomousWorkspaceTools.contains(name);
+}
 
 class ToolExecution {
   const ToolExecution(this.ok, this.content);
@@ -363,6 +497,10 @@ class ClientTools {
     String? fileContent,
     String? fileName,
     WorkspaceService? workspace,
+    WorkspacePackageInstaller? packageInstaller,
+    bool allowWorkspacePackages = false,
+    Map<String, PinnedPythonPackage>? packagePins,
+    String? approvedWorkspaceContent,
   }) async {
     switch (name) {
       case 'get_current_time':
@@ -524,6 +662,12 @@ class ClientTools {
             AppStrings.current.t('tool.workspaceQueryRequired'),
           );
         }
+        if (query.length > WorkspaceService.maxSearchQueryChars) {
+          return ToolExecution(
+            false,
+            AppStrings.current.t('tool.workspaceQueryRequired'),
+          );
+        }
         try {
           final matches = await workspace.search(query);
           if (matches.isEmpty) {
@@ -589,6 +733,94 @@ class ClientTools {
           );
         }
 
+      case 'workspace_packages':
+        if (workspace == null) {
+          return ToolExecution(
+            false,
+            AppStrings.current.t('tool.workspaceUnavailable'),
+          );
+        }
+        try {
+          final l10n = AppStrings.current;
+          final manifest = await PythonPackagesManifest.load();
+          final lock = await WorkspacePackageStore(workspace).readLock();
+          final bundled = manifest.bundled
+              .map((item) => '- ${item.name} ${item.version}')
+              .join('\n');
+          final installed = lock.packages.isEmpty
+              ? l10n.t('tool.workspacePackagesNone')
+              : lock.packages
+                    .map((item) => '- ${item.name} ${item.version}')
+                    .join('\n');
+          return ToolExecution(
+            true,
+            l10n.t('tool.workspacePackages', {
+              'python': manifest.pythonVersion,
+              'bundled': bundled,
+              'installed': installed,
+            }),
+          );
+        } on PackageInstallException catch (error) {
+          return ToolExecution(
+            false,
+            packageInstallErrorText(AppStrings.current, error),
+          );
+        } catch (_) {
+          return ToolExecution(
+            false,
+            AppStrings.current.t('tool.workspaceUnavailable'),
+          );
+        }
+
+      case 'workspace_install_package':
+        if (workspace == null) {
+          return ToolExecution(
+            false,
+            AppStrings.current.t('tool.workspaceUnavailable'),
+          );
+        }
+        if (!allowWorkspacePackages) {
+          return ToolExecution(
+            false,
+            AppStrings.current.t('tool.workspaceInstallDisabled'),
+          );
+        }
+        final packageName = (arguments['name'] as String? ?? '').trim();
+        if (packageName.isEmpty) {
+          return ToolExecution(
+            false,
+            AppStrings.current.t('tool.workspacePackageNameRequired'),
+          );
+        }
+        final packageVersion = (arguments['version'] as String? ?? '').trim();
+        try {
+          final installer =
+              packageInstaller ??
+              WorkspacePackageInstaller(workspace: workspace);
+          final installed = await installer.install(
+            packageName,
+            version: packageVersion.isEmpty ? null : packageVersion,
+            pins: packagePins,
+          );
+          return ToolExecution(
+            true,
+            AppStrings.current.t('tool.workspacePackageInstalled', {
+              'name': installed.name,
+              'version': installed.version,
+            }),
+          );
+        } on PackageInstallException catch (error) {
+          return ToolExecution(
+            false,
+            packageInstallErrorText(AppStrings.current, error),
+          );
+        } catch (_) {
+          return ToolExecution(
+            false,
+            AppStrings.current.t('tool.packageFailed'),
+          );
+        }
+
       case 'workspace_run':
         if (workspace == null) {
           return ToolExecution(
@@ -611,7 +843,11 @@ class ClientTools {
           );
         }
         try {
-          final source = await workspace.readText(scriptPath);
+          // Если пользователь подтвердил запуск после просмотра исходника,
+          // исполняем именно показанный снимок, а не перечитываем файл
+          // (иначе файл могли подменить между preview и Allow).
+          final source =
+              approvedWorkspaceContent ?? await workspace.readText(scriptPath);
           final root = await workspace.root();
           final input = arguments['input'];
           final result = await ScriptRunnerRegistry.run(

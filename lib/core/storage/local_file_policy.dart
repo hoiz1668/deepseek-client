@@ -27,6 +27,48 @@ class LocalFilePolicy {
     return resolved;
   }
 
+  /// Копирует выбранный пользователем файл в управляемый каталог
+  /// `imported_images/picked/...`, чтобы вложения можно было безопасно
+  /// удалять при очистке чата, не давая cleaner доступ ко всему temp.
+  static Future<String?> storePickedFile(
+    String sourcePath,
+    String filename,
+  ) async {
+    try {
+      final documents = await getApplicationDocumentsDirectory();
+      final root = Directory(p.join(documents.path, importedImagesDir));
+      await root.create(recursive: true);
+      final dir = await root.createTemp('picked_');
+      var safeName = filename
+          .replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1f]'), '_')
+          .trim();
+      if (safeName.isEmpty || safeName == '.' || safeName == '..') {
+        safeName = 'file';
+      }
+      if (safeName.length > 120) {
+        safeName = safeName.substring(safeName.length - 120);
+      }
+      final destination = await File(sourcePath).copy(
+        p.join(dir.path, safeName),
+      );
+      return destination.path;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Лежит ли файл уже в управляемом каталоге вложений.
+  static Future<bool> isManagedPath(String path) async {
+    try {
+      final rootReal = await _importedRoot();
+      if (rootReal == null) return false;
+      final target = await File(path).resolveSymbolicLinks();
+      return p.isWithin(rootReal, target);
+    } catch (_) {
+      return false;
+    }
+  }
+
   static const Set<String> _imageExtensions = {
     '.jpg',
     '.jpeg',

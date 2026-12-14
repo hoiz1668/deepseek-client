@@ -1,7 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:archive/archive_io.dart';
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -10,6 +12,7 @@ import '../../l10n/app_strings.dart';
 import '../db/chat_repository.dart';
 import '../errors/import_exception.dart';
 import '../models/models.dart';
+import '../text/plain_preview.dart';
 import 'message_tree_sanitizer.dart';
 
 typedef ImportProgressCallback = void Function(
@@ -48,6 +51,8 @@ class DeepSeekImporter {
   static const int maxArchiveEntries = 50000;
   static const int maxEntryBytes = 128 * 1024 * 1024;
   static const int maxJsonBytes = 64 * 1024 * 1024;
+  static const int maxEntryNameChars = 2048;
+  static const int maxTotalNameChars = 8 * 1024 * 1024;
 
   final ChatRepository repository;
 
@@ -73,13 +78,10 @@ class DeepSeekImporter {
     }
 
     final temporary = await getTemporaryDirectory();
-    final staging = Directory(
-      p.join(
-        temporary.path,
-        'deepseek-import-${DateTime.now().microsecondsSinceEpoch}',
-      ),
-    );
-    await staging.create(recursive: true);
+    await temporary.create(recursive: true);
+    // createTemp создаёт каталог с непредсказуемым суффиксом и не следует по
+    // заранее подложенному symlink’у с предсказуемым именем.
+    final staging = await temporary.createTemp('deepseek-import-');
 
     try {
       onProgress?.call(0, 0, AppStrings.current.t('import.extracting'));
@@ -193,6 +195,7 @@ class DeepSeekImporter {
 
   /// Проверяет размеры по центральному каталогу ZIP, не распаковывая файлы.
   static void _validateArchive(String path) {
+    _preflightZipDirectory(path);
     final input = InputFileStream(path);
     try {
       final archive = ZipDecoder().decodeStream(input);
@@ -208,6 +211,9 @@ class DeepSeekImporter {
       var totalUncompressed = 0;
       for (final entry in archive) {
         if (!entry.isFile) continue;
+        if (entry.name.length > maxEntryNameChars) {
+          throw const FormatException('Слишком длинное имя файла в архиве');
+        }
         totalUncompressed += entry.size;
         if (entry.size > maxEntryBytes) {
           throw ImportTooLargeException(
@@ -232,11 +238,98 @@ class DeepSeekImporter {
     }
   }
 
-  static String _preview(String text) {
-    final compact = text.replaceAll(RegExp(r'\s+'), ' ').trim();
-    if (compact.length <= 200) return compact;
-    return '${compact.substring(0, 200)}…';
+  /// Разбирает только EOCD и central directory до создания `Archive`:
+  /// защищает от ZIP с десятками тысяч длинных имён, которые иначе
+  /// аллоцируются в память до проверки `maxArchiveEntries`.
+  static void _preflightZipDirectory(String path) {
+    final raf = File(path).openSync(mode: FileMode.read);
+    try {
+      final length = raf.lengthSync();
+      if (length < 22) {
+        throw const FormatException('Повреждённый ZIP');
+      }
+      final tailSize = length > 22 + 65535 ? 22 + 65535 : length;
+      raf.setPositionSync(length - tailSize);
+      final tail = Uint8List.fromList(raf.readSync(tailSize));
+      final data = ByteData.sublistView(tail);
+      var eocd = -1;
+      for (var i = tail.length - 22; i >= 0; i--) {
+        if (data.getUint32(i, Endian.little) == 0x06054b50) {
+          eocd = i;
+          break;
+        }
+      }
+      if (eocd < 0) throw const FormatException('Повреждённый ZIP');
+      final entries = data.getUint16(eocd + 10, Endian.little);
+      final directorySize = data.getUint32(eocd + 12, Endian.little);
+      final directoryOffset = data.getUint32(eocd + 16, Endian.little);
+      if (entries == 0xffff ||
+          directorySize == 0xffffffff ||
+          directoryOffset == 0xffffffff) {
+        throw const FormatException('ZIP64 не поддерживается');
+      }
+      if (entries > maxArchiveEntries) {
+        throw ImportTooLargeException(
+          AppStrings.current.t('import.tooManyEntries', {
+            'count': entries,
+            'max': maxArchiveEntries,
+          }),
+        );
+      }
+      if (directoryOffset + directorySize > length) {
+        throw const FormatException('Повреждённый ZIP');
+      }
+      raf.setPositionSync(directoryOffset);
+      final directory = Uint8List.fromList(raf.readSync(directorySize));
+      final dirData = ByteData.sublistView(directory);
+      var position = 0;
+      var totalNames = 0;
+      var totalDeclared = 0;
+      for (var index = 0; index < entries; index++) {
+        if (position + 46 > directory.length ||
+            dirData.getUint32(position, Endian.little) != 0x02014b50) {
+          throw const FormatException('Повреждённый ZIP');
+        }
+        final uncompressed = dirData.getUint32(position + 24, Endian.little);
+        final nameLength = dirData.getUint16(position + 28, Endian.little);
+        final extraLength = dirData.getUint16(position + 30, Endian.little);
+        final commentLength = dirData.getUint16(position + 32, Endian.little);
+        if (nameLength == 0 || nameLength > maxEntryNameChars) {
+          throw const FormatException('Слишком длинное имя файла в архиве');
+        }
+        totalNames += nameLength;
+        if (totalNames > maxTotalNameChars) {
+          throw const FormatException('Слишком много имён файлов в архиве');
+        }
+        if (uncompressed > maxEntryBytes) {
+          throw ImportTooLargeException(
+            AppStrings.current.t('import.entryTooLarge', {
+              'name': AppStrings.current.t('import.unnamedFile'),
+              'size': _formatBytes(uncompressed),
+              'max': _formatBytes(maxEntryBytes),
+            }),
+          );
+        }
+        totalDeclared += uncompressed;
+        if (totalDeclared > maxUncompressedBytes) {
+          throw ImportTooLargeException(
+            AppStrings.current.t('import.totalTooLarge', {
+              'size': _formatBytes(totalDeclared),
+              'max': _formatBytes(maxUncompressedBytes),
+            }),
+          );
+        }
+        position += 46 + nameLength + extraLength + commentLength;
+        if (position > directory.length) {
+          throw const FormatException('Повреждённый ZIP');
+        }
+      }
+    } finally {
+      raf.closeSync();
+    }
   }
+
+  static String _preview(String text) => plainPreview(text);
 
   static String _shortName(String value) {
     final name = p.basename(value);
@@ -299,7 +392,8 @@ class DeepSeekImporter {
     final safeSessionId =
         '${_safeSegment(sessionId, fallback: 'session')}_${_shortHash(sessionId)}';
     final sessionDir = Directory(p.join(imageRoot.path, safeSessionId));
-    if (!await sessionDir.exists()) await sessionDir.create(recursive: true);
+    final createdSessionDir = !await sessionDir.exists();
+    if (createdSessionDir) await sessionDir.create(recursive: true);
 
     try {
       var index = 0;
@@ -423,16 +517,19 @@ class DeepSeekImporter {
         imported,
       );
       if (!stored) {
-        await sessionDir.delete(recursive: true);
+        if (createdSessionDir) await sessionDir.delete(recursive: true);
         return (messages: 0, images: 0);
       }
 
       return (messages: imported.length, images: images);
     } catch (_) {
-      // Не оставляем скопированные изображения после неудачного импорта.
-      try {
-        await sessionDir.delete(recursive: true);
-      } catch (_) {}
+      // Не оставляем скопированные изображения после неудачного импорта
+      // и не удаляем чужой/ранее существовавший каталог.
+      if (createdSessionDir) {
+        try {
+          await sessionDir.delete(recursive: true);
+        } catch (_) {}
+      }
       rethrow;
     }
   }
@@ -501,15 +598,11 @@ class DeepSeekImporter {
     return cleaned.length > 120 ? cleaned.substring(0, 120) : cleaned;
   }
 
-  /// Стабильный короткий хеш (FNV-1a) для различения сессий/файлов, которые
-  /// после санитизации получили одинаковое имя.
+  /// Стабильный криптографический короткий хеш (SHA-256) для различения
+  /// сессий/файлов, которые после санитизации получили одинаковое имя.
   static String _shortHash(String value) {
-    var hash = 0x811c9dc5;
-    for (final codeUnit in value.codeUnits) {
-      hash ^= codeUnit;
-      hash = (hash * 0x01000193) & 0xffffffff;
-    }
-    return hash.toRadixString(16).padLeft(8, '0');
+    final digest = sha256.convert(utf8.encode(value)).toString();
+    return digest.substring(0, 16);
   }
 
   String? _toolBlocks(List<Map<String, dynamic>> fragments, String messageId) {
@@ -635,11 +728,23 @@ List<Map<String, Object?>> _extractArchive(Map<String, Object?> args) {
   final input = InputFileStream(path);
   try {
     final archive = ZipDecoder().decodeStream(input, verify: true);
+    if (archive.length > DeepSeekImporter.maxArchiveEntries) {
+      throw const FormatException('Слишком много файлов в архиве');
+    }
     var index = 0;
     var written = 0;
+    var declared = 0;
     final result = <Map<String, Object?>>[];
     for (final entry in archive) {
       if (!entry.isFile) continue;
+      if (entry.name.length > DeepSeekImporter.maxEntryNameChars ||
+          entry.size > DeepSeekImporter.maxEntryBytes) {
+        throw const FormatException('Файл в архиве слишком большой');
+      }
+      declared += entry.size;
+      if (declared > DeepSeekImporter.maxUncompressedBytes) {
+        throw const FormatException('Архив слишком большой');
+      }
       final outputPath = p.join(staging, 'entry_${index++}');
       // Пишем сразу на диск и освобождаем распакованный буфер: иначе
       // экспорт на сотни мегабайт мог бы съесть всю память телефона.

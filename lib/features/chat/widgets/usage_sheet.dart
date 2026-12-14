@@ -109,9 +109,12 @@ class UsageSheet extends StatelessWidget {
                 ),
                 const SizedBox(height: 12),
                 Text(
-                  l10n.t('chat.usageDisclaimer', {
-                    'date': _formatPricingDate(kPricingVersion),
-                  }),
+                  l10n.t(
+                    conversation.providerId == 'deepseek'
+                        ? 'chat.usageDisclaimer'
+                        : 'chat.usageDisclaimerProvider',
+                    {'date': _formatPricingDate(kPricingVersion)},
+                  ),
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                     height: 1.4,

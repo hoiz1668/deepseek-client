@@ -111,6 +111,7 @@ const Map<String, Map<String, String>> _strings = {
     'common.collapse': 'Свернуть',
     'common.sourceCode': 'Исходный код',
     'common.open': 'Открыть',
+    'common.later': 'Позже',
 
     // ------------------------------------------------------------- onboarding
     'onboarding.subtitle':
@@ -124,6 +125,10 @@ const Map<String, Map<String, String>> _strings = {
     'onboarding.insertKey': 'Вставьте API-ключ',
     'onboarding.validateStart': 'Проверить и начать',
     'onboarding.checking': 'Проверяем ключ…',
+    'onboarding.skip': 'Продолжить без ключа',
+    'onboarding.skipHint':
+        'Можно добавить позже. Без ключа доступны настройки, темы и рабочая '
+        'область; отправить сообщение не получится.',
     'onboarding.keyStorage':
         'Ключ хранится на устройстве в защищённом хранилище Android и передаётся '
         'только в api.deepseek.com. Приложение отправляет запросы напрямую в '
@@ -223,6 +228,34 @@ const Map<String, Map<String, String>> _strings = {
     'workspace.interactiveEmpty':
         'Программа ещё ничего не вывела. Если она запросит ввод, '
         'напишите строку в поле ниже.',
+    'workspace.libraries': 'Библиотеки Python',
+    'workspace.librariesHint':
+        'Встроенные библиотеки доступны в Python-скриптах офлайн. '
+        'Установленные пакеты хранятся в Workspace и подключаются при запуске.',
+    'workspace.bundledTitle': 'Встроенные библиотеки',
+    'workspace.installedTitle': 'Установленные в Workspace',
+    'workspace.installedEmpty':
+        'Пакеты не установлены. Встроенных библиотек обычно достаточно.',
+    'workspace.installPackage': 'Установить пакет',
+    'workspace.installTitle': 'Установить пакет с PyPI',
+    'workspace.packageName': 'Имя пакета',
+    'workspace.packageNameHint': 'например, six',
+    'workspace.packageVersion': 'Версия (необязательно)',
+    'workspace.packageVersionHint': 'например, 1.17.0',
+    'workspace.installConfirmTitle': 'Установить {package}?',
+    'workspace.installConfirmBody':
+        'Будет скачан и распакован pure-Python пакет с PyPI.\n\n'
+        'Код пакета будет выполняться с правами приложения. '
+        'Устанавливайте только пакеты, которым доверяете.',
+    'workspace.installAction': 'Установить',
+    'workspace.installing': 'Устанавливаю…',
+    'workspace.installDone': 'Пакет {name} {version} установлен',
+    'workspace.nativeNote':
+        'Нативные библиотеки (numpy, pandas, Pillow) добавляются только на '
+        'этапе сборки APK. Установка во время работы не поддерживается.',
+    'workspace.pythonVersion': 'Python {version}',
+    'workspace.libraryInstalledAt': 'Установлен {date}',
+    'workspace.librarySize': 'Размер: {size}',
     'chat.welcomeTitle': 'Чем помочь?',
     'chat.thinkingOn':
         'DeepThink включён — модель сначала подумает, потом ответит',
@@ -287,6 +320,8 @@ const Map<String, Map<String, String>> _strings = {
         'PowerPoint, таблицу, текст, книгу или изображение.',
     'chat.attachmentNameTooLong':
         'Слишком длинное имя файла. Сократите его до 512 байт.',
+    'chat.attachmentInvalidImage':
+        'Файл «{name}» не похож на изображение заявленного формата.',
     'chat.sendFileTitle': 'Отправить файл в DeepSeek?',
     'chat.sendFileBody':
         'Файл «{name}» ({chars} символов). Модели будет передано до 120 000 '
@@ -303,6 +338,12 @@ const Map<String, Map<String, String>> _strings = {
     'chat.resolveToolFirst':
         'Сначала разрешите или отклоните запрос инструмента.',
     'chat.keyMissing': 'API-ключ не задан. Откройте настройки и добавьте ключ.',
+    'chat.addKeyTitle': 'Добавить API-ключ',
+    'chat.sendDeferredTitle': 'Ключ добавлен',
+    'chat.sendDeferredBody': 'Отправить сохранённое сообщение сейчас?',
+    'chat.autonomousBanner': 'Автономный агент включён',
+    'chat.autonomousDisable': 'Выключить',
+    'chat.toolAutoApproved': 'Авто-одобрено агентом',
     'chat.uploadFailed':
         'Не удалось загрузить файл. Проверьте размер и подключение.',
     'chat.loadFailed':
@@ -356,6 +397,12 @@ const Map<String, Map<String, String>> _strings = {
     'chat.toolWorkspaceSearch': 'Найти «{query}» в рабочей области',
     'chat.toolWorkspaceWrite': 'Записать файл {path} ({count} {chars})',
     'chat.toolWorkspaceRun': 'Запустить скрипт {path}',
+    'chat.toolWorkspacePackages': 'Проверить библиотеки Python в Workspace',
+    'chat.toolWorkspaceInstallPackage': 'Установить пакет {name} в Workspace',
+    'chat.workspaceInstallBody':
+        'Пакет {package} будет скачан с PyPI и распакован в Workspace.\n\n'
+        'Код пакета будет выполняться с правами приложения. '
+        'Устанавливайте только пакеты, которым доверяете.',
     'chat.workspaceWriteBody':
         'Будет создан или перезаписан файл в приватной рабочей области '
         'Ownkey.\n\n{preview}',
@@ -367,6 +414,21 @@ const Map<String, Map<String, String>> _strings = {
     'chat.workspaceDiffUnchanged': 'Содержимое файла не изменится.',
     'chat.toolUnknown': 'Неизвестный инструмент',
     'chat.unknownModel': 'Неизвестная модель',
+    'chat.providerMissing':
+        'Провайдер этого чата не найден. Создайте новый чат или добавьте '
+        'провайдера в настройках.',
+    'chat.attachmentsUnsupportedProvider':
+        'Этот провайдер не поддерживает вложения.',
+    'chat.documentsUnsupportedProvider':
+        'Этот провайдер не поддерживает документы — можно прикрепить только '
+        'изображение.',
+    'chat.attachmentNoticeProvider':
+        'У этого провайдера можно прикреплять только изображения. Документы '
+        'требуют Files API DeepSeek.',
+    'chat.usageDisclaimerProvider':
+        'Учтены все ответы диалога, включая перегенерированные. Стоимость — '
+        'оценка по официальным тарифам DeepSeek от {date}; тариф провайдера '
+        'может отличаться. Курс валют обновляется автоматически.',
     'chat.multipleModels': 'Несколько моделей',
     'chat.toolCall': 'Вызов инструмента',
     'chat.toolReadWarning':
@@ -417,6 +479,55 @@ const Map<String, Map<String, String>> _strings = {
     'tool.workspaceRunOk': 'Запуск {path} ({ms} мс).\n\nВывод:\n{logs}',
     'tool.workspaceRunResult':
         'Запуск {path} ({ms} мс).\n\nВывод:\n{logs}\n\nОшибка:\n{error}',
+    'tool.workspacePackages':
+        'Python {python}.\n\nВстроенные библиотеки:\n{bundled}\n\n'
+        'Установленные в Workspace пакеты:\n{installed}\n\n'
+        'Нативные библиотеки требуют отдельной сборки APK.',
+    'tool.workspacePackagesNone': 'Пока нет.',
+    'tool.workspaceInstallDisabled':
+        'Установка пакетов агентом выключена в настройках.',
+    'tool.workspacePackageNameRequired': 'Не указано имя пакета.',
+    'tool.workspacePackageInstalled':
+        'Пакет установлен в Workspace: {name} {version}',
+    'tool.packageInvalidName':
+        'Недопустимое имя пакета. Разрешены латинские буквы, цифры, точка, '
+        'дефис и подчёркивание.',
+    'tool.packageInvalidVersion': 'Недопустимая версия пакета.',
+    'tool.packageNotFound': 'Пакет или версия не найдены на PyPI.',
+    'tool.packageNetwork':
+        'Не удалось получить данные с PyPI. Проверьте интернет и повторите.',
+    'tool.packageNoPureWheel':
+        'Для этого пакета нет чистого Python-колеса (py3-none-any). '
+        'Установка исходников не поддерживается.',
+    'tool.packageNativeUnsupported':
+        'Это нативная библиотека. Для неё нужна сборка APK с этой '
+        'библиотекой — установить её в Workspace нельзя.',
+    'tool.packageHasDependencies':
+        'У пакета есть зависимости: {deps}. Устанавливайте пакеты без '
+        'зависимостей; популярные библиотеки уже встроены или требуют сборки.',
+    'tool.packageChecksum':
+        'Контрольная сумма скачанного файла не совпала с PyPI. '
+        'Установка отменена.',
+    'tool.packageTooLarge':
+        'Пакет слишком большой: превышен лимит 25 МБ (или 50 МБ после '
+        'распаковки).',
+    'tool.packageArchiveUnsafe':
+        'Архив пакета небезопасен: обнаружены недопустимые пути, ссылки или '
+        'повреждённые данные.',
+    'tool.packageUntrustedUrl':
+        'Ссылка на скачивание ведёт не на сервер PyPI. Установка отменена.',
+    'tool.packageTooMany': 'Достигнут лимит установленных пакетов (20).',
+    'tool.packageTotalSize':
+        'Превышен общий лимит размера установленных пакетов (50 МБ).',
+    'tool.packageBrokenLock':
+        'Файл учёта установленных пакетов повреждён. Удалите пакеты через '
+        'Workspace или пересоздайте .ownkey/packages.json.',
+    'tool.packageNotAllowlisted':
+        'В автономном режиме установка этого пакета запрещена. '
+        'Он не входит в закреплённый allowlist.',
+    'tool.packageVersionNotAllowed':
+        'В автономном режиме разрешена только закреплённая версия пакета.',
+    'tool.packageFailed': 'Не удалось установить пакет.',
     'chat.toolNoAnswer': 'Пользователь не ответил на запрос инструмента.',
     'chat.toolDenied': 'Пользователь запретил выполнение инструмента.',
     'chat.fileNameQuoted': '«{name}»',
@@ -448,6 +559,9 @@ const Map<String, Map<String, String>> _strings = {
     'chats.deleteTitle': 'Удалить чат?',
     'chats.deleteBody': 'Чат, все его ветки и вложения будут удалены с устройства безвозвратно.',
     'chats.keySettings': 'Ключ и настройки',
+    'chats.keyMissing': 'Ключ не добавлен',
+    'chats.keyMissingHint': 'Добавьте, чтобы отправлять сообщения',
+    'chats.addKey': 'Добавить',
     'chats.actions': 'Действия с чатом',
     'chats.clearSearch': 'Очистить поиск',
     'chats.newChat': 'Новый чат',
@@ -455,11 +569,19 @@ const Map<String, Map<String, String>> _strings = {
 
     // --------------------------------------------------------------- settings
     'settings.title': 'Настройки',
+    'settings.advanced': 'Расширенные настройки',
+    'settings.advancedSummary':
+        'DeepThink: {effort} · инструменты: {tools} · лимит: {limit}',
+    'settings.enabled': 'вкл',
+    'settings.disabled': 'выкл',
+    'settings.updateAvailable': 'Доступно обновление {version}',
+    'settings.updateAvailableSubtitle': 'Нажмите, чтобы скачать и установить',
     'settings.sectionApiKey': 'API-ключ',
     'settings.keyNotSet': 'Ключ не задан',
     'settings.keySubtitle':
         'Хранится на устройстве, передаётся только в DeepSeek',
     'settings.replaceKey': 'Заменить ключ',
+    'settings.addKey': 'Добавить ключ',
     'settings.saveKeyAction': 'Проверить и сохранить',
     'settings.newKeyTitle': 'Новый API-ключ',
     'settings.keySaved': 'Ключ сохранён',
@@ -481,7 +603,7 @@ const Map<String, Map<String, String>> _strings = {
     'settings.tools': 'Инструменты',
     'settings.toolsSubtitle':
         'Время, калькулятор и файлы. Каждый вызов требует подтверждения, '
-        'если не включён секретный режим; при веб-поиске инструменты '
+        'если не включён автономный агент; при веб-поиске инструменты '
         'недоступны',
     'settings.effort': 'Глубина размышлений',
     'settings.effortLow': 'Низкая',
@@ -495,16 +617,36 @@ const Map<String, Map<String, String>> _strings = {
         'Лимиты одного запроса. Если агент упрётся в ограничение, он '
         'остановится и предложит отправить новое сообщение. Это защищает от '
         'зацикливания и больших счетов.',
-    'settings.secretMode': 'Секретный режим',
+    'settings.secretMode': 'Автономный агент',
     'settings.secretModeSubtitle':
-        'Автоматически разрешать инструменты: запись файлов и запуск кода без '
-        'подтверждений.',
-    'settings.secretModeWarningTitle': 'Включить секретный режим?',
+        'Выполняет инструменты рабочей области без подтверждения.',
+    'settings.secretModeWarningTitle': 'Включить автономного агента?',
     'settings.secretModeWarningBody':
-        'Агент сможет без подтверждения создавать и перезаписывать файлы, '
-        'запускать Python, JavaScript и Lua, а также сохранять файлы. '
-        'Включайте только для доверенных задач.',
+        'ИИ может читать и искать файлы Workspace без подтверждения и '
+        'передавать их содержимое выбранному API. Запись файлов, запуск кода '
+        'и всё вне Workspace по-прежнему требуют разрешения. Используйте '
+        'только в изолированной папке Workspace.',
     'settings.secretModeEnable': 'Включить',
+    'settings.autonomousCodeRun': 'Запускать код без подтверждения',
+    'settings.autonomousCodeRunSubtitle':
+        'Python, JavaScript и Lua выполнятся без запроса. Код видит данные '
+        'приложения — включайте осторожно.',
+    'settings.codeRunWarningTitle': 'Запускать код без подтверждения?',
+    'settings.codeRunWarningBody':
+        'ИИ сможет запускать скрипты Workspace (Python, JavaScript, Lua) без '
+        'вашего подтверждения. Скрипты выполняются с правами приложения, '
+        'видят его файлы и сеть. Включайте только для доверенных задач и '
+        'папок Workspace.',
+    'settings.codeRunEnable': 'Разрешить запуск',
+    'settings.autonomousScopeHint':
+        'Без подтверждения разрешены только инструменты Workspace: список, '
+        'чтение, поиск и библиотеки. Запись и перезапись файлов, сохранение '
+        'в «Загрузки» и чтение файлов устройства всегда спрашивают разрешение.',
+    'settings.allowWorkspacePackages': 'Установка пакетов агентом',
+    'settings.allowWorkspacePackagesSubtitle':
+        'Разрешить инструмент workspace_install_package. Только pure-Python '
+        'пакеты с PyPI: в обычном режиме — с подтверждением, в автономном — '
+        'только из allowlist.',
     'settings.agentSteps': 'Шагов инструментов',
     'settings.agentTokens': 'Токенов на запрос',
     'settings.agentCost': 'Стоимость на запрос',
@@ -526,6 +668,10 @@ const Map<String, Map<String, String>> _strings = {
     'settings.themeLight': 'Светлая',
     'settings.themeDark': 'Тёмная',
     'settings.themeOled': 'OLED',
+    'settings.sectionLanguage': 'Язык',
+    'settings.languageSystem': 'Система',
+    'settings.languageRu': 'Русский',
+    'settings.languageEn': 'English',
     'settings.sectionHaptics': 'Тактильная отдача и звук',
     'settings.haptics': 'Тактильная отдача',
     'settings.hapticsSubtitle': 'Короткая вибрация при действиях и ошибках',
@@ -582,6 +728,17 @@ const Map<String, Map<String, String>> _strings = {
     'settings.checkUpdates': 'Проверить обновления',
     'settings.checkingUpdates': 'Проверяю обновления…',
     'settings.updatesFromGitHub': 'Обновления скачиваются с GitHub',
+    'settings.sectionBackground': 'Фоновая работа',
+    'settings.backgroundWork': 'Работать в фоне',
+    'settings.backgroundWorkSubtitle':
+        'Держать процесс активным, пока генерируется ответ или выполняется '
+        'скрипт',
+    'settings.notifyOnComplete': 'Уведомлять о завершении',
+    'settings.notifyOnCompleteSubtitle':
+        'Показывать уведомление, когда ответ готов или произошла ошибка',
+    'settings.backgroundHint':
+        'Android может остановить приложение при сильной экономии батареи. '
+        'Черновики ответов сохраняются в базе.',
     'settings.sectionData': 'Данные',
     'settings.exportAll': 'Экспорт всех чатов',
     'settings.exportAllSubtitle': 'JSON-файл со всей перепиской',
@@ -601,8 +758,135 @@ const Map<String, Map<String, String>> _strings = {
         'Удалить всю историю и вложения с устройства безвозвратно',
     'settings.footer':
         'Ownkey Chat · GPL-3.0 · открытый исходный код\n'
-        'Неофициальный клиент DeepSeek · запросы идут напрямую в '
-        'api.deepseek.com',
+        'Неофициальный клиент DeepSeek API · по умолчанию запросы идут '
+        'напрямую в api.deepseek.com',
+    'settings.sectionProviderModel': 'Провайдер и модель',
+    'settings.provider': 'Провайдер',
+    'settings.providerEnableHint':
+        'Сторонние провайдеры отключены. Включите их в «Расширенных '
+        'настройках».',
+    'settings.keySubtitleProvider':
+        'Хранится на устройстве, передаётся только на {host}',
+    'settings.sectionExperimental': 'Экспериментальные функции',
+    'settings.experimentalProviders': 'Сторонние провайдеры (бета)',
+    'settings.experimentalProvidersSubtitle':
+        'OpenRouter, SiliconFlow и пользовательские OpenAI-совместимые шлюзы. '
+        'Только модели DeepSeek.',
+    'providers.title': 'Провайдеры',
+    'providers.deepseek': 'DeepSeek (официальный)',
+    'providers.defaultBadge': 'По умолчанию',
+    'providers.add': 'Добавить провайдера',
+    'providers.securityHint':
+        'Ключи хранятся на устройстве отдельно для каждого провайдера. Ключ '
+        'DeepSeek не отправляется сторонним сервисам, а ключ стороннего '
+        'провайдера — в DeepSeek.',
+    'providers.experimentalHint':
+        'Сторонние провайдеры — экспериментальная функция. Включите её в '
+        '«Расширенных настройках».',
+    'providers.keySet': 'Ключ сохранён',
+    'providers.keyNotSet': 'Ключ не добавлен',
+    'providers.apiKey': 'API-ключ',
+    'providers.keyOptionalHint':
+        'Можно оставить пустым и добавить позже на экране провайдера',
+    'providers.keyReplaceOptionalHint':
+        'Оставьте пустым, чтобы не менять сохранённый ключ',
+    'providers.keySentWarning':
+        'Ключ будет отправляться на указанный сервер: {url}. Используйте '
+        'только доверенный шлюз.',
+    'providers.sectionDefault': 'Провайдер по умолчанию',
+    'providers.defaultHint':
+        'Новые чаты будут использовать этого провайдера. Старые чаты '
+        'сохраняют своего провайдера.',
+    'providers.makeDefault': 'Сделать провайдером по умолчанию',
+    'providers.isDefault': 'Этот провайдер используется для новых чатов',
+    'providers.sectionModels': 'Модели DeepSeek',
+    'providers.modelsHint':
+        'Приложение использует два ID моделей. Укажите, как они называются у '
+        'провайдера.',
+    'providers.modelFlash': 'DeepSeek V4.1 Flash',
+    'providers.modelPro': 'DeepSeek V4 Pro',
+    'providers.modelMapped': 'ID у провайдера: {model}',
+    'providers.resetModel': 'Значение профиля',
+    'providers.pickModelTitle': 'Модель для {model}',
+    'providers.manualModel': 'ID модели вручную',
+    'providers.loadModels': 'Загрузить модели DeepSeek',
+    'providers.modelsLoading': 'Загружаю список моделей…',
+    'providers.modelsEmpty':
+        'Провайдер не вернул модели DeepSeek. Введите ID вручную.',
+    'providers.modelsFailed': 'Не удалось загрузить список моделей: {error}',
+    'providers.sectionCapabilities': 'Возможности провайдера',
+    'providers.capWebSearch': 'Веб-поиск',
+    'providers.capFiles': 'Документы (Files API)',
+    'providers.capImages': 'Изображения',
+    'providers.capThinking': 'Размышления (thinking)',
+    'providers.capReasoningObject': 'Размышления (reasoning)',
+    'providers.capReasoningEffort': 'Глубина размышлений (reasoning_effort)',
+    'providers.capEnableThinking': 'Размышления (enable_thinking)',
+    'providers.capCache': 'Кэш токенов в usage',
+    'providers.capStreamUsage': 'stream_options.include_usage',
+    'providers.capAvailable': 'доступно',
+    'providers.capUnavailable': 'недоступно',
+    'providers.sectionConnection': 'Проверка соединения',
+    'providers.testConnection': 'Проверить соединение',
+    'providers.checking': 'Проверяю…',
+    'providers.connectionOk': 'Соединение и ключ работают',
+    'providers.connectionNoKey': 'Сначала добавьте API-ключ',
+    'providers.saveUnverifiedBody':
+        'Не удалось проверить ключ у провайдера. Сохранить его без проверки?',
+    'providers.edit': 'Изменить',
+    'providers.delete': 'Удалить провайдера',
+    'providers.deleteTitle': 'Удалить провайдера?',
+    'providers.deleteBody':
+        'Профиль и сохранённый ключ {name} будут удалены. Чаты, созданные с '
+        'этим провайдером, перестанут отправлять запросы.',
+    'providers.addTitle': 'Новый провайдер',
+    'providers.editTitle': 'Изменить провайдера',
+    'providers.label': 'Название',
+    'providers.labelHint': 'Например, «Мой шлюз»',
+    'providers.labelRequired': 'Укажите название провайдера',
+    'providers.keyInvalid':
+        'API-ключ содержит недопустимые символы или слишком длинный',
+    'providers.urlChangedKeyRequired':
+        'Адрес провайдера изменён — введите API-ключ заново, чтобы старый '
+        'ключ не ушёл на новый сервер',
+    'providers.baseUrl': 'Базовый URL API',
+    'providers.urlPrivate':
+        'Локальные и приватные адреса (localhost, 127.0.0.1, 10.x, 192.168.x, '
+        '::1) запрещены. Укажите публичный HTTPS-адрес.',
+    'providers.baseUrlHint': 'https://example.com/v1',
+    'providers.auth': 'Авторизация',
+    'providers.authBearer': 'Bearer',
+    'providers.authApiKey': 'Заголовок x-api-key',
+    'providers.aliasesSection': 'Маппинг моделей',
+    'providers.flashAlias': 'Быстрая модель (Flash)',
+    'providers.proAlias': 'Сильная модель (Pro)',
+    'providers.aliasHint': 'Например, deepseek/deepseek-chat',
+    'providers.capabilitiesSection': 'Возможности API',
+    'providers.capThinkingSubtitle': 'Отправлять thinking: {type}',
+    'providers.capReasoningObjectSubtitle':
+        'Отправлять reasoning: {enabled, effort} (OpenRouter, RouterAI)',
+    'providers.capReasoningSubtitle': 'Отправлять reasoning_effort',
+    'providers.capEnableThinkingSubtitle':
+        'Отправлять enable_thinking (SiliconFlow)',
+    'providers.capServerToolsSubtitle': 'Серверный поиск DeepSeek',
+    'providers.capFilesSubtitle': 'Загрузка файлов через /files',
+    'providers.capImageSubtitle': 'Передавать изображения (base64)',
+    'providers.validateModels':
+        'Проверять ключ через /models (иначе коротким запросом)',
+    'providers.customWarning':
+        'Сторонний сервер получит ваш API-ключ и историю запросов. Указывайте '
+        'только HTTPS-адрес, которому доверяете.',
+    'providers.urlEmpty': 'Укажите адрес API',
+    'providers.urlInvalid': 'Некорректный адрес API',
+    'providers.urlNotHttps': 'Нужен HTTPS-адрес',
+    'providers.urlUserInfo': 'Адрес не должен содержать логин или пароль',
+    'providers.urlHost': 'В адресе нет хоста',
+    'providers.urlPort': 'Разрешён только стандартный порт 443',
+    'providers.urlQuery': 'Адрес не должен содержать query или fragment',
+    'providers.saved': 'Провайдер сохранён',
+    'providers.deleted': 'Провайдер удалён',
+    'providers.notFound': 'Провайдер не найден',
+    'providers.aliasSaved': 'Маппинг моделей сохранён',
     'settings.exportTitle': 'Экспортировать все чаты?',
     'settings.exportBody':
         'В JSON-файле будет вся переписка и метаданные вложений. API-ключ в '
@@ -656,9 +940,11 @@ const Map<String, Map<String, String>> _strings = {
     'lan.waiting': 'Ожидаю подключения…',
     'lan.connecting': 'Подключаюсь к {name}…',
     'lan.codeTitle': 'Сверьте код',
+    'lan.peerLabel': 'Устройство: {name}',
     'lan.codeBody':
-        'На втором устройстве должен быть тот же код. Если коды различаются — '
-        'отмените передачу: возможно, подключился посторонний.',
+        'На втором устройстве должны совпадать и код, и имя устройства. '
+        'Если что-то различается — отмените передачу: возможно, подключился '
+        'посторонний.',
     'lan.codeConfirm': 'Код совпал',
     'lan.codeDecline': 'Отменить',
     'lan.sending': 'Отправляю историю…',
@@ -687,6 +973,7 @@ const Map<String, Map<String, String>> _strings = {
     'lan.passwordShort': 'Пароль должен быть не короче {count} символов',
     'lan.wrongPassword': 'Неверный пароль или файл повреждён.',
     'lan.fileCorrupted': 'Файл повреждён или это не экспорт Ownkey.',
+    'lan.fileTooLarge': 'Файл .ownkey слишком большой (максимум {max} МБ).',
     'lan.importPasswordTitle': 'Пароль от файла',
     'lan.importPasswordBody':
         'Введите пароль, которым был зашифрован .ownkey. Он не отправляется '
@@ -703,6 +990,24 @@ const Map<String, Map<String, String>> _strings = {
         'удалить отдельно.',
     'settings.deleteAllConfirm': 'Удалить всё',
     'settings.latestVersion': 'Установлена последняя версия',
+
+    // ------------------------------------------------------------- background
+    'background.chatTitle': 'Ownkey Chat генерирует ответ…',
+    'background.workspaceTitle': 'Ownkey Workspace выполняет скрипт…',
+    'background.chatRunning': 'Ответ генерируется…',
+    'background.workspaceRunning': 'Скрипт выполняется…',
+    'background.completedTitle': 'Ответ готов',
+    'background.scriptCompletedTitle': 'Скрипт завершён',
+    'background.scriptFailedTitle': 'Скрипт завершился с ошибкой',
+    'background.awaitingTitle': 'Нужно подтверждение',
+    'background.awaitingBody': 'В чате «{title}» агент ждёт действия: {action}',
+    'background.awaitingTool': 'подтверждение инструмента {name}',
+    'background.failedTitle': 'Не удалось получить ответ',
+    'background.permissionTitle': 'Уведомления о завершении',
+    'background.permissionBody':
+        'Разрешите уведомления, чтобы видеть прогресс генерации и узнать, '
+        'когда ответ будет готов, даже если приложение свёрнуто.',
+    'background.permissionAllow': 'Разрешить',
 
     // ----------------------------------------------------------------- update
     'update.title': 'Обновление {version}',
@@ -735,6 +1040,7 @@ const Map<String, Map<String, String>> _strings = {
     'update.apkTooBig':
         'APK обновления слишком большой. Скачайте его с GitHub Releases.',
     'update.latest': 'Установлена последняя версия',
+    'update.available': 'Доступно обновление {version}',
 
     // ------------------------------------------------------------ API status
     'status.online': 'API работает штатно',
@@ -769,10 +1075,26 @@ const Map<String, Map<String, String>> _strings = {
     'status.unknownDetail': 'API ответил неожиданно. Попробуйте позже.',
     'status.checking': 'Проверяем подключение…',
     'status.semantics': 'Статус DeepSeek API: {title}',
+    'status.providerSemantics': 'Статус API {provider}: {title}',
+    'status.providerDegraded': '{provider} перегружен',
+    'status.providerSlow': '{provider} отвечает медленно',
+    'status.providerUnavailable': '{provider} временно недоступен',
+    'status.providerServerError':
+        'Ошибка на стороне {provider}. Попробуйте позже.',
+    'status.providerPaymentDetail': 'Пополните баланс у провайдера {provider}.',
     'status.ms': '{value} мс',
     'status.seconds': '{value} с',
 
     // ------------------------------------------------------------- API errors
+    'error.providerUnauthorized':
+        'Провайдер {provider} отклонил API-ключ. Проверьте ключ и выбранного '
+        'провайдера.',
+    'error.providerModelUnavailable':
+        'Модель недоступна у провайдера {provider} или неверный адрес API.',
+    'error.providerServer':
+        'Ошибка на стороне провайдера {provider}. Попробуйте ещё раз.',
+    'error.providerUnavailable':
+        'Провайдер {provider} перегружен. Попробуйте позже.',
     'error.badRequest':
         'DeepSeek отклонил запрос. Проверьте выбранную модель и лимит ответа.',
     'error.unauthorized':
@@ -820,6 +1142,8 @@ const Map<String, Map<String, String>> _strings = {
         'меньшего размера.',
     'import.manifestTooLarge': 'manifest.json слишком большой: {size}.',
     'import.jsonTooLarge': 'JSON чата слишком большой: {size}.',
+    'import.tooManyItems':
+        'В файле слишком много диалогов, сообщений или вложений.',
     'import.jsonLimit':
         'JSON чата слишком большой: {size}. Поддерживается до {max}.',
     'import.unknownVersion': 'Неизвестная версия экспорта DeepSeek',
@@ -896,6 +1220,7 @@ const Map<String, Map<String, String>> _strings = {
     'common.collapse': 'Collapse',
     'common.sourceCode': 'Source code',
     'common.open': 'Open',
+    'common.later': 'Later',
 
     // ------------------------------------------------------------- onboarding
     'onboarding.subtitle': 'Unofficial DeepSeek client with your API key',
@@ -907,6 +1232,10 @@ const Map<String, Map<String, String>> _strings = {
     'onboarding.insertKey': 'Paste your API key',
     'onboarding.validateStart': 'Validate and start',
     'onboarding.checking': 'Validating key…',
+    'onboarding.skip': 'Continue without a key',
+    'onboarding.skipHint':
+        'You can add it later. Without a key, settings, themes and the '
+        'workspace are available, but messages cannot be sent.',
     'onboarding.keyStorage':
         'Your key is stored on this device in Android secure storage and sent '
         'only to api.deepseek.com. The app talks to DeepSeek directly and has '
@@ -1002,6 +1331,34 @@ const Map<String, Map<String, String>> _strings = {
     'workspace.interactiveInputHint': 'Input for the program…',
     'workspace.interactiveEmpty':
         'No output yet. If the program asks for input, type a line below.',
+    'workspace.libraries': 'Python libraries',
+    'workspace.librariesHint':
+        'Bundled libraries are available in Python scripts offline. '
+        'Installed packages are stored in the workspace and added on run.',
+    'workspace.bundledTitle': 'Bundled libraries',
+    'workspace.installedTitle': 'Installed in workspace',
+    'workspace.installedEmpty':
+        'No packages installed. The bundled libraries are usually enough.',
+    'workspace.installPackage': 'Install package',
+    'workspace.installTitle': 'Install a package from PyPI',
+    'workspace.packageName': 'Package name',
+    'workspace.packageNameHint': 'for example, six',
+    'workspace.packageVersion': 'Version (optional)',
+    'workspace.packageVersionHint': 'for example, 1.17.0',
+    'workspace.installConfirmTitle': 'Install {package}?',
+    'workspace.installConfirmBody':
+        'A pure-Python package will be downloaded from PyPI and unpacked.\n\n'
+        'The package code will run with the app permissions. '
+        'Install only packages you trust.',
+    'workspace.installAction': 'Install',
+    'workspace.installing': 'Installing…',
+    'workspace.installDone': 'Package {name} {version} installed',
+    'workspace.nativeNote':
+        'Native libraries (numpy, pandas, Pillow) are added only at APK build '
+        'time. Runtime installation is not supported.',
+    'workspace.pythonVersion': 'Python {version}',
+    'workspace.libraryInstalledAt': 'Installed {date}',
+    'workspace.librarySize': 'Size: {size}',
     'chat.welcomeTitle': 'How can I help?',
     'chat.thinkingOn': 'DeepThink is on — the model thinks before answering',
     'chat.thinkingOff': 'DeepThink is off — fast answers without reasoning',
@@ -1063,6 +1420,8 @@ const Map<String, Map<String, String>> _strings = {
         'PowerPoint, spreadsheet, text, book or image.',
     'chat.attachmentNameTooLong':
         'The file name is too long. Shorten it to 512 bytes.',
+    'chat.attachmentInvalidImage':
+        'The file "{name}" does not look like an image of the declared format.',
     'chat.sendFileTitle': 'Send file to DeepSeek?',
     'chat.sendFileBody':
         'File "{name}" ({chars} characters). Up to 120,000 characters will be '
@@ -1079,6 +1438,12 @@ const Map<String, Map<String, String>> _strings = {
     'chat.uploadWait': 'Wait for the file upload to finish.',
     'chat.resolveToolFirst': 'Allow or decline the tool request first.',
     'chat.keyMissing': 'No API key. Open Settings and add one.',
+    'chat.addKeyTitle': 'Add API key',
+    'chat.sendDeferredTitle': 'Key added',
+    'chat.sendDeferredBody': 'Send the saved message now?',
+    'chat.autonomousBanner': 'Autonomous agent is on',
+    'chat.autonomousDisable': 'Turn off',
+    'chat.toolAutoApproved': 'Auto-approved by agent',
     'chat.uploadFailed':
         "Couldn't upload the file. Check its size and your connection.",
     'chat.loadFailed':
@@ -1134,6 +1499,13 @@ const Map<String, Map<String, String>> _strings = {
     'chat.toolWorkspaceSearch': 'Search “{query}” in the workspace',
     'chat.toolWorkspaceWrite': 'Write file {path} ({count} {chars})',
     'chat.toolWorkspaceRun': 'Run script {path}',
+    'chat.toolWorkspacePackages': 'Check Python libraries in the workspace',
+    'chat.toolWorkspaceInstallPackage':
+        'Install package {name} in the workspace',
+    'chat.workspaceInstallBody':
+        'The package {package} will be downloaded from PyPI and unpacked into '
+        'the workspace.\n\nThe package code will run with the app permissions. '
+        'Install only packages you trust.',
     'chat.workspaceWriteBody':
         'A file in the private Ownkey workspace will be created or '
         'overwritten.\n\n{preview}',
@@ -1144,6 +1516,22 @@ const Map<String, Map<String, String>> _strings = {
     'chat.workspaceDiffUnchanged': 'The file contents will not change.',
     'chat.toolUnknown': 'Unknown tool',
     'chat.unknownModel': 'Unknown model',
+    'chat.providerMissing':
+        'The provider for this chat was not found. Create a new chat or add '
+        'the provider in settings.',
+    'chat.attachmentsUnsupportedProvider':
+        'This provider does not support attachments.',
+    'chat.documentsUnsupportedProvider':
+        'This provider does not support documents — only images can be '
+        'attached.',
+    'chat.attachmentNoticeProvider':
+        'Only images can be attached with this provider. Documents require '
+        'the DeepSeek Files API.',
+    'chat.usageDisclaimerProvider':
+        'Includes all answers in the conversation, including regenerated '
+        'ones. Cost is an estimate based on official DeepSeek pricing from '
+        '{date}; the provider tariff may differ. Exchange rates update '
+        'automatically.',
     'chat.multipleModels': 'Multiple models',
     'chat.toolCall': 'Tool call',
     'chat.toolReadWarning':
@@ -1195,6 +1583,57 @@ const Map<String, Map<String, String>> _strings = {
     'tool.workspaceRunOk': 'Ran {path} ({ms} ms).\n\nOutput:\n{logs}',
     'tool.workspaceRunResult':
         'Ran {path} ({ms} ms).\n\nOutput:\n{logs}\n\nError:\n{error}',
+    'tool.workspacePackages':
+        'Python {python}.\n\nBundled libraries:\n{bundled}\n\n'
+        'Packages installed in the workspace:\n{installed}\n\n'
+        'Native libraries require a separate APK build.',
+    'tool.workspacePackagesNone': 'None yet.',
+    'tool.workspaceInstallDisabled':
+        'Agent package installation is disabled in settings.',
+    'tool.workspacePackageNameRequired': 'No package name provided.',
+    'tool.workspacePackageInstalled':
+        'Package installed in the workspace: {name} {version}',
+    'tool.packageInvalidName':
+        'Invalid package name. Only Latin letters, digits, dots, hyphens and '
+        'underscores are allowed.',
+    'tool.packageInvalidVersion': 'Invalid package version.',
+    'tool.packageNotFound': 'Package or version not found on PyPI.',
+    'tool.packageNetwork':
+        "Couldn't reach PyPI. Check the internet connection and try again.",
+    'tool.packageNoPureWheel':
+        'This package has no pure-Python wheel (py3-none-any). Installing '
+        'source distributions is not supported.',
+    'tool.packageNativeUnsupported':
+        'This is a native library. It requires an APK build with that library '
+        'and cannot be installed in the workspace.',
+    'tool.packageHasDependencies':
+        'The package has dependencies: {deps}. Install packages without '
+        'dependencies; popular libraries are bundled or require a build.',
+    'tool.packageChecksum':
+        "The downloaded file checksum doesn't match PyPI. Installation "
+        'cancelled.',
+    'tool.packageTooLarge':
+        'The package is too large: the 25 MB download (or 50 MB unpacked) '
+        'limit was exceeded.',
+    'tool.packageArchiveUnsafe':
+        'The package archive is unsafe: invalid paths, links or corrupted '
+        'data were found.',
+    'tool.packageUntrustedUrl':
+        'The download URL does not point to a PyPI server. Installation '
+        'cancelled.',
+    'tool.packageTooMany': 'The limit of 20 installed packages was reached.',
+    'tool.packageTotalSize':
+        'The total size limit of installed packages (50 MB) was exceeded.',
+    'tool.packageBrokenLock':
+        'The installed packages lock file is corrupted. Remove packages via '
+        'Workspace or recreate .ownkey/packages.json.',
+    'tool.packageNotAllowlisted':
+        'Installing this package is blocked in autonomous mode. It is not in '
+        'the pinned allowlist.',
+    'tool.packageVersionNotAllowed':
+        'Only the pinned version of this package is allowed in autonomous '
+        'mode.',
+    'tool.packageFailed': "Couldn't install the package.",
     'chat.toolNoAnswer': 'The user did not respond to the tool request.',
     'chat.toolDenied': 'The user denied the tool call.',
     'chat.fileNameQuoted': '"{name}"',
@@ -1228,6 +1667,9 @@ const Map<String, Map<String, String>> _strings = {
         'The chat, all its branches and attachments will be permanently '
         'deleted from this device.',
     'chats.keySettings': 'Key and settings',
+    'chats.keyMissing': 'No API key',
+    'chats.keyMissingHint': 'Add one to send messages',
+    'chats.addKey': 'Add',
     'chats.actions': 'Chat actions',
     'chats.clearSearch': 'Clear search',
     'chats.newChat': 'New chat',
@@ -1235,10 +1677,18 @@ const Map<String, Map<String, String>> _strings = {
 
     // --------------------------------------------------------------- settings
     'settings.title': 'Settings',
+    'settings.advanced': 'Advanced settings',
+    'settings.advancedSummary':
+        'DeepThink: {effort} · tools: {tools} · limit: {limit}',
+    'settings.enabled': 'on',
+    'settings.disabled': 'off',
+    'settings.updateAvailable': 'Update {version} available',
+    'settings.updateAvailableSubtitle': 'Tap to download and install',
     'settings.sectionApiKey': 'API key',
     'settings.keyNotSet': 'No key',
     'settings.keySubtitle': 'Stored on this device, sent only to DeepSeek',
     'settings.replaceKey': 'Replace key',
+    'settings.addKey': 'Add key',
     'settings.saveKeyAction': 'Validate and save',
     'settings.newKeyTitle': 'New API key',
     'settings.keySaved': 'Key saved',
@@ -1259,7 +1709,8 @@ const Map<String, Map<String, String>> _strings = {
     'settings.tools': 'Tools',
     'settings.toolsSubtitle':
         'Time, calculator and files. Each call requires confirmation unless '
-        'secret mode is enabled; tools are unavailable during web search',
+        'the autonomous agent is enabled; tools are unavailable during web '
+        'search',
     'settings.effort': 'Reasoning effort',
     'settings.effortLow': 'Low',
     'settings.effortHigh': 'High',
@@ -1272,16 +1723,35 @@ const Map<String, Map<String, String>> _strings = {
         'Limits for a single request. If the agent hits one, it stops and '
         'asks you to send a new message. This protects against loops and '
         'unexpected charges.',
-    'settings.secretMode': 'Secret mode',
-    'settings.secretModeSubtitle':
-        'Automatically approve tools: write files and run code without '
-        'confirmation.',
-    'settings.secretModeWarningTitle': 'Enable secret mode?',
+    'settings.secretMode': 'Autonomous agent',
+    'settings.secretModeSubtitle': 'Runs workspace tools without confirmation.',
+    'settings.secretModeWarningTitle': 'Enable autonomous agent?',
     'settings.secretModeWarningBody':
-        'The agent will be able to create and overwrite files, run Python, '
-        'JavaScript and Lua, and save files without confirmation. Enable it '
-        'only for trusted tasks.',
+        'The AI can read and search Workspace files without confirmation and '
+        'send their contents to the selected API. Writing files, running code '
+        'and anything outside Workspace still require approval. Use it only '
+        'in an isolated Workspace folder.',
     'settings.secretModeEnable': 'Enable',
+    'settings.autonomousCodeRun': 'Run code without confirmation',
+    'settings.autonomousCodeRunSubtitle':
+        'Python, JavaScript and Lua will run without asking. Code can see app '
+        'data — enable with care.',
+    'settings.codeRunWarningTitle': 'Run code without confirmation?',
+    'settings.codeRunWarningBody':
+        'The AI will be able to run Workspace scripts (Python, JavaScript, '
+        'Lua) without asking you. Scripts run with the app permissions and can '
+        'access app files and the network. Enable only for trusted tasks and '
+        'Workspace folders.',
+    'settings.codeRunEnable': 'Allow code execution',
+    'settings.autonomousScopeHint':
+        'Only Workspace tools are auto-approved: list, read, search and '
+        'packages. Writing or overwriting files, saving to Downloads and '
+        'reading device files always ask for permission.',
+    'settings.allowWorkspacePackages': 'Agent package installation',
+    'settings.allowWorkspacePackagesSubtitle':
+        'Allow the workspace_install_package tool. Pure-Python packages from '
+        'PyPI only: with confirmation normally, or from the allowlist in '
+        'autonomous mode.',
     'settings.agentSteps': 'Tool steps',
     'settings.agentTokens': 'Tokens per request',
     'settings.agentCost': 'Cost per request',
@@ -1303,6 +1773,10 @@ const Map<String, Map<String, String>> _strings = {
     'settings.themeLight': 'Light',
     'settings.themeDark': 'Dark',
     'settings.themeOled': 'OLED',
+    'settings.sectionLanguage': 'Language',
+    'settings.languageSystem': 'System',
+    'settings.languageRu': 'Русский',
+    'settings.languageEn': 'English',
     'settings.sectionHaptics': 'Haptics and sound',
     'settings.haptics': 'Haptics',
     'settings.hapticsSubtitle': 'Short vibration for actions and errors',
@@ -1358,6 +1832,16 @@ const Map<String, Map<String, String>> _strings = {
     'settings.checkUpdates': 'Check for updates',
     'settings.checkingUpdates': 'Checking for updates…',
     'settings.updatesFromGitHub': 'Updates are downloaded from GitHub',
+    'settings.sectionBackground': 'Background work',
+    'settings.backgroundWork': 'Work in the background',
+    'settings.backgroundWorkSubtitle':
+        'Keep the process active while a response or script is running',
+    'settings.notifyOnComplete': 'Notify on completion',
+    'settings.notifyOnCompleteSubtitle':
+        'Show a notification when a response is ready or fails',
+    'settings.backgroundHint':
+        'Android may still stop the app under aggressive battery saving. '
+        'Response drafts are saved in the database.',
     'settings.sectionData': 'Data',
     'settings.exportAll': 'Export all chats',
     'settings.exportAllSubtitle': 'JSON file with all conversations',
@@ -1377,8 +1861,129 @@ const Map<String, Map<String, String>> _strings = {
         'Permanently delete all history and attachments from this device',
     'settings.footer':
         'Ownkey Chat · GPL-3.0 · open source\n'
-        'Unofficial DeepSeek client · requests go directly to '
+        'Unofficial DeepSeek API client · by default requests go directly to '
         'api.deepseek.com',
+    'settings.sectionProviderModel': 'Provider and model',
+    'settings.provider': 'Provider',
+    'settings.providerEnableHint':
+        'Third-party providers are disabled. Enable them in Advanced settings.',
+    'settings.keySubtitleProvider':
+        'Stored on this device, sent only to {host}',
+    'settings.sectionExperimental': 'Experimental features',
+    'settings.experimentalProviders': 'Third-party providers (beta)',
+    'settings.experimentalProvidersSubtitle':
+        'OpenRouter, SiliconFlow and custom OpenAI-compatible gateways. '
+        'DeepSeek models only.',
+    'providers.title': 'Providers',
+    'providers.deepseek': 'DeepSeek (official)',
+    'providers.defaultBadge': 'Default',
+    'providers.add': 'Add provider',
+    'providers.securityHint':
+        'Keys are stored on the device separately for each provider. The '
+        'DeepSeek key is never sent to third-party services, and a third-party '
+        'key is never sent to DeepSeek.',
+    'providers.experimentalHint':
+        'Third-party providers are an experimental feature. Enable it in '
+        'Advanced settings.',
+    'providers.keySet': 'Key saved',
+    'providers.keyNotSet': 'No key',
+    'providers.apiKey': 'API key',
+    'providers.keyOptionalHint':
+        'You can leave it empty and add it later on the provider screen',
+    'providers.keyReplaceOptionalHint': 'Leave empty to keep the saved key',
+    'providers.keySentWarning':
+        'The key will be sent to this server: {url}. Use only a gateway you '
+        'trust.',
+    'providers.sectionDefault': 'Default provider',
+    'providers.defaultHint':
+        'New chats will use this provider. Existing chats keep their provider.',
+    'providers.makeDefault': 'Make default provider',
+    'providers.isDefault': 'This provider is used for new chats',
+    'providers.sectionModels': 'DeepSeek models',
+    'providers.modelsHint':
+        'The app uses two model IDs. Set how they are named at this provider.',
+    'providers.modelFlash': 'DeepSeek V4.1 Flash',
+    'providers.modelPro': 'DeepSeek V4 Pro',
+    'providers.modelMapped': 'Provider model ID: {model}',
+    'providers.resetModel': 'Profile default',
+    'providers.pickModelTitle': 'Model for {model}',
+    'providers.manualModel': 'Model ID manually',
+    'providers.loadModels': 'Load DeepSeek models',
+    'providers.modelsLoading': 'Loading models…',
+    'providers.modelsEmpty':
+        'The provider returned no DeepSeek models. Enter the ID manually.',
+    'providers.modelsFailed': 'Could not load models: {error}',
+    'providers.sectionCapabilities': 'Provider capabilities',
+    'providers.capWebSearch': 'Web search',
+    'providers.capFiles': 'Documents (Files API)',
+    'providers.capImages': 'Images',
+    'providers.capThinking': 'Reasoning (thinking)',
+    'providers.capReasoningObject': 'Reasoning (reasoning)',
+    'providers.capReasoningEffort': 'Reasoning effort (reasoning_effort)',
+    'providers.capEnableThinking': 'Reasoning (enable_thinking)',
+    'providers.capCache': 'Cache tokens in usage',
+    'providers.capStreamUsage': 'stream_options.include_usage',
+    'providers.capAvailable': 'available',
+    'providers.capUnavailable': 'unavailable',
+    'providers.sectionConnection': 'Connection check',
+    'providers.testConnection': 'Test connection',
+    'providers.checking': 'Checking…',
+    'providers.connectionOk': 'Connection and key work',
+    'providers.connectionNoKey': 'Add an API key first',
+    'providers.saveUnverifiedBody': 'Could not validate the key at the provider. Save it without validation?',
+    'providers.edit': 'Edit',
+    'providers.delete': 'Delete provider',
+    'providers.deleteTitle': 'Delete provider?',
+    'providers.deleteBody':
+        'The profile and saved key for {name} will be deleted. Chats created '
+        'with this provider will no longer be able to send requests.',
+    'providers.addTitle': 'New provider',
+    'providers.editTitle': 'Edit provider',
+    'providers.label': 'Name',
+    'providers.labelHint': 'For example, "My gateway"',
+    'providers.labelRequired': 'Enter a provider name',
+    'providers.keyInvalid':
+        'The API key contains invalid characters or is too long',
+    'providers.urlChangedKeyRequired':
+        'The provider URL changed — enter the API key again so the old key '
+        'is not sent to the new server',
+    'providers.baseUrl': 'API base URL',
+    'providers.urlPrivate':
+        'Local and private addresses (localhost, 127.0.0.1, 10.x, 192.168.x, '
+        '::1) are not allowed. Use a public HTTPS address.',
+    'providers.baseUrlHint': 'https://example.com/v1',
+    'providers.auth': 'Authentication',
+    'providers.authBearer': 'Bearer',
+    'providers.authApiKey': 'x-api-key header',
+    'providers.aliasesSection': 'Model mapping',
+    'providers.flashAlias': 'Fast model (Flash)',
+    'providers.proAlias': 'Strong model (Pro)',
+    'providers.aliasHint': 'For example, deepseek/deepseek-chat',
+    'providers.capabilitiesSection': 'API capabilities',
+    'providers.capThinkingSubtitle': 'Send thinking: {type}',
+    'providers.capReasoningObjectSubtitle':
+        'Send reasoning: {enabled, effort} (OpenRouter, RouterAI)',
+    'providers.capReasoningSubtitle': 'Send reasoning_effort',
+    'providers.capEnableThinkingSubtitle': 'Send enable_thinking (SiliconFlow)',
+    'providers.capServerToolsSubtitle': 'DeepSeek server-side search',
+    'providers.capFilesSubtitle': 'Upload files via /files',
+    'providers.capImageSubtitle': 'Send images (base64)',
+    'providers.validateModels':
+        'Validate the key via /models (otherwise with a short request)',
+    'providers.customWarning':
+        'A third-party server will receive your API key and request history. '
+        'Use only an HTTPS address you trust.',
+    'providers.urlEmpty': 'Enter the API URL',
+    'providers.urlInvalid': 'Invalid API URL',
+    'providers.urlNotHttps': 'An HTTPS URL is required',
+    'providers.urlUserInfo': 'The URL must not contain a username or password',
+    'providers.urlHost': 'The URL has no host',
+    'providers.urlPort': 'Only the standard port 443 is allowed',
+    'providers.urlQuery': 'The URL must not contain a query or fragment',
+    'providers.saved': 'Provider saved',
+    'providers.deleted': 'Provider deleted',
+    'providers.notFound': 'Provider not found',
+    'providers.aliasSaved': 'Model mapping saved',
     'settings.exportTitle': 'Export all chats?',
     'settings.exportBody':
         'The JSON file will contain all conversations and attachment '
@@ -1428,9 +2033,10 @@ const Map<String, Map<String, String>> _strings = {
     'lan.waiting': 'Waiting for a connection…',
     'lan.connecting': 'Connecting to {name}…',
     'lan.codeTitle': 'Compare the code',
+    'lan.peerLabel': 'Device: {name}',
     'lan.codeBody':
-        'The other device must show the same code. If the codes differ, '
-        'cancel: someone else may be connecting.',
+        'Both the code and the device name must match on the other device. '
+        'If anything differs, cancel: someone else may be connecting.',
     'lan.codeConfirm': 'Codes match',
     'lan.codeDecline': 'Cancel',
     'lan.sending': 'Sending history…',
@@ -1458,6 +2064,7 @@ const Map<String, Map<String, String>> _strings = {
     'lan.passwordShort': 'The password must be at least {count} characters',
     'lan.wrongPassword': 'Wrong password or corrupted file.',
     'lan.fileCorrupted': 'The file is corrupted or not an Ownkey export.',
+    'lan.fileTooLarge': 'The .ownkey file is too large (maximum {max} MB).',
     'lan.importPasswordTitle': 'File password',
     'lan.importPasswordBody':
         'Enter the password used to encrypt the .ownkey file. It is never sent '
@@ -1474,6 +2081,25 @@ const Map<String, Map<String, String>> _strings = {
         'deleted separately.',
     'settings.deleteAllConfirm': 'Delete all',
     'settings.latestVersion': "You're on the latest version",
+
+    // ------------------------------------------------------------- background
+    'background.chatTitle': 'Ownkey Chat is generating a response…',
+    'background.workspaceTitle': 'Ownkey Workspace is running a script…',
+    'background.chatRunning': 'Generating a response…',
+    'background.workspaceRunning': 'Script is running…',
+    'background.completedTitle': 'Response ready',
+    'background.scriptCompletedTitle': 'Script finished',
+    'background.scriptFailedTitle': 'Script failed',
+    'background.awaitingTitle': 'Confirmation needed',
+    'background.awaitingBody':
+        'In «{title}» the agent is waiting for: {action}',
+    'background.awaitingTool': 'confirmation of {name}',
+    'background.failedTitle': 'Request failed',
+    'background.permissionTitle': 'Completion notifications',
+    'background.permissionBody':
+        'Allow notifications to see generation progress and know when a '
+        'response is ready, even when the app is in the background.',
+    'background.permissionAllow': 'Allow',
 
     // ----------------------------------------------------------------- update
     'update.title': 'Update {version}',
@@ -1508,6 +2134,7 @@ const Map<String, Map<String, String>> _strings = {
     'update.apkTooBig':
         'The update APK is too large. Download it from GitHub Releases.',
     'update.latest': "You're on the latest version",
+    'update.available': 'Update {version} available',
 
     // ------------------------------------------------------------ API status
     'status.online': 'API is healthy',
@@ -1543,10 +2170,26 @@ const Map<String, Map<String, String>> _strings = {
         'The API returned an unexpected response. Try again later.',
     'status.checking': 'Checking connection…',
     'status.semantics': 'DeepSeek API status: {title}',
+    'status.providerSemantics': '{provider} API status: {title}',
+    'status.providerDegraded': '{provider} is under load',
+    'status.providerSlow': '{provider} is responding slowly',
+    'status.providerUnavailable': '{provider} is temporarily unavailable',
+    'status.providerServerError': '{provider}-side error. Try again later.',
+    'status.providerPaymentDetail': 'Top up your balance at {provider}.',
     'status.ms': '{value} ms',
     'status.seconds': '{value} s',
 
     // ------------------------------------------------------------- API errors
+    'error.providerUnauthorized':
+        'Provider {provider} rejected the API key. Check the key and the '
+        'selected provider.',
+    'error.providerModelUnavailable':
+        'The model is unavailable at provider {provider}, or the API address '
+        'is invalid.',
+    'error.providerServer':
+        'Provider {provider} returned a server error. Try again.',
+    'error.providerUnavailable':
+        'Provider {provider} is overloaded. Try again later.',
     'error.badRequest':
         'DeepSeek rejected the request. Check the selected model and response '
         'limit.',
@@ -1590,6 +2233,8 @@ const Map<String, Map<String, String>> _strings = {
         'ZIP is {size}; the limit is {max}. Import a smaller archive.',
     'import.manifestTooLarge': 'manifest.json is too large: {size}.',
     'import.jsonTooLarge': 'Chat JSON is too large: {size}.',
+    'import.tooManyItems':
+        'The file contains too many chats, messages or attachments.',
     'import.jsonLimit': 'Chat JSON is too large: {size}. The limit is {max}.',
     'import.unknownVersion': 'Unknown DeepSeek export version',
     'import.noManifest': 'The archive has no manifest.json',

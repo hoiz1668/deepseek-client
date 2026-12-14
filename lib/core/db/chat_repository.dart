@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 
 import '../models/models.dart';
+import '../text/plain_preview.dart';
 import 'app_database.dart';
 
 /// Суммарный расход по одной модели или по всей истории.
@@ -154,7 +155,7 @@ class ChatRepository {
     final values = <String, Object?>{
       'updated_at': DateTime.now().millisecondsSinceEpoch,
     };
-    if (preview != null) values['preview'] = preview;
+    if (preview != null) values['preview'] = plainPreview(preview);
     if (title != null) values['title'] = title;
     if (titleAuto != null) values['title_auto'] = titleAuto ? 1 : 0;
     if (model != null) values['model'] = model;

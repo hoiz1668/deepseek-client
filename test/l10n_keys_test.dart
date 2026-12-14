@@ -14,6 +14,23 @@ void main() {
     );
   });
 
+  test('Every RU/EN string has the same named placeholders', () {
+    final ru = debugAppStrings['ru']!;
+    final en = debugAppStrings['en']!;
+    final placeholder = RegExp(r'\{([a-zA-Z0-9_]+)\}');
+    Set<String> placeholders(String value) =>
+        placeholder.allMatches(value).map((match) => match.group(1)!).toSet();
+    final mismatches = <String>[];
+    for (final key in ru.keys) {
+      final ruSet = placeholders(ru[key]!);
+      final enSet = placeholders(en[key] ?? '');
+      if (ruSet.length != enSet.length || !ruSet.containsAll(enSet)) {
+        mismatches.add('$key: ru=$ruSet en=$enSet');
+      }
+    }
+    expect(mismatches, isEmpty, reason: mismatches.join('\n'));
+  });
+
   test('Every RU plural family has one/few/many forms', () {
     final ru = debugAppStrings['ru']!;
     final bases = ru.keys

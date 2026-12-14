@@ -6,7 +6,10 @@ import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../core/api/api_status.dart';
+import '../../core/api/chat_provider.dart';
 import '../../core/api/deepseek_api.dart';
+import '../../core/api/provider_registry.dart';
+import '../../core/background/background_run_coordinator.dart';
 import '../../core/billing/billing.dart';
 import '../../core/db/chat_repository.dart';
 import '../../core/errors/friendly_error.dart';
@@ -17,7 +20,9 @@ import '../../core/storage/key_store.dart';
 import '../../core/storage/local_file_policy.dart';
 import '../../core/storage/settings_controller.dart';
 import '../../core/text/input_text.dart';
+import '../../core/text/plain_preview.dart';
 import '../../core/tools/client_tools.dart';
+import '../../core/workspace/python_packages.dart';
 import '../../core/workspace/workspace_service.dart';
 import '../../l10n/app_strings.dart';
 
@@ -67,6 +72,8 @@ class ChatController extends ChangeNotifier {
     this.onConversationChanged,
     this.apiStatus,
     this.workspace,
+    this.backgroundRuns,
+    this.providers,
     bool draft = false,
   }) : _isDraft = draft;
 
@@ -77,6 +84,39 @@ class ChatController extends ChangeNotifier {
   final void Function(Conversation)? onConversationChanged;
   final ApiStatusController? apiStatus;
   final WorkspaceService? workspace;
+  final BackgroundRunCoordinator? backgroundRuns;
+  ProviderRegistry? providers;
+
+  /// Профиль провайдера, закреплённый за этим чатом. Если чат относится к
+  /// неизвестному/удалённому пользовательскому провайдеру, возвращает null:
+  /// отправлять запрос с ключом неизвестно куда нельзя.
+  ChatProvider? get provider {
+    final found = providers?.byId(conversation.providerId);
+    if (found != null) return found;
+    if (conversation.providerId == ProviderRegistry.officialId) {
+      return ProviderRegistry.deepSeek;
+    }
+    return null;
+  }
+
+  void updateProviders(ProviderRegistry? registry) {
+    providers = registry;
+  }
+
+  Future<String?> _readProviderKey() async {
+    if (conversation.providerId == ProviderRegistry.officialId) {
+      return keyStore.read();
+    }
+    return keyStore.readProvider(conversation.providerId);
+  }
+
+  bool _ensureProvider() {
+    if (provider != null) return true;
+    conversationError = AppStrings.current.t('chat.providerMissing');
+    _retryAction = ChatRetry.none;
+    _safeNotify();
+    return false;
+  }
 
   static const _uuid = Uuid();
 
@@ -531,7 +571,32 @@ class ChatController extends ChangeNotifier {
     String? mime,
     bool isImage = false,
   }) async {
-    final apiKey = await keyStore.read();
+    final profile = provider;
+    if (profile == null) {
+      _ensureProvider();
+      return;
+    }
+    final image = isImage || AttachmentRules.isImage(filename);
+    if (image && !profile.supportsImages) {
+      conversationError = AppStrings.current.t(
+        'chat.attachmentsUnsupportedProvider',
+      );
+      _retryAction = ChatRetry.none;
+      _failedUpload = null;
+      _safeNotify();
+      return;
+    }
+    if (!image && !profile.capabilities.filesApi) {
+      conversationError = AppStrings.current.t(
+        'chat.documentsUnsupportedProvider',
+      );
+      _retryAction = ChatRetry.none;
+      _failedUpload = null;
+      _safeNotify();
+      return;
+    }
+
+    final apiKey = await _readProviderKey();
     if (apiKey == null) {
       conversationError = AppStrings.current.t('chat.keyMissing');
       _retryAction = ChatRetry.none;
@@ -542,9 +607,53 @@ class ChatController extends ChangeNotifier {
 
     // Проверяем файл до создания чипа и до сети: иначе сервер сам ответит
     // 400/413, а пользователь будет ждать и не поймёт, что не так.
-    final problem = await _attachmentProblem(path: path, filename: filename);
+    final problem = await _attachmentProblem(
+      path: path,
+      filename: filename,
+      isImage: image,
+      profile: profile,
+    );
     if (problem != null) {
       conversationError = problem;
+      _retryAction = ChatRetry.none;
+      _failedUpload = null;
+      _safeNotify();
+      return;
+    }
+
+    // Копируем выбранный снаружи файл в управляемый каталог приложения:
+    // так его можно безопасно удалить при очистке чата без доступа cleaner
+    // ко всему временному каталогу.
+    var effectivePath = path;
+    if (!await LocalFilePolicy.isManagedPath(path)) {
+      final stored = await LocalFilePolicy.storePickedFile(path, filename);
+      if (stored != null) effectivePath = stored;
+    }
+
+    // Провайдер без Files API: изображение остаётся локальным и уйдёт в
+    // запрос как base64 `image_url`. Загружать его некуда.
+    if (!profile.capabilities.filesApi) {
+      final int bytes;
+      try {
+        bytes = await File(effectivePath).length();
+      } catch (_) {
+        conversationError = AppStrings.current.t('chat.uploadFailed');
+        _retryAction = ChatRetry.none;
+        _safeNotify();
+        return;
+      }
+      pendingAttachments = [
+        ...pendingAttachments,
+        Attachment(
+          fileId: '',
+          filename: filename,
+          mime: mime,
+          bytes: bytes,
+          isImage: true,
+          localPath: effectivePath,
+        ),
+      ];
+      conversationError = null;
       _retryAction = ChatRetry.none;
       _failedUpload = null;
       _safeNotify();
@@ -556,9 +665,9 @@ class ChatController extends ChangeNotifier {
       ...pendingUploads,
       PendingUpload(
         id: uploadId,
-        path: path,
+        path: effectivePath,
         filename: filename,
-        isImage: isImage,
+        isImage: image,
         mime: mime,
       ),
     ];
@@ -570,10 +679,11 @@ class ChatController extends ChangeNotifier {
     try {
       final attachment = await api.uploadFile(
         apiKey: apiKey,
-        path: path,
+        path: effectivePath,
         filename: filename,
         mime: mime,
-        isImage: isImage,
+        isImage: image,
+        provider: profile,
       );
       pendingAttachments = [...pendingAttachments, attachment];
     } catch (error) {
@@ -584,9 +694,9 @@ class ChatController extends ChangeNotifier {
       _retryAction = ChatRetry.upload;
       _failedUpload = PendingUpload(
         id: uploadId,
-        path: path,
+        path: effectivePath,
         filename: filename,
-        isImage: isImage,
+        isImage: image,
         mime: mime,
       );
     } finally {
@@ -598,10 +708,12 @@ class ChatController extends ChangeNotifier {
     }
   }
 
-  /// Проверяет лимиты Files API до сети. Возвращает текст ошибки или null.
+  /// Проверяет лимиты вложения до сети. Возвращает текст ошибки или null.
   Future<String?> _attachmentProblem({
     required String path,
     required String filename,
+    required bool isImage,
+    required ChatProvider profile,
   }) async {
     final int size;
     try {
@@ -610,6 +722,38 @@ class ChatController extends ChangeNotifier {
       // Файл мог исчезнуть между выбором и загрузкой. Пусть upload
       // покажет свою обычную ошибку.
       return null;
+    }
+    if (isImage && !profile.capabilities.filesApi) {
+      // Base64 в JSON-запросе не должен раздувать память: для inline-картинок
+      // держим более скромный лимит, чем для Files API.
+      if (size > AttachmentRules.inlineImageMaxBytes) {
+        final l10n = AppStrings.current;
+        final language = l10n.locale.languageCode;
+        return l10n.t('chat.attachmentTooLarge', {
+          'name': filename,
+          'size': formatAttachmentSize(size, languageCode: language),
+          'max': formatAttachmentSize(
+            AttachmentRules.inlineImageMaxBytes,
+            languageCode: language,
+          ),
+        });
+      }
+    }
+    if (isImage) {
+      try {
+        final handle = await File(path).open();
+        final header = await handle.read(16);
+        await handle.close();
+        if (!AttachmentRules.isImageContentValid(filename, header)) {
+          return AppStrings.current.t('chat.attachmentInvalidImage', {
+            'name': filename,
+          });
+        }
+      } catch (_) {
+        return AppStrings.current.t('chat.attachmentInvalidImage', {
+          'name': filename,
+        });
+      }
     }
     final problem = AttachmentRules.validate(
       filename: filename,
@@ -632,6 +776,8 @@ class ChatController extends ChangeNotifier {
             languageCode: language,
           ),
         });
+      case AttachmentProblem.invalidImage:
+        return l10n.t('chat.attachmentInvalidImage', {'name': filename});
     }
   }
 
@@ -673,6 +819,9 @@ class ChatController extends ChangeNotifier {
     String apiKey,
     List<ChatMessage> path,
   ) async {
+    final profile = provider;
+    // Без Files API изображения не загружаются, а уходят в запрос как base64.
+    if (profile == null || !profile.capabilities.filesApi) return;
     for (var i = 0; i < path.length; i++) {
       if (_disposed) return;
       final message = path[i];
@@ -695,6 +844,28 @@ class ChatController extends ChangeNotifier {
           attachment.localPath,
         );
         if (safePath == null) continue;
+        try {
+          final file = File(safePath);
+          final size = await file.length();
+          final problem = AttachmentRules.validate(
+            filename: attachment.filename,
+            sizeBytes: size,
+          );
+          if (problem != null || !AttachmentRules.isImage(attachment.filename)) {
+            continue;
+          }
+          final handle = await file.open();
+          final header = await handle.read(16);
+          await handle.close();
+          if (!AttachmentRules.isImageContentValid(
+            attachment.filename,
+            header,
+          )) {
+            continue;
+          }
+        } catch (_) {
+          continue;
+        }
         pending[j] = safePath;
       }
 
@@ -714,19 +885,23 @@ class ChatController extends ChangeNotifier {
             chunk.map((entry) async {
               final attachment = message.attachments[entry.key];
               try {
+                final mime =
+                    AttachmentRules.imageMimeFor(attachment.filename) ??
+                    'image/png';
                 final uploaded = await api.uploadFile(
                   apiKey: apiKey,
                   path: entry.value,
                   filename: attachment.filename,
-                  mime: attachment.mime,
+                  mime: mime,
                   isImage: true,
+                  provider: profile,
                 );
                 return MapEntry(
                   entry.key,
                   Attachment(
                     fileId: uploaded.fileId,
                     filename: attachment.filename,
-                    mime: attachment.mime,
+                    mime: mime,
                     bytes: uploaded.bytes,
                     isImage: true,
                     localPath: entry.value,
@@ -817,7 +992,8 @@ class ChatController extends ChangeNotifier {
         return false;
       }
 
-      final apiKey = await keyStore.read();
+      if (!_ensureProvider()) return false;
+      final apiKey = await _readProviderKey();
       if (_disposed) return false;
       if (apiKey == null) {
         conversationError = AppStrings.current.t('chat.keyMissing');
@@ -915,6 +1091,7 @@ class ChatController extends ChangeNotifier {
     // завершения загрузки вложений.
     _cancelPending = true;
     _streamGeneration++;
+    await backgroundRuns?.cancel(conversationId: conversation.id);
     final session = _session;
     _session = null;
     if (session != null) await session.stop();
@@ -958,7 +1135,8 @@ class ChatController extends ChangeNotifier {
     if (!_beginOperation()) return;
 
     try {
-      final apiKey = await keyStore.read();
+      if (!_ensureProvider()) return;
+      final apiKey = await _readProviderKey();
       if (_disposed) return;
       if (apiKey == null) {
         conversationError = AppStrings.current.t('chat.keyMissing');
@@ -1057,7 +1235,8 @@ class ChatController extends ChangeNotifier {
     if (!_beginOperation()) return;
 
     try {
-      final apiKey = await keyStore.read();
+      if (!_ensureProvider()) return;
+      final apiKey = await _readProviderKey();
       if (_disposed) return;
       if (apiKey == null) {
         conversationError = AppStrings.current.t('chat.keyMissing');
@@ -1148,6 +1327,14 @@ class ChatController extends ChangeNotifier {
     if (streaming || _finalizing || conversation.thinking == value) return;
     conversation = conversation.copyWith(thinking: value);
     await repository.touchConversation(conversation.id, thinking: value);
+    // Запоминаем выбор и как значение по умолчанию: иначе после включения
+    // DeepThink в чате новый чат снова открывался бы с выключенным
+    // размышлением, и казалось, что тумблер не работает.
+    try {
+      await settings.setThinking(value);
+    } catch (_) {
+      // Тестовые/урезанные реализации SettingsController могут не иметь сеттера.
+    }
     onConversationChanged?.call(conversation);
     _safeNotify();
   }
@@ -1156,6 +1343,9 @@ class ChatController extends ChangeNotifier {
     if (streaming || _finalizing || conversation.effort == value) return;
     conversation = conversation.copyWith(effort: value);
     await repository.touchConversation(conversation.id, effort: value);
+    try {
+      await settings.setEffort(value);
+    } catch (_) {}
     onConversationChanged?.call(conversation);
     _safeNotify();
   }
@@ -1169,9 +1359,33 @@ class ChatController extends ChangeNotifier {
   }
 
   Future<void> setWebSearch(bool value) async {
+    if (value && !(provider?.supportsWebSearch ?? true)) return;
     if (streaming || _finalizing || conversation.webSearch == value) return;
     conversation = conversation.copyWith(webSearch: value);
     await repository.touchConversation(conversation.id, webSearch: value);
+    onConversationChanged?.call(conversation);
+    _safeNotify();
+  }
+
+  /// Для пустого черновика подхватывает провайдера и модель из настроек:
+  /// чат ещё не начат, поэтому смешивать историю и биллинг не с чем.
+  /// Существующие чаты провайдера не меняют.
+  Future<void> adoptProviderIfDraft({
+    required String providerId,
+    required String model,
+  }) async {
+    if (!canDiscardDraft) return;
+    if (conversation.providerId == providerId && conversation.model == model) {
+      return;
+    }
+    final nextProvider = providers?.byId(providerId);
+    conversation = conversation.copyWith(
+      providerId: providerId,
+      model: model,
+      webSearch:
+          conversation.webSearch && (nextProvider?.supportsWebSearch ?? true),
+    );
+    await repository.saveConversation(conversation);
     onConversationChanged?.call(conversation);
     _safeNotify();
   }
@@ -1282,6 +1496,14 @@ class ChatController extends ChangeNotifier {
         return;
       }
 
+      final profile = provider;
+      if (profile == null) {
+        streaming = false;
+        _ensureProvider();
+        return;
+      }
+      final webSearchActive =
+          conversation.webSearch && profile.supportsWebSearch;
       ChatMessage? currentUser;
       for (final message in messages.reversed) {
         if (message.role == MessageRole.user) {
@@ -1295,7 +1517,7 @@ class ChatController extends ChangeNotifier {
       final hasImage =
           currentUser?.attachments.any((attachment) => attachment.isImage) ??
           false;
-      final needsFlash = hasImage || conversation.webSearch;
+      final needsFlash = hasImage || webSearchActive;
       final requestModel = needsFlash && conversation.model != 'deepseek-flash'
           ? 'deepseek-flash'
           : conversation.model;
@@ -1303,12 +1525,13 @@ class ChatController extends ChangeNotifier {
       final payload = <Map<String, dynamic>>[];
       for (final message in requestPath) {
         payload.addAll(
-          _toApiMessages(
+          await _toApiMessages(
             message,
+            profile: profile,
             includeImages: requestModel == 'deepseek-flash',
             // В режиме поиска function-calling инструменты не отправляются,
             // поэтому и историю вызовов функций передавать не нужно.
-            includeFunctionTools: !conversation.webSearch,
+            includeFunctionTools: !webSearchActive,
           ),
         );
       }
@@ -1316,14 +1539,15 @@ class ChatController extends ChangeNotifier {
       // Системный промт отправляется в каждом запросе: API не помнит
       // предыдущих раундов. Список инструментов подставляется по текущим
       // настройкам и режиму веб-поиска.
-      final localToolsActive = _toolsActive && !conversation.webSearch;
+      final localToolsActive = _toolsActive && !webSearchActive;
       final systemPrompt = renderSystemPrompt(
         template: effectiveSystemPrompt(
           settings.systemPrompt,
           AppStrings.current.locale.languageCode,
         ),
         localTools: localToolsActive,
-        webSearch: conversation.webSearch,
+        webSearch: webSearchActive,
+        workspacePackages: settings.allowWorkspacePackages,
         languageCode: AppStrings.current.locale.languageCode,
       );
       if (systemPrompt.isNotEmpty) {
@@ -1337,12 +1561,24 @@ class ChatController extends ChangeNotifier {
       _liveContent = content;
       _liveReasoning = reasoning;
       liveDraft.value = null;
-      apiStatus?.beginRequest();
+      final runs = backgroundRuns;
+      if (runs != null) {
+        await runs.begin(
+          conversationId: conversation.id,
+          title: conversation.title,
+        );
+        if (_disposed || _cancelPending) {
+          await runs.cancel(conversationId: conversation.id);
+          return;
+        }
+        if (generation != _streamGeneration) return;
+      }
+      apiStatus?.beginRequest(providerId: profile.id);
       var reportedFirstToken = false;
       void reportFirstToken() {
         if (reportedFirstToken) return;
         reportedFirstToken = true;
-        apiStatus?.firstToken();
+        apiStatus?.firstToken(providerId: profile.id);
       }
 
       final session = api.startChat(
@@ -1351,13 +1587,17 @@ class ChatController extends ChangeNotifier {
           model: requestModel,
           thinking: conversation.thinking,
           effort: conversation.effort,
-          webSearch: conversation.webSearch,
+          webSearch: webSearchActive,
           tools: localToolsActive
-              ? clientToolsFor(AppStrings.current.locale.languageCode)
+              ? clientToolsFor(
+                  AppStrings.current.locale.languageCode,
+                  allowWorkspacePackages: settings.allowWorkspacePackages,
+                )
               : const [],
           messages: payload,
           maxTokens: settings.maxTokens,
         ),
+        provider: profile,
       );
       _session = session;
       _startDraftPersistence(index, content, reasoning, generation);
@@ -1386,7 +1626,7 @@ class ChatController extends ChangeNotifier {
               :final toolCalls,
               :final finishReason,
             ):
-              apiStatus?.requestSucceeded();
+              apiStatus?.requestSucceeded(providerId: profile.id);
               _session = null;
               _finalizing = true;
               streaming = false;
@@ -1419,6 +1659,30 @@ class ChatController extends ChangeNotifier {
                   toolCallsJson: hasToolCalls ? jsonEncode(toolCalls) : null,
                 );
                 autoResolve = hasToolCalls && settings.secretMode;
+                if (runs != null) {
+                  try {
+                    if (hasToolCalls) {
+                      final firstName =
+                          toolCalls.first['name'] as String? ?? '';
+                      await runs.awaitingAction(
+                        conversationId: conversation.id,
+                        title: conversation.title,
+                        actionDescription: AppStrings.current.t(
+                          'background.awaitingTool',
+                          {'name': firstName},
+                        ),
+                      );
+                    } else {
+                      await runs.complete(
+                        conversationId: conversation.id,
+                        title: conversation.title,
+                        preview: content.toString(),
+                      );
+                    }
+                  } catch (_) {
+                    // Уведомление не должно ломать сохранение ответа.
+                  }
+                }
               } catch (error) {
                 if (generation == _streamGeneration) {
                   conversationError = friendlyError(
@@ -1445,6 +1709,7 @@ class ChatController extends ChangeNotifier {
                 statusCode: statusCode,
                 isNetwork: isNetwork,
                 isTimeout: isTimeout,
+                providerId: profile.id,
               );
               _session = null;
               _draftTimer?.cancel();
@@ -1479,6 +1744,13 @@ class ChatController extends ChangeNotifier {
                 );
                 // Текст ошибки уже сохранён в сообщении. Баннер-дубль не нужен.
                 conversationError = null;
+                try {
+                  await backgroundRuns?.fail(
+                    conversationId: conversation.id,
+                    title: conversation.title,
+                    error: message,
+                  );
+                } catch (_) {}
               } catch (error) {
                 if (generation == _streamGeneration) {
                   conversationError = friendlyError(
@@ -1499,6 +1771,7 @@ class ChatController extends ChangeNotifier {
             error: error,
             isNetwork: error is SocketException,
             isTimeout: error is TimeoutException,
+            providerId: profile.id,
           );
           _session = null;
           _finalizing = true;
@@ -1520,6 +1793,13 @@ class ChatController extends ChangeNotifier {
               error: text,
             );
             conversationError = null;
+            try {
+              await backgroundRuns?.fail(
+                conversationId: conversation.id,
+                title: conversation.title,
+                error: text,
+              );
+            } catch (_) {}
           } catch (error) {
             if (generation == _streamGeneration) {
               conversationError = friendlyError(
@@ -1554,16 +1834,24 @@ class ChatController extends ChangeNotifier {
       } catch (_) {
         // Ошибку БД уже показали через conversationError.
       }
+      try {
+        await backgroundRuns?.fail(
+          conversationId: conversation.id,
+          title: conversation.title,
+          error: conversationError ?? '',
+        );
+      } catch (_) {}
       _clearLive();
       _safeNotify();
     }
   }
 
-  List<Map<String, dynamic>> _toApiMessages(
+  Future<List<Map<String, dynamic>>> _toApiMessages(
     ChatMessage message, {
+    required ChatProvider profile,
     bool includeImages = true,
     bool includeFunctionTools = true,
-  }) {
+  }) async {
     if (message.role == MessageRole.assistant) {
       final calls = includeFunctionTools
           ? message.functionCalls
@@ -1582,14 +1870,18 @@ class ChatController extends ChangeNotifier {
             ? null
             : message.content,
       };
-      if ((conversation.webSearch || _toolsActive) &&
+      // reasoning_content — поле официального DeepSeek; сторонние
+      // OpenAI-совместимые шлюзы могут отвергать незнакомое поле.
+      if (profile.capabilities.thinkingObject &&
+          (conversation.webSearch || _toolsActive) &&
           message.reasoning.isNotEmpty) {
         map['reasoning_content'] = message.reasoning;
       }
       // Импортированные блоки показываем, но в API не отправляем.
       // Повреждённый JSON не должен ломать всю отправку сообщения.
       final blocks = message.blocksJson;
-      if (blocks != null &&
+      if (profile.capabilities.serverTools &&
+          blocks != null &&
           blocks.isNotEmpty &&
           !message.id.startsWith('imp_')) {
         final parsed = ChatMessage.tryParseServerToolCalls(blocks);
@@ -1639,9 +1931,15 @@ class ChatController extends ChangeNotifier {
         blocks.add({'type': 'text', 'text': message.content});
       }
       for (final attachment in message.attachments) {
-        if (attachment.fileId.isEmpty) continue;
         if (!includeImages && attachment.isImage) continue;
-        blocks.add({'type': 'file', 'file_id': attachment.fileId});
+        if (profile.capabilities.filesApi && attachment.fileId.isNotEmpty) {
+          blocks.add({'type': 'file', 'file_id': attachment.fileId});
+          continue;
+        }
+        if (attachment.isImage && profile.capabilities.imageInput) {
+          final inline = await _inlineImageBlock(attachment);
+          if (inline != null) blocks.add(inline);
+        }
       }
       if (blocks.isEmpty) {
         return [
@@ -1658,14 +1956,52 @@ class ChatController extends ChangeNotifier {
     ];
   }
 
+  Future<Map<String, dynamic>?> _inlineImageBlock(Attachment attachment) async {
+    final path = attachment.localPath;
+    if (path == null || path.isEmpty) return null;
+    try {
+      final file = File(path);
+      final length = await file.length();
+      if (length <= 0 || length > AttachmentRules.inlineImageMaxBytes) {
+        return null;
+      }
+      final bytes = await file.readAsBytes();
+      if (!AttachmentRules.isImageContentValid(attachment.filename, bytes)) {
+        return null;
+      }
+      final mime =
+          AttachmentRules.imageMimeFor(attachment.filename) ??
+          _imageMimeFor(attachment.filename);
+      final data = base64Encode(bytes);
+      return {
+        'type': 'image_url',
+        'image_url': {'url': 'data:$mime;base64,$data'},
+      };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static String _imageMimeFor(String filename) {
+    final ext = AttachmentRules.extensionOf(filename);
+    return switch (ext) {
+      'jpg' || 'jpeg' => 'image/jpeg',
+      'gif' => 'image/gif',
+      'webp' => 'image/webp',
+      _ => 'image/png',
+    };
+  }
+
   // -------------------------------------------------------- вызовы функций
 
   Future<void> resolveTool(
     String messageId,
     String callId, {
     bool allow = true,
+    bool autonomous = false,
     String? fileContent,
     String? fileName,
+    String? approvedWorkspaceContent,
   }) async {
     if (_disposed) return;
     if (streaming || _finalizing) {
@@ -1718,6 +2054,11 @@ class ChatController extends ChangeNotifier {
           fileContent: fileContent,
           fileName: fileName,
           workspace: workspace,
+          allowWorkspacePackages: settings.allowWorkspacePackages,
+          packagePins: autonomous
+              ? PythonPackagesManifest.current.installablePackages
+              : null,
+          approvedWorkspaceContent: approvedWorkspaceContent,
         );
       }
       if (_disposed) return;
@@ -1746,9 +2087,9 @@ class ChatController extends ChangeNotifier {
     }
   }
 
-  /// Секретный режим: выполняет инструменты без диалогов. Файловый выбор
-  /// (`read_local_file`) автоматически отклонить нельзя — он требует
-  /// действия пользователя, поэтому такой вызов отклоняется.
+  /// Автономный агент: выполняет без диалогов только инструменты Workspace
+  /// из allowlist. `save_file` и `read_local_file` остаются ручными, а
+  /// запуск кода (`workspace_run`) — только при отдельном разрешении.
   Future<void> _autoResolvePending(String messageId) async {
     if (_autoResolving) return;
     _autoResolving = true;
@@ -1760,7 +2101,34 @@ class ChatController extends ChangeNotifier {
         final callId = call['id'] as String? ?? '';
         if (callId.isEmpty) break;
         final name = call['name'] as String? ?? '';
-        await resolveTool(messageId, callId, allow: name != 'read_local_file');
+        String? packageName;
+        String? packageVersion;
+        if (name == kAutonomousPackageInstallTool) {
+          try {
+            final decoded = jsonDecode(call['arguments'] as String? ?? '{}');
+            if (decoded is Map) {
+              if (decoded['name'] is String) {
+                packageName = decoded['name'] as String;
+              }
+              if (decoded['version'] is String) {
+                packageVersion = decoded['version'] as String;
+              }
+            }
+          } catch (_) {
+            packageName = null;
+            packageVersion = null;
+          }
+        }
+        final allowed = autonomousToolAllowed(
+          name,
+          autonomousAgent: settings.secretMode,
+          allowCodeRun: settings.autonomousCodeRun,
+          allowWorkspacePackages: settings.allowWorkspacePackages,
+          packageName: packageName,
+          packageVersion: packageVersion,
+        );
+        if (!allowed) break;
+        await resolveTool(messageId, callId, allow: true, autonomous: true);
       }
     } finally {
       _autoResolving = false;
@@ -1776,7 +2144,8 @@ class ChatController extends ChangeNotifier {
       return;
     }
     _toolRounds++;
-    final apiKey = await keyStore.read();
+    if (!_ensureProvider()) return;
+    final apiKey = await _readProviderKey();
     if (_disposed) return;
     if (apiKey == null) {
       conversationError = AppStrings.current.t('chat.keyMissing');
@@ -1849,11 +2218,7 @@ class ChatController extends ChangeNotifier {
     if (content.isNotEmpty) _setLocalPreview(content);
   }
 
-  static String _previewFor(String text) {
-    final compact = text.replaceAll(RegExp(r'\s+'), ' ').trim();
-    if (compact.length <= 200) return compact;
-    return '${compact.substring(0, 200)}…';
-  }
+  static String _previewFor(String text) => plainPreview(text);
 
   void _setLocalPreview(String text) {
     final preview = _previewFor(text);
@@ -2092,11 +2457,19 @@ class ChatController extends ChangeNotifier {
         reasoning == null) {
       return;
     }
+    final text = content.toString();
     liveDraft.value = StreamingDraft(
       messageId: messageId,
-      content: content.toString(),
+      content: text,
       reasoning: reasoning.toString(),
     );
+    if (text.isNotEmpty) {
+      unawaited(
+        (backgroundRuns?.update(text) ?? Future<void>.value()).catchError(
+          (Object _) {},
+        ),
+      );
+    }
   }
 
   void _clearLive() {
@@ -2139,6 +2512,13 @@ class ChatController extends ChangeNotifier {
     final session = _session;
     _session = null;
     if (session != null) unawaited(session.stop());
+    if (backgroundRuns != null) {
+      unawaited(
+        backgroundRuns!
+            .cancel(conversationId: conversation.id)
+            .catchError((Object _) {}),
+      );
+    }
     super.dispose();
   }
 }

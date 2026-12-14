@@ -14,7 +14,7 @@ $env:SERIOUS_PYTHON_SITE_PACKAGES = Join-Path $root "build\serious_python_site_p
 New-Item -ItemType Directory -Force -Path $env:SERIOUS_PYTHON_APP | Out-Null
 New-Item -ItemType Directory -Force -Path $env:SERIOUS_PYTHON_SITE_PACKAGES | Out-Null
 
-dart run serious_python:main package python_app -p Android
+dart run serious_python:main package python_app -p Android -r -r -r python_app/requirements.txt
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 flutter build apk --release --target-platform android-arm64

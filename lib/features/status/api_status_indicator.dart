@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import '../../core/api/api_status.dart';
 import '../../core/feedback/app_feedback.dart';
 import '../../app/widgets/press_scale.dart';
-import '../../l10n/app_strings.dart';
 
 /// Маленькая точка статуса DeepSeek API для AppBar.
 class ApiStatusIndicator extends StatefulWidget {
@@ -106,9 +105,7 @@ class _ApiStatusIndicatorState extends State<ApiStatusIndicator>
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           child: Semantics(
             button: true,
-            label: context.l10n.t('status.semantics', {
-              'title': snapshot.title,
-            }),
+            label: snapshot.semanticsLabel,
             child: PressScale(
               pressedScale: 0.86,
               child: InkResponse(

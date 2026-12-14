@@ -13,7 +13,7 @@ void main() {
     final keysA = await a.complete(b.publicKey);
     final keysB = await b.complete(a.publicKey);
 
-    expect(keysA.sasCode, hasLength(6));
+    expect(keysA.sasCode, hasLength(8));
     expect(keysA.sasCode, keysB.sasCode);
     expect(
       await keysA.encryptionKey.extractBytes(),
@@ -21,16 +21,37 @@ void main() {
     );
   });
 
+  test('X25519 отклоняет нулевой публичный ключ (all-zero secret)', () async {
+    final a = await LanKeyExchange.create();
+    await expectLater(
+      a.complete(List<int>.filled(32, 0)),
+      throwsA(isA<Exception>()),
+    );
+  });
+
   test('кадр шифруется и расшифровывается, подмена отклоняется', () async {
     final a = await LanKeyExchange.create();
     final b = await LanKeyExchange.create();
     final keys = await a.complete(b.publicKey);
-    final cipher = LanFrameCipher(keys.encryptionKey);
-    final sealed = await cipher.seal(utf8.encode('hello lan'));
-    expect(utf8.decode(await cipher.open(sealed)), 'hello lan');
+    final sender = LanFrameCipher(
+      keys.encryptionKey,
+      sendDirection: 'sender',
+      receiveDirection: 'receiver',
+    );
+    final receiver = LanFrameCipher(
+      keys.encryptionKey,
+      sendDirection: 'receiver',
+      receiveDirection: 'sender',
+    );
+    final sealed = await sender.seal(utf8.encode('hello lan'));
+    expect(utf8.decode(await receiver.open(sealed)), 'hello lan');
 
-    sealed[sealed.length - 1] ^= 0xFF;
-    expect(() => cipher.open(sealed), throwsFormatException);
+    // Повтор кадра с тем же порядковым номером отклоняется.
+    expect(() => receiver.open(sealed), throwsFormatException);
+
+    final second = await sender.seal(utf8.encode('second'));
+    second[second.length - 1] ^= 0xFF;
+    expect(() => receiver.open(second), throwsFormatException);
   });
 
   test('полный цикл отправки и приёма по localhost', () async {
@@ -44,8 +65,9 @@ void main() {
       deviceName: 'receiver',
       advertise: false,
       onListening: (value) => port = value,
-      confirmCode: (code) async {
+      confirmCode: (code, peerLabel) async {
         receiverCode = code;
+        expect(peerLabel, contains('sender'));
         return true;
       },
       importExport: (file) async {
@@ -66,8 +88,9 @@ void main() {
         port: port,
       ),
       deviceName: 'sender',
-      confirmCode: (code) async {
+      confirmCode: (code, peerLabel) async {
         senderCode = code;
+        expect(peerLabel, contains('receiver'));
         return true;
       },
       createExport: () async {
@@ -91,7 +114,7 @@ void main() {
       deviceName: 'receiver',
       advertise: false,
       onListening: (value) => port = value,
-      confirmCode: (_) async => false,
+      confirmCode: (_, _) async => false,
       importExport: (_) async => 0,
     );
     final receiverExpectation = expectLater(
@@ -109,7 +132,7 @@ void main() {
         port: port,
       ),
       deviceName: 'sender',
-      confirmCode: (_) async => true,
+      confirmCode: (_, _) async => true,
       createExport: () async => throw StateError('не должен вызываться'),
     );
 

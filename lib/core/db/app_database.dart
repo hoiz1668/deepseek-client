@@ -28,7 +28,7 @@ class AppDatabase {
     int newVersion,
   ) => _onUpgrade(db, oldVersion, newVersion);
 
-  static const int schemaVersion = 11;
+  static const int schemaVersion = 12;
   static const List<String> _databaseSuffixes = [
     '',
     '-journal',
@@ -120,6 +120,7 @@ class AppDatabase {
         title TEXT NOT NULL,
         title_auto INTEGER NOT NULL DEFAULT 1,
         model TEXT NOT NULL,
+        provider_id TEXT NOT NULL DEFAULT 'deepseek',
         thinking INTEGER NOT NULL DEFAULT 1,
         effort TEXT NOT NULL DEFAULT 'high',
         web_search INTEGER NOT NULL DEFAULT 0,
@@ -233,6 +234,13 @@ class AppDatabase {
       // переставлять чаты в истории.
       await db.execute(
         "ALTER TABLE conversations ADD COLUMN draft_text TEXT NOT NULL DEFAULT ''",
+      );
+    }
+    if (oldVersion < 12) {
+      // Задел под сторонних API-провайдеров: старые чаты относятся к
+      // официальному DeepSeek. Сам маппинг моделей живёт в настройках.
+      await db.execute(
+        "ALTER TABLE conversations ADD COLUMN provider_id TEXT NOT NULL DEFAULT 'deepseek'",
       );
     }
   }

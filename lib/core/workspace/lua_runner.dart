@@ -14,6 +14,8 @@ import 'script_runner.dart';
 /// бесконечный цикл можно остановить через [Isolate.kill].
 class LuaRunner {
   static const int maxLogLines = 2000;
+  static const int maxLogChars = 256 * 1024;
+  static const int maxLineChars = 10000;
 
   Future<ScriptRunResult> run(
     String source, {
@@ -122,18 +124,46 @@ void _luaEntry(List<Object?> args) {
   final logs = <String>[];
   final partial = StringBuffer();
   var stdinIndex = 0;
+  var outputChars = 0;
+  var outputTruncated = false;
+
+  void addLine(String line) {
+    if (outputTruncated) return;
+    final clipped = line.length > LuaRunner.maxLineChars
+        ? line.substring(0, LuaRunner.maxLineChars)
+        : line;
+    if (outputChars + clipped.length > LuaRunner.maxLogChars) {
+      outputTruncated = true;
+      return;
+    }
+    outputChars += clipped.length;
+    logs.add(clipped);
+    if (logs.length > LuaRunner.maxLogLines) {
+      logs.removeRange(0, logs.length - LuaRunner.maxLogLines);
+    }
+  }
 
   void writeText(String text) {
+    if (outputTruncated) return;
     final parts = text.split('\n');
     for (var i = 0; i < parts.length; i++) {
       if (i > 0) {
-        logs.add(partial.toString());
+        addLine(partial.toString());
         partial.clear();
+        if (outputTruncated) return;
       }
-      partial.write(parts[i]);
-    }
-    if (logs.length > LuaRunner.maxLogLines) {
-      logs.removeRange(0, logs.length - LuaRunner.maxLogLines);
+      final part = parts[i];
+      final remaining = LuaRunner.maxLineChars - partial.length;
+      if (remaining <= 0) {
+        outputTruncated = true;
+        return;
+      }
+      if (part.length > remaining) {
+        partial.write(part.substring(0, remaining));
+        outputTruncated = true;
+        return;
+      }
+      partial.write(part);
     }
   }
 
@@ -143,15 +173,18 @@ void _luaEntry(List<Object?> args) {
   }
 
   try {
-    final state = LuaState.newState();
-    state.openLibs();
+    final state = _openSandboxedState();
     _installLuaIo(state, readLine, writeText);
     state.pushDartFunction((lua) {
       final count = lua.getTop();
       final parts = <String>[];
       for (var index = 1; index <= count; index++) {
-        final value = lua.toStr(index);
-        parts.add(value ?? '<${lua.typeName2(index)}>');
+        final value = lua.toStr(index) ?? '<${lua.typeName2(index)}>';
+        parts.add(
+          value.length > LuaRunner.maxLineChars
+              ? value.substring(0, LuaRunner.maxLineChars)
+              : value,
+        );
       }
       writeText('${parts.join('\t')}\n');
       return 0;
@@ -172,13 +205,20 @@ void _luaEntry(List<Object?> args) {
     }
     final callStatus = state.pCall(0, 0, 0);
     if (partial.isNotEmpty) {
-      logs.add(partial.toString());
+      addLine(partial.toString());
       partial.clear();
     }
     if (callStatus != ThreadStatus.luaOk) {
       sendPort.send({
         'logs': logs,
         'error': state.toStr(-1) ?? 'Ошибка выполнения Lua.',
+      });
+      return;
+    }
+    if (outputTruncated) {
+      sendPort.send({
+        'logs': logs,
+        'error': 'Выполнение остановлено: вывод превысил лимит.',
       });
       return;
     }
@@ -208,8 +248,7 @@ void _luaSessionEntry(List<Object?> args) {
   String? error;
   var timedOut = false;
   try {
-    final state = LuaState.newState();
-    state.openLibs();
+    final state = _openSandboxedState();
     _installLuaIo(
       state,
       reader.readLine,
@@ -219,8 +258,12 @@ void _luaSessionEntry(List<Object?> args) {
       final count = lua.getTop();
       final parts = <String>[];
       for (var index = 1; index <= count; index++) {
-        final value = lua.toStr(index);
-        parts.add(value ?? '<${lua.typeName2(index)}>');
+        final value = lua.toStr(index) ?? '<${lua.typeName2(index)}>';
+        parts.add(
+          value.length > LuaRunner.maxLineChars
+              ? value.substring(0, LuaRunner.maxLineChars)
+              : value,
+        );
       }
       appendSessionText(outputPath, '${parts.join('\t')}\n');
       return 0;
@@ -256,15 +299,54 @@ void _luaSessionEntry(List<Object?> args) {
   });
 }
 
+/// Создаёт Lua-state только с безопасными библиотеками.
+///
+/// `lua_dardo_plus` в `openLibs()` открывает `os` (включая `execute`,
+/// `remove`, `rename`, `exit`, `getenv`), `package`/`require` и
+/// `loadfile`/`dofile`, которые дают доступ к файловой системе и
+/// системным командам в обход Workspace. Скрипты Ownkey должны работать
+/// только с памятью, числами, строками, таблицами и нашим `io`/`print`,
+/// поэтому опасные глобалы удаляем сразу после открытия библиотек.
+LuaState _openSandboxedState() {
+  final state = LuaState.newState();
+  state.openLibs();
+
+  for (final name in const ['loadfile', 'dofile', 'package', 'require']) {
+    state.pushNil();
+    state.setGlobal(name);
+  }
+
+  if (state.getGlobal('os') == LuaType.luaTable) {
+    for (final name in const [
+      'execute',
+      'remove',
+      'rename',
+      'exit',
+      'getenv',
+      'tmpname',
+    ]) {
+      state.pushNil();
+      state.setField(-2, name);
+    }
+  }
+  state.pop(1);
+  return state;
+}
+
 /// Добавляет в Lua `io.read`/`io.write`/`io.flush` и глобальный `read`.
 ///
-/// Стандартная библиотека `io` в lua_dardo_plus не работает с консолью,
-/// поэтому заменяем только функции ввода-вывода, сохраняя остальную таблицу.
+/// Создаём таблицу `io` заново, чтобы в ней не осталось функций доступа к
+/// файловой системе из стандартной библиотеки.
 void _installLuaIo(
   LuaState state,
   String? Function() readLine,
   void Function(String text) write,
 ) {
+  state.pushNil();
+  state.setGlobal('io');
+  state.newTable();
+  state.pushValue(-1);
+  state.setGlobal('io');
   int readFunction(LuaState lua) {
     final count = lua.getTop();
     if (count == 0) {
@@ -321,18 +403,17 @@ void _installLuaIo(
     final count = lua.getTop();
     final buffer = StringBuffer();
     for (var index = 1; index <= count; index++) {
-      buffer.write(lua.toStr(index) ?? '');
+      final value = lua.toStr(index) ?? '';
+      final remaining = LuaRunner.maxLineChars - buffer.length;
+      if (remaining <= 0) break;
+      buffer.write(
+        value.length > remaining ? value.substring(0, remaining) : value,
+      );
     }
     write(buffer.toString());
     return 0;
   }
 
-  if (state.getGlobal('io') == LuaType.luaNil) {
-    state.pop(1);
-    state.newTable();
-    state.pushValue(-1);
-    state.setGlobal('io');
-  }
   state.pushDartFunction(readFunction);
   state.setField(-2, 'read');
   state.pushDartFunction(writeFunction);

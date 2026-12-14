@@ -22,6 +22,9 @@ class LanConnection {
     while (true) {
       final index = _buffer.indexOf(10);
       if (index >= 0) {
+        if (index > maxHandshakeBytes) {
+          throw const FormatException('Слишком большое рукопожатие');
+        }
         final line = _buffer.sublist(0, index);
         _buffer.removeRange(0, index + 1);
         if (line.isEmpty) continue;
@@ -37,6 +40,8 @@ class LanConnection {
       if (!await _fill()) {
         throw const SocketException('Соединение закрыто');
       }
+      // Даже если один TCP-чанк принёс строку с \n длиннее лимита,
+      // следующая итерация проверит index > maxHandshakeBytes до decode.
     }
   }
 

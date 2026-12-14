@@ -10,7 +10,6 @@ import '../db/chat_repository.dart';
 import '../errors/import_exception.dart';
 import '../models/model_names.dart';
 import '../models/models.dart';
-import '../storage/local_file_policy.dart';
 import 'message_tree_sanitizer.dart';
 
 /// Экспорт и импорт переписки. Формат — простой JSON и Markdown.
@@ -20,9 +19,19 @@ class ChatExportService {
   /// Верхняя граница JSON-импорта. Файл читается целиком, поэтому без
   /// лимита большой/специально сформированный документ может вызвать OOM.
   static const int maxImportBytes = 64 * 1024 * 1024;
+  static const int maxImportConversations = 2000;
+  static const int maxImportMessages = 200000;
+  static const int maxImportAttachments = 50000;
+
+  static const Set<String> _allowedModels = {
+    'deepseek-flash',
+    'deepseek-v4-pro',
+  };
+  static const Set<String> _allowedEfforts = {'low', 'high', 'max'};
 
   static const String _exportPrefix = 'ownkey-export-';
   static const String _sharePrefix = 'ownkey-share-';
+  static const String _importPrefix = 'ownkey-import-';
 
   final ChatRepository repository;
 
@@ -33,13 +42,20 @@ class ChatExportService {
     try {
       final directory = await getTemporaryDirectory();
       await for (final entity in directory.list()) {
-        if (entity is! File) continue;
         final name = entity.uri.pathSegments.isEmpty
             ? ''
             : entity.uri.pathSegments.last;
-        if (name.startsWith(_exportPrefix) || name.startsWith(_sharePrefix)) {
+        if (entity is File &&
+            (name.startsWith(_exportPrefix) ||
+                name.startsWith(_sharePrefix) ||
+                name.startsWith(_importPrefix))) {
           try {
             await entity.delete();
+          } catch (_) {}
+        } else if (entity is Directory &&
+            name.startsWith('deepseek-import-')) {
+          try {
+            await entity.delete(recursive: true);
           } catch (_) {}
         }
       }
@@ -120,6 +136,7 @@ class ChatExportService {
         .replaceAll(':', '-');
     final file = File('${directory.path}/$_exportPrefix$stamp.json');
     final sink = file.openWrite();
+    var succeeded = false;
     try {
       sink.write('{\n  "app": "Ownkey Chat",\n  "format": 1,\n');
       sink.write(
@@ -144,15 +161,28 @@ class ChatExportService {
         first = false;
       }
       sink.write('\n  ]\n}\n');
+      succeeded = true;
     } finally {
       await sink.flush();
       await sink.close();
+      if (!succeeded) {
+        try {
+          if (await file.exists()) await file.delete();
+        } catch (_) {}
+      }
     }
     return file;
   }
 
   /// Импортирует JSON, созданный [exportAll]. Возвращает число диалогов.
-  Future<int> importAll(File file) async {
+  ///
+  /// [allowedProviderIds] ограничивает `provider_id` известными локальными
+  /// провайдерами; неизвестные значения из недоверенного файла заменяются
+  /// на официальный DeepSeek.
+  Future<int> importAll(
+    File file, {
+    Set<String>? allowedProviderIds,
+  }) async {
     final length = await file.length();
     if (length > maxImportBytes) {
       final l10n = AppStrings.current;
@@ -170,15 +200,35 @@ class ChatExportService {
     if (decoded is! Map || decoded['conversations'] is! List) {
       throw const FormatException('Это не файл экспорта Ownkey Chat');
     }
+    final conversations = decoded['conversations'] as List;
+    if (conversations.length > maxImportConversations) {
+      throw ImportTooLargeException(
+        AppStrings.current.t('import.tooManyItems'),
+      );
+    }
+    final allowedProviders = allowedProviderIds ?? const {'deepseek'};
 
     var imported = 0;
-    for (final item in decoded['conversations'] as List) {
+    var totalMessages = 0;
+    var totalAttachments = 0;
+    for (final item in conversations) {
       if (item is! Map) continue;
       try {
         final conversationRow = item['conversation'];
         if (conversationRow is! Map) continue;
-        final conversation = Conversation.fromDb(
+        final rawConversation = Conversation.fromDb(
           conversationRow.cast<String, Object?>(),
+        );
+        final conversation = rawConversation.copyWith(
+          model: _allowedModels.contains(rawConversation.model)
+              ? rawConversation.model
+              : 'deepseek-flash',
+          effort: _allowedEfforts.contains(rawConversation.effort)
+              ? rawConversation.effort
+              : 'high',
+          providerId: allowedProviders.contains(rawConversation.providerId)
+              ? rawConversation.providerId
+              : 'deepseek',
         );
 
         final parsedMessages = <ChatMessage>[];
@@ -186,18 +236,26 @@ class ChatExportService {
         if (messages is List) {
           for (final row in messages) {
             if (row is! Map) continue;
+            if (++totalMessages > maxImportMessages) {
+              throw ImportTooLargeException(
+                AppStrings.current.t('import.tooManyItems'),
+              );
+            }
             final message = ChatMessage.fromDb(row.cast<String, Object?>());
             // Не позволяем импорту подмешать сообщение в другой диалог.
-            if (message.conversationId != conversation.id) continue;
+            if (message.conversationId != rawConversation.id) continue;
 
             // Экспорт не является доверенным источником: не позволяем ему
-            // ссылаться на произвольные файлы устройства. Сохраняем только
-            // изображения из управляемого каталога imported_images.
+            // ссылаться на произвольные файлы или переиспользовать чужие
+            // imported-изображения. Оставляем только метаданные вложения;
+            // локальный файл будет выбран/загружен пользователем заново.
             final attachments = <Attachment>[];
             for (final attachment in message.attachments) {
-              final safePath = await LocalFilePolicy.safeImportedImage(
-                attachment.localPath,
-              );
+              if (++totalAttachments > maxImportAttachments) {
+                throw ImportTooLargeException(
+                  AppStrings.current.t('import.tooManyItems'),
+                );
+              }
               attachments.add(
                 Attachment(
                   // file_id из другого аккаунта/экспорта не должен
@@ -208,19 +266,22 @@ class ChatExportService {
                   mime: attachment.mime,
                   bytes: attachment.bytes,
                   isImage: attachment.isImage,
-                  localPath: safePath,
+                  localPath: null,
                 ),
               );
             }
             // JSON-экспорт — недоверенный источник. Не переносим
-            // tool-calls/results и серверные блоки: иначе они будут
-            // отправлены в API при следующем сообщении.
+            // tool-calls/results, серверные блоки, цитаты и ошибки: иначе они
+            // будут отправлены в API или показаны как доверенные при
+            // следующем сообщении.
             parsedMessages.add(
               message.copyWith(
                 attachments: attachments,
                 blocksJson: '',
                 toolCallsJson: '',
                 toolResultsJson: '',
+                clearCitationsJson: true,
+                clearError: true,
               ),
             );
           }
@@ -235,6 +296,8 @@ class ChatExportService {
           sanitizedMessages,
         );
         if (inserted) imported++;
+      } on ImportTooLargeException {
+        rethrow;
       } catch (_) {
         // Пропускаем повреждённую запись, остальные импортируем.
       }
@@ -260,9 +323,15 @@ class ChatExportService {
             if (item is Map) item.remove('local_path');
           }
           row['attachments_json'] = jsonEncode(parsed);
+        } else {
+          // Некорректный/подменённый attachments_json мог содержать
+          // абсолютные пути — не экспортируем его сырым.
+          row['attachments_json'] = null;
         }
       } catch (_) {
-        // Повреждённый JSON не должен ломать весь экспорт.
+        // Повреждённый JSON не должен ломать весь экспорт, но и пути из
+        // недоверенной строки не должны утечь в файл.
+        row['attachments_json'] = null;
       }
     }
     return row;

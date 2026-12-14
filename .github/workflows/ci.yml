@@ -4,12 +4,46 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: '0 4 * * 1'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
+  security:
+    name: Secrets and dependency audit
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Secret scan (gitleaks)
+        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_COMMENTS: false
+          GITLEAKS_ENABLE_SUMMARY: false
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: false
+
+      - name: Dependency audit (Dart/Flutter lockfile)
+        uses: google/osv-scanner-action/osv-scanner-action@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
+        with:
+          scan-args: |-
+            --lockfile=pubspec.lock
+
+      - name: Dependency audit (Python runtime)
+        uses: google/osv-scanner-action/osv-scanner-action@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
+        with:
+          scan-args: |-
+            --lockfile=python_app/requirements.txt
+
   analyze-and-test:
     name: Analyze, test, build
     runs-on: ubuntu-latest
@@ -48,5 +82,5 @@ jobs:
           SERIOUS_PYTHON_SITE_PACKAGES: ${{ github.workspace }}/build/serious_python_site_packages
         run: |
           mkdir -p "$SERIOUS_PYTHON_APP" "$SERIOUS_PYTHON_SITE_PACKAGES"
-          dart run serious_python:main package python_app -p Android
+          dart run serious_python:main package python_app -p Android -r -r -r python_app/requirements.txt
           flutter build apk --debug --target-platform android-arm64

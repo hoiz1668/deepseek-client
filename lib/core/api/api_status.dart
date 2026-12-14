@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import '../../l10n/app_strings.dart';
+import 'chat_provider.dart';
+import 'provider_registry.dart';
 
 /// Состояние доступности API DeepSeek.
 enum ApiHealth {
@@ -47,6 +49,7 @@ class ApiStatusSnapshot {
     this.latency,
     this.statusCode,
     this.checkedAt,
+    this.providerName,
   });
 
   final ApiHealth health;
@@ -57,6 +60,10 @@ class ApiStatusSnapshot {
   final int? statusCode;
   final DateTime? checkedAt;
 
+  /// Имя стороннего провайдера, если статус относится не к официальному
+  /// DeepSeek. Для него тексты остаются прежними.
+  final String? providerName;
+
   bool get isProblem =>
       health == ApiHealth.degraded ||
       health == ApiHealth.offline ||
@@ -64,12 +71,20 @@ class ApiStatusSnapshot {
 
   AppStrings get _l10n => AppStrings.current;
 
+  String? get _provider => providerName;
+
   String get title => switch (health) {
     ApiHealth.online => _l10n.t('status.online'),
     ApiHealth.degraded => switch (reason) {
-      ApiStatusReason.slowResponse => _l10n.t('status.slow'),
+      ApiStatusReason.slowResponse =>
+        _provider == null
+            ? _l10n.t('status.slow')
+            : _l10n.t('status.providerSlow', {'provider': _provider!}),
       ApiStatusReason.rateLimited => _l10n.t('status.rateLimited'),
-      _ => _l10n.t('status.degraded'),
+      _ =>
+        _provider == null
+            ? _l10n.t('status.degraded')
+            : _l10n.t('status.providerDegraded', {'provider': _provider!}),
     },
     ApiHealth.offline => switch (reason) {
       ApiStatusReason.invalidKey => _l10n.t('status.invalidKey'),
@@ -91,19 +106,35 @@ class ApiStatusSnapshot {
           ? _l10n.t('status.slowNoLatency')
           : _l10n.t('status.slowDetail', {'latency': formatLatency(latency!)}),
     ApiStatusReason.rateLimited => _l10n.t('status.rateDetail'),
-    ApiStatusReason.serviceUnavailable => _l10n.t('status.unavailable'),
-    ApiStatusReason.serverError => _l10n.t('status.serverError'),
+    ApiStatusReason.serviceUnavailable =>
+      _provider == null
+          ? _l10n.t('status.unavailable')
+          : _l10n.t('status.providerUnavailable', {'provider': _provider!}),
+    ApiStatusReason.serverError =>
+      _provider == null
+          ? _l10n.t('status.serverError')
+          : _l10n.t('status.providerServerError', {'provider': _provider!}),
     ApiStatusReason.timeout => _l10n.t('status.timeout'),
     ApiStatusReason.connectionLost => _l10n.t('status.connectionLost'),
     ApiStatusReason.noInternet => _l10n.t('status.noInternetDetail'),
     ApiStatusReason.invalidKey => _l10n.t('status.invalidKeyDetail'),
     ApiStatusReason.forbidden => _l10n.t('status.forbiddenDetail'),
-    ApiStatusReason.paymentRequired => _l10n.t('status.paymentDetail'),
+    ApiStatusReason.paymentRequired =>
+      _provider == null
+          ? _l10n.t('status.paymentDetail')
+          : _l10n.t('status.providerPaymentDetail', {'provider': _provider!}),
     ApiStatusReason.unknownError => _l10n.t('status.unknownDetail'),
     ApiStatusReason.none => _l10n.t('status.checking'),
   };
 
   String get tooltip => '$title\n$detail';
+
+  String get semanticsLabel => _provider == null
+      ? _l10n.t('status.semantics', {'title': title})
+      : _l10n.t('status.providerSemantics', {
+          'provider': _provider!,
+          'title': title,
+        });
 
   static String formatLatency(Duration duration) {
     final ms = duration.inMilliseconds;
@@ -160,6 +191,9 @@ class ApiStatusController extends ChangeNotifier {
 
   String? _apiKey;
   String? get apiKey => _apiKey;
+  ChatProvider? _provider;
+  ChatProvider? get provider => _provider;
+  String? _requestProviderId;
 
   bool _probing = false;
   DateTime? _lastProbeAt;
@@ -182,9 +216,35 @@ class ApiStatusController extends ChangeNotifier {
 
   bool get isProbing => _probing;
 
+  void _bindProvider(ChatProvider provider) {
+    if (_provider?.id == provider.id) {
+      _provider = provider;
+      return;
+    }
+    _startupTimer?.cancel();
+    _failureTimer?.cancel();
+    _confirmTimer?.cancel();
+    _successEpoch++;
+    _transientFailures = 0;
+    _lastProbeAt = null;
+    _backoffUntil = null;
+    _requestProviderId = null;
+    _provider = provider;
+    _snapshot = const ApiStatusSnapshot();
+    if (!_disposed) notifyListeners();
+  }
+
+  bool _matchesProvider(String? providerId) {
+    if (providerId == null) return true;
+    final current = _provider;
+    if (current == null) return true;
+    return current.id == providerId;
+  }
+
   /// Запускает мониторинг. Первый активный probe отложен, чтобы радиомодуль
   /// успел проснуться и точка не мигнула красным при старте приложения.
-  void start({required String? apiKey}) {
+  void start({required String? apiKey, ChatProvider? provider}) {
+    if (provider != null) _bindProvider(provider);
     _apiKey = apiKey;
     _startupTimer?.cancel();
     if (apiKey == null || apiKey.isEmpty) {
@@ -205,6 +265,13 @@ class ApiStatusController extends ChangeNotifier {
       return;
     }
     unawaited(probe(force: true));
+  }
+
+  /// Привязывает индикатор к провайдеру и его ключу. При смене провайдера
+  /// прежний статус сбрасывается.
+  void updateProviderKey(ChatProvider provider, String? apiKey) {
+    _bindProvider(provider);
+    updateApiKey(apiKey);
   }
 
   /// Редкий активный probe с защитой от лишних запросов.
@@ -230,8 +297,13 @@ class ApiStatusController extends ChangeNotifier {
         return;
       }
 
+      final active = _provider ?? ProviderRegistry.deepSeek;
+      final uri = _provider == null ? Uri.parse(probeUrl) : active.modelsUri();
+      final headers = _provider == null
+          ? {'Authorization': 'Bearer $key'}
+          : active.authHeaders(key);
       final response = await _httpClient()
-          .get(Uri.parse(probeUrl), headers: {'Authorization': 'Bearer $key'})
+          .get(uri, headers: headers)
           .timeout(probeTimeout);
       final latency = _clock().difference(started);
       _applyHttpStatus(response.statusCode, latency: latency);
@@ -261,14 +333,17 @@ class ApiStatusController extends ChangeNotifier {
   // ------------------------------------------------------- пассивный режим
 
   /// Вызывается прямо перед отправкой запроса в чат.
-  void beginRequest() {
+  void beginRequest({String? providerId}) {
+    _requestProviderId = providerId;
+    if (!_matchesProvider(providerId)) return;
     _failureTimer?.cancel();
     _requestStartedAt = _clock();
     _sawToken = false;
   }
 
   /// Первый токен пришёл — это и есть TTFT.
-  void firstToken() {
+  void firstToken({String? providerId}) {
+    if (!_matchesProvider(providerId ?? _requestProviderId)) return;
     if (_sawToken) return;
     _sawToken = true;
     _failureTimer?.cancel();
@@ -278,7 +353,8 @@ class ApiStatusController extends ChangeNotifier {
   }
 
   /// Запрос завершился успешно, но первый токен мог не отметиться.
-  void requestSucceeded() {
+  void requestSucceeded({String? providerId}) {
+    if (!_matchesProvider(providerId ?? _requestProviderId)) return;
     if (_sawToken) return;
     _sawToken = true;
     _failureTimer?.cancel();
@@ -294,10 +370,13 @@ class ApiStatusController extends ChangeNotifier {
     Object? error,
     bool isTimeout = false,
     bool isNetwork = false,
+    String? providerId,
   }) {
     if (kDebugMode && error != null) {
       debugPrint('DeepSeek chat failure for status: $error');
     }
+    final activeProvider = providerId ?? _requestProviderId;
+    if (!_matchesProvider(activeProvider)) return;
     final epoch = _successEpoch;
     _failureTimer?.cancel();
     _failureTimer = Timer(failureConfirmationDelay, () {
@@ -307,6 +386,7 @@ class ApiStatusController extends ChangeNotifier {
           isTimeout: isTimeout,
           isNetwork: isNetwork,
           epoch: epoch,
+          providerId: activeProvider,
         ),
       );
     });
@@ -317,9 +397,11 @@ class ApiStatusController extends ChangeNotifier {
     bool isTimeout = false,
     bool isNetwork = false,
     required int epoch,
+    String? providerId,
   }) async {
     // Пока шла проверка, запрос мог уже пройти: тогда ошибка устарела.
     if (epoch != _successEpoch) return;
+    if (!_matchesProvider(providerId)) return;
 
     if (statusCode != null) {
       _applyHttpStatus(statusCode);
@@ -433,6 +515,10 @@ class ApiStatusController extends ChangeNotifier {
       latency: latency,
       statusCode: statusCode,
       checkedAt: now,
+      providerName:
+          _provider != null && _provider!.id != ProviderRegistry.officialId
+          ? _provider!.label
+          : null,
     );
     _backoffUntil = switch (health) {
       ApiHealth.online => null,
@@ -473,6 +559,9 @@ class ApiStatusController extends ChangeNotifier {
     _startupTimer?.cancel();
     _failureTimer?.cancel();
     _confirmTimer?.cancel();
+    _apiKey = null;
+    _provider = null;
+    _requestProviderId = null;
     _client?.close();
     _client = null;
     super.dispose();

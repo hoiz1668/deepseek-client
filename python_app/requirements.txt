@@ -1,0 +1,10 @@
+# Курируемый набор Python-библиотек Ownkey Workspace (уровень 1).
+# Ставится на этапе сборки через serious_python:
+#   dart run serious_python:main package python_app -p Android -r -r -r python_app/requirements.txt
+# Все пакеты — pure Python, поэтому работают офлайн и не требуют нативных
+# Android-колёс. Версии зафиксированы, чтобы сборки были воспроизводимыми.
+requests==2.34.2
+certifi==2026.11.20
+urllib3==2.8.0
+idna==3.22
+charset-normalizer==3.5.3

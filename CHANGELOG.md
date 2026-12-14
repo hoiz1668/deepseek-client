@@ -1,10 +1,151 @@
-# Changelog
+# История изменений
 
-All notable changes to this project are documented here.
+Все заметные изменения проекта документируются в этом файле.
+
+## [Unreleased]
+
+### Добавлено
+
+- **Настройки разделены на базовые и расширенные.** На первом экране остались
+  ключ, модель, тема, язык, звук и тактильная отдача; лимиты агента, системная
+  инструкция, валюта, данные и «О приложении» переехали в «Расширенные
+  настройки» со сводкой текущих параметров.
+- **Язык интерфейса** можно явно выбрать: системный, русский или английский.
+- **Продолжить без ключа.** Ключ теперь можно добавить позже; без него доступны
+  настройки, темы и Workspace. При попытке отправить сообщение или прикрепить
+  файл открывается диалог ключа, текст не теряется.
+- **Тихая проверка обновлений.** На старте модальный диалог больше не
+  открывается: доступное обновление показывается точкой на настройках и
+  строкой в шторке. Ошибки тихой проверки не беспокоят пользователя.
+- **Чистые превью чатов.** Markdown, код, ссылки, таблицы и LaTeX очищаются
+  при записи и для старых записей при отображении.
+- **Автономный агент** вместо «секретного режима»: красное предупреждение,
+  постоянная плашка в чате, allowlist только для `workspace_*` и отдельное
+  разрешение на запуск кода (`workspace_run`), выключенное по умолчанию.
+- **Схема БД v12:** колонка `provider_id` у чатов (задел под сторонние API).
+- **Библиотеки Python в Workspace.** В APK через `python_app/requirements.txt`
+  встроены `requests`, `certifi`, `urllib3`, `idna` и `charset-normalizer`
+  (офлайн, зафиксированные версии). В Workspace появился экран «Библиотеки
+  Python» с манифестом `assets/python_packages.json` и read-only инструментом
+  `workspace_packages`. Опциональный установщик принимает только
+  `py3-none-any` колёса без зависимостей: проверяет SHA-256, отклоняет
+  нативные библиотеки, sdist, path traversal и слишком большие архивы,
+  распаковывает в `.ownkey/packages` и подключает пакеты к `sys.path`.
+  Установка из UI требует подтверждения; агентский инструмент
+  `workspace_install_package` включается настройкой, в автономном режиме
+  работает только по allowlist. `tool/build_android_release.ps1` и оба
+  workflow обновлены для установки зависимостей при сборке.
+
+- **Звуки интерфейса.** Короткие WAV-ассеты для успеха и ошибки
+  (`audioplayers`, громкость ~0.35) с fallback на системный звук; настройка
+  «Звуки интерфейса» соблюдается для всех откликов.
+- **Фоновая работа и уведомления.** На время генерации ответа или выполнения
+  скрипта Workspace запускается foreground-сервис `dataSync` с постоянным
+  уведомлением прогресса. По завершении или ошибке в фоне приходит
+  уведомление с превью ответа; тап открывает нужный чат (в том числе после
+  холодного старта). На Android 13+ разрешение на уведомления запрашивается
+  с объяснением; в «Расширенных настройках» есть переключатели фоновой работы
+  и уведомлений о завершении.
+- **Сторонние API-провайдеры (бета).** В «Расширенных настройках» появился
+  флаг «Сторонние провайдеры (бета)», а на базовом экране — строка
+  «Провайдер» со списком профилей: официальный DeepSeek, OpenRouter,
+  SiliconFlow и пользовательские OpenAI-совместимые HTTPS-шлюзы (только
+  модели DeepSeek). Для каждого провайдера свой API-ключ в защищённом
+  хранилище (`provider_key_<id>`); старый ключ DeepSeek переносится
+  автоматически. Провайдер закрепляется за чатом при создании; ключи разных
+  провайдеров не смешиваются. Матрица возможностей скрывает недоступные
+  веб-поиск, документы и изображения и не отправляет лишние поля
+  (`thinking`, `reasoning_effort`, `stream_options`, серверные tools).
+  Маппинг моделей можно переопределить, список `/models` фильтруется по
+  `deepseek`. Ошибки 401/404/5xx содержат имя провайдера; для сторонних
+  провайдеров оценка стоимости помечена как приблизительная.
+
+### Безопасность
+
+- **Стабилизация и аудит безопасности.** Зафиксированы рамки, threat model и
+  backlog в `docs/SECURITY.md`; в CI добавлены `gitleaks` и
+  `osv-scanner` для Dart/Flutter и Python, еженедельный запуск и Dependabot.
+- **Lua-раннер.** Удалены опасные глобалы (`os.execute/remove/rename/exit/
+  getenv`, `loadfile/dofile`, `package/require`); `io` создаётся только с
+  `read/write/flush`. Скрипты больше не могут выйти за пределы песочницы,
+  удалять файлы приложения или завершать процесс.
+- **Workspace.** `readText`/`search` не читают файлы через symlink за
+  пределами Workspace; поиск ограничен по длине запроса/строки/объёму.
+- **Установщик Python-пакетов.** Предварительная проверка центрального
+  каталога ZIP до декомпрессии (symlink/размеры/число записей), ручная
+  проверка каждого редиректа, порт 443 и потоковые лимиты метаданных/пакета.
+- **Провайдеры.** Смена URL custom-провайдера не переиспользует старый
+  API-ключ без повторного ввода; монитор статуса сбрасывается при
+  редактировании/удалении провайдера; валидация ключа запрещает управляющие
+  символы; убран release-лог сырых ошибок валидации.
+- **Шифрованный экспорт.** Минимальная длина пароля увеличена до 12,
+  добавлены лимит 64 МБ и максимум 600 000 итераций, безопасная обработка
+  не-ASCII magic; временные JSON чистятся на всех путях, включая
+  `ownkey-import-*`.
+- **Обновления.** Проверяются SHA-256 digest из GitHub API, `versionName`
+  и строго больший `versionCode`; APK складывается в `cache/updates`.
+- **Android.** Удалены лишние `READ_MEDIA_IMAGES`/`READ_EXTERNAL_STORAGE`;
+  FileProvider `open_filex` ограничен каталогом обновлений; X25519 отклоняет
+  нулевой shared secret.
+- **Автономный агент.** `workspace_write` исключён из автономного allowlist и
+  всегда требует подтверждения; включение `autonomousCodeRun` требует
+  отдельного диалога-предупреждения; установка пакетов в автономном режиме
+  закреплена версией и SHA-256 из `assets/python_packages.json`; runtime
+  использует загруженный манифест.
+- **Preview и запуск.** Подтверждение `workspace_run`, `workspace_write` и
+  `save_file` показывает полный код/дифф/текст; запуск исполняет именно
+  показанный пользователю снимок исходника, а не перечитанный файл.
+- **Лимиты выполнения.** Интерактивные сессии ограничены 2 МБ вывода и
+  удаляют временные файлы после завершения; Lua/JS/Python ограничивают вывод
+  и размер строки, QuickJS получил memory limit 32 МБ; Workspace получил
+  квоту 32 МБ/2000 файлов; `workspace_search` ограничен; вложения проверяются
+  по сигнатуре изображения и нормализуют MIME.
+- **Синхронизация LAN.** 8-значный SAS, имя/адрес пира на обеих сторонах,
+  AAD с направлением и номером кадра (защита от повторов/перестановок),
+  лимит времени/кадров, отказ пустых чанков, нейтральное mDNS-имя, очистка
+  временного экспорта при ошибках.
+- **Экспорт `.ownkey`.** Новый формат v2: Argon2id + AES-256-GCM с заголовком
+  в AAD; старый v1 (PBKDF2) поддерживается для чтения. Импорт DeepSeek ZIP
+  получил preflight каталога, `createTemp`, SHA-256 путей и проверки лимитов
+  до записи; импорт JSON ограничен по числу сущностей и нормализует
+  model/effort/provider, не переносит local_path/цитаты/ошибки; провайдеры
+  не принимают loopback/private IP; очистка вложений ограничена
+  `imported_images`; `save_file` валидирует имя и лимит 5 МБ в Dart.
+
+### Исправлено
+
+- **Краш диалогов с текстовым полем в debug-сборке.** Закрытие диалога
+  создания/переименования файла Workspace, переименования чата, редактирования
+  сообщения или системной инструкции больше не приводит к
+  `_dependents.isEmpty`: текстовые контроллеры принадлежат State диалога и
+  освобождаются после завершения анимации закрытия маршрута.
+- В экране статистики повторная загрузка после ошибки больше не передаёт
+  `Future` в `setState` (аналогичная debug-проверка Flutter).
+- **Поворот экрана.** При смене ориентации layout-анимации (`AnimatedSize`,
+  `AnimatedContainer`, `AnimatedPadding`) пропускаются на первый кадр, поэтому
+  текст больше не сжимается и не обрезается, пока контейнер догоняет новый
+  размер. На Android системная анимация поворота переключена на `crossfade`
+  (`ROTATION_ANIMATION_CROSSFADE`) вместо растягивающего скриншот
+  `seamless`/`rotate`, поэтому экран больше не «дёргается» при перевороте.
+- **DeepThink.** Переключение DeepThink и глубины размышлений в чате теперь
+  запоминается и как значение по умолчанию для новых чатов, поэтому новый чат
+  больше не открывается с выключенным размышлением после включения в текущем
+  чате.
+- **Размышления сторонних провайдеров.** DeepThink теперь явно включается и
+  выключается: OpenRouter/RouterAI получают `reasoning: {enabled, effort}`,
+  SiliconFlow — `enable_thinking`, шлюзы только с `reasoning_effort` — `none`
+  при выключенном режиме. Раньше при выключенном DeepThink поле не
+  отправлялось, и модели с thinking по умолчанию продолжали думать.
+- Парсер SSE проверяет `reasoning_content` и `reasoning` независимо: пустой
+  `reasoning_content` больше не затирает `reasoning` стороннего провайдера.
+- В диалоге провайдера исправлена подпись `thinking: enabled|disabled` и
+  добавлены переключатели `reasoning` и `enable_thinking`.
+- Удаление API-ключа сбрасывает пропуск онбординга и возвращает экран ввода
+  ключа.
 
 ## [3.1.2] — 2026-12-12
 
-### Added
+### Добавлено
 
 - **Интерактивная консоль запуска.** Кнопка «Запустить» в редакторе теперь
   открывает полноэкранную консоль: вывод появляется по мере работы программы,
@@ -16,7 +157,7 @@ All notable changes to this project are documented here.
 - У запуска появился признак «остановлено пользователем»: он сохраняется в
   истории запусков.
 
-### Fixed
+### Исправлено
 
 - Программы больше не завершаются сразу из-за пустого stdin: в интерактивной
   консоли они ждут ввод, пока пользователь не отправит строку или не нажмёт
@@ -27,14 +168,14 @@ All notable changes to this project are documented here.
 
 ## [3.1.1] — 2026-12-12
 
-### Added
+### Добавлено
 
 - **Секретный режим** в настройках агента: инструменты выполняются без
   подтверждений. При включении показывается предупреждение, что агент сможет
   писать файлы и запускать код автоматически. `read_local_file` в этом режиме
   отклоняется, потому что требует выбора файла пользователем.
 
-### Fixed
+### Исправлено
 
 - Подтверждение инструмента больше не может «молча» ничего не сделать:
   `resolveTool` не блокируется внутренним флагом `_busy`, а при занятости
@@ -46,7 +187,7 @@ All notable changes to this project are documented here.
 
 ## [3.1.0] — 2026-12-12
 
-### Added
+### Добавлено
 
 - **Ownkey Workspace** — приватная папка приложения для кода и заметок:
   файловый браузер, создание, переименование, удаление и текстовый редактор.
@@ -69,14 +210,14 @@ All notable changes to this project are documented here.
   X25519-обмен, шестизначный код сверки (SAS) и AES-256-GCM для кадров.
   Данные не проходят через интернет-сервер.
 
-### Changed
+### Изменено
 
 - Импорт чатов принимает `.json`, `.zip` DeepSeek и `.ownkey`.
 - В настройках появились «Экспорт с паролем» и «Синхронизация по Wi-Fi».
 - История запусков и консоль доступны из Workspace.
 - Системный промт и описания инструментов обновлены под Python и Lua.
 
-### Fixed
+### Исправлено
 
 - На Android `.ownkey` больше не скрывается в системном выборе файлов:
   убран MIME-фильтр, расширение проверяется после выбора.
@@ -84,14 +225,14 @@ All notable changes to this project are documented here.
 - Запуск скриптов с пробелом перед расширением (`Main. py`) определяется
   как Python.
 
-### Security
+### Безопасность
 
 - Python — полноценный CPython в процессе приложения, а не отдельная ОС-
   песочница: он может обращаться к сети и файлам в рамках прав приложения.
   Поэтому запуск подтверждается, а перед запуском показывается код.
 - JavaScript и Lua изолированы сильнее: без сети и доступа к файлам.
 
-### Build
+### Сборка
 
 - Добавлен `serious_python`; release APK собирается скриптом
   `tool/build_android_release.ps1`.
@@ -100,12 +241,12 @@ All notable changes to this project are documented here.
 
 ## [3.0.2] — 2026-12-12
 
-### Added
+### Добавлено
 
 - В меню чатов появился пункт «Статистика расхода»: суммарные токены и деньги
   по всем чатам на устройстве, число ответов и разбивка по моделям.
 
-### Fixed
+### Исправлено
 
 - Веб-поиск снова работает при включённых инструментах. DeepSeek отвечает
   `400`, если объявить `deepseek_web_search` вместе с function-calling
@@ -125,7 +266,7 @@ All notable changes to this project are documented here.
 Стабилизирующее обновление после 3.0.0: большие чаты, черновики, проверка
 вложений и ландшафт с клавиатурой.
 
-### Added
+### Добавлено
 
 - Черновики пользователя сохраняются в зашифрованной БД (`conversations.draft_text`,
   схема `10 → 11`) с дебаунсом 300 мс и восстанавливаются после перезапуска и
@@ -140,7 +281,7 @@ All notable changes to this project are documented here.
 - Debug-сборка использует `applicationId` `io.github.hoiz1668.ownkey.debug` и
   ставится рядом с release-версией без замены её данных.
 
-### Changed
+### Изменено
 
 - Лента чата перевёрнута (`reverse: true`, offset 0 — низ). «Загрузить ещё»
   вставляет старые сообщения сверху и больше не сдвигает читаемое сообщение;
@@ -155,7 +296,7 @@ All notable changes to this project are documented here.
   ввода, инструменты и кнопка отправки оставались над клавиатурой. Поддерево
   `ChatScreen` при этом не пересоздаётся и не теряет фокус.
 
-### Fixed
+### Исправлено
 
 - «Загрузить ещё» в большом чате больше не показывает начало новой страницы.
 - Дальний переход к последнему сообщению не анимируется через весь список и не
@@ -165,7 +306,7 @@ All notable changes to this project are documented here.
   понятным сообщением RU/EN.
 - Черновик не удаляется вместе с пустым чатом при переходе на другой диалог.
 
-### Verified
+### Проверено
 
 - `flutter analyze --no-fatal-infos` — без ошибок и предупреждений.
 - `flutter test` — 117 тестов.
@@ -179,7 +320,7 @@ All notable changes to this project are documented here.
 Приложение переименовано: **DeepChat → Ownkey Chat**, новый `applicationId`
 `io.github.hoiz1668.ownkey`.
 
-### Breaking
+### Несовместимые изменения
 
 - Это **новое приложение для Android**, а не обновление DeepChat 2.x. Автоматически
   обновиться нельзя: Android считает разные `applicationId` разными
@@ -190,12 +331,12 @@ All notable changes to this project are documented here.
 - Файлы, сохранённые инструментом `save_file`, остаются в `Downloads/DeepChat`.
   Новые сохраняются в `Downloads/Ownkey`.
 
-### Added
+### Добавлено
 
 - Предпросмотр фото в чате: тап по миниатюре открывает полноэкранный просмотр
   с зумом щипком и свайпом между картинками сообщения.
 
-### Changed
+### Изменено
 
 - Новая палитра «латунь на тёплой тьме» вместо синего DeepSeek: акцент
   `#E3A64B` в тёмной теме и `#8F5300` в светлой. Все пары «текст/фон»
@@ -217,7 +358,7 @@ All notable changes to this project are documented here.
   README, примеры проверки APK и настройки окружения, удалён внутренний план
   переименования.
 
-### Fixed
+### Исправлено
 
 - Импорт ZIP DeepSeek: лимит архива поднят с 256 МБ до **1 ГБ** — ровно как
   обещает подпись в интерфейсе. Распакованный объём ограничен 2 ГБ, отдельная
@@ -292,7 +433,7 @@ All notable changes to this project are documented here.
 
 ## [2.4.0] — 2026-12-06
 
-### Added
+### Добавлено
 
 - Adaptive two-pane tablet layout: the chat list is always visible next to the
   chat, with a dedicated app bar for the conversation pane. Phones keep the
@@ -303,7 +444,7 @@ All notable changes to this project are documented here.
   composer wrapping at 200% text scale, short landscape composer height and
   tablet onboarding.
 
-### Changed
+### Изменено
 
 - Chat feed, composer and welcome screen no longer stretch across the full
   tablet width; lines stay readable and the welcome content is centred.
@@ -317,7 +458,7 @@ All notable changes to this project are documented here.
   420 px.
 - Onboarding keeps a focused single-column form with adaptive page padding.
 
-### Fixed
+### Исправлено
 
 - Welcome cards and suggestions no longer ignore their maximum width inside a
   vertical scroll view.
@@ -329,7 +470,7 @@ All notable changes to this project are documented here.
 
 ## [2.3.2] — 2026-12-06
 
-### Fixed
+### Исправлено
 
 - OTA updates download again on Android 7.0 and older. GitHub serves release
   assets from `release-assets.githubusercontent.com` with a Let's Encrypt
@@ -339,7 +480,7 @@ All notable changes to this project are documented here.
   addition to the system roots.
 - APK signature and version verification before installation is unchanged.
 
-### Upgrade note
+### Обновление
 
 - The fix only applies once it is installed. On Android 7.0 and older, users
   still running 2.3.1 or earlier have to install this release manually from
@@ -347,12 +488,12 @@ All notable changes to this project are documented here.
 
 ## [2.3.1] — 2026-12-06
 
-### Added
+### Добавлено
 
 - Full Russian/English localization, including system Material strings, API errors, update/import flows and English legal documents.
 - English system instruction and tool descriptions.
 
-### Fixed
+### Исправлено
 
 - API key deletion now explains that history stays encrypted but requires a key to open.
 - Onboarding opens the DeepSeek key page; API keys can be saved with a warning on 402/429/network errors.
@@ -370,13 +511,13 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [2.3.0] — 2026-12-06
 
-### Added
+### Добавлено
 
 - Configurable response limit in Settings: 8K, 32K or 128K tokens.
 - Encrypted recovery file if a plaintext-to-SQLCipher migration cannot finish.
 - Database indexes for faster chat lists, branch switching and active-message queries.
 
-### Security
+### Безопасность
 
 - Release signing material moved out of the project tree; local builds use
   `DEEPCHAT_SIGNING_DIR` / `~/.deepchat-signing`. CI keeps signing secrets in
@@ -391,7 +532,7 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 - Reading a local file now requires a second explicit confirmation after the
   file is selected.
 
-### Fixed
+### Исправлено
 
 - Streaming finalization race could lose the last tokens or leave a message
   stuck in `streaming` when a new message was sent immediately after completion.
@@ -410,7 +551,7 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 - Update checks are marked complete only after a valid GitHub response.
 - Chat previews, markdown links, LaTeX-in-code and cost estimation were fixed.
 
-### Performance
+### Производительность
 
 - Live streaming render is throttled and long answers temporarily switch to
   plain text; math parsing is disabled for long live responses.
@@ -424,7 +565,7 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [2.2.0] — 2026-12-06
 
-### Added
+### Добавлено
 
 - Editing your own messages: long-press a user bubble or tap the pencil icon.
   The edited message becomes a new branch, so the previous version stays
@@ -436,7 +577,7 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
   (Cloudflare Pages and jsDelivr) and the Bank of Russia daily rates. The
   Sources line in Settings shows which provider was used.
 
-### Fixed
+### Исправлено
 
 - Code blocks no longer have a double border: `flutter_markdown_plus` added its
   own `pre` decoration on top of the custom code block.
@@ -452,7 +593,7 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [2.1.0] — 2026-12-06
 
-### Added
+### Добавлено
 
 - API health dot in the app bar: green/yellow/red/grey states, animated colour
   transitions, a breathing pulse for degraded service, and tap/long-press
@@ -467,7 +608,7 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 - Chat deletion now collapses and fades the row before the history is removed,
   with tactile feedback and a stable list position.
 
-### Fixed
+### Исправлено
 
 - Large DeepSeek ZIP imports: archives are streamed to disk instead of being
   unpacked into memory, limits now allow a 1 GB ZIP / 4 GB unpacked with a
@@ -482,7 +623,7 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [2.0.1] — 2026-12-06
 
-### Fixed
+### Исправлено
 
 - Raw exceptions are no longer shown in the UI: onboarding, settings, import,
   export, updates, chat, sharing and tools now use human-readable errors.
@@ -506,7 +647,7 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 - Signing verification is documented in `docs/SIGNING.md`, including the
   release certificate SHA-256 fingerprint.
 
-### Changed
+### Изменено
 
 - GitHub Releases now use curated notes from `docs/release-notes/<version>.md`
   or the matching CHANGELOG section instead of a bare compare link.
@@ -515,7 +656,7 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [2.0.0] — 2026-12-06
 
-### Security
+### Безопасность
 
 - SQLCipher encryption for the local history database; the database key is
   stored separately in the Android Keystore.
@@ -530,14 +671,14 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 - Native filename sanitisation for `save_file`; tool confirmation shows a
   content preview.
 
-### Added
+### Добавлено
 
 - FTS5 search over message content, chat titles and previews with LIKE fallback.
 - Draft persistence during streaming and automatic recovery after process death.
 - Release pipeline checks signing secrets and derives a monotonic versionCode
   from `1000 + github.run_number`.
 
-### Changed
+### Изменено
 
 - Settings and FX rates moved from secure storage to SharedPreferences.
 - Streaming no longer rebuilds the whole chat or reparses markdown on every
@@ -545,7 +686,7 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 - ZIP import and JSON export/import move heavy work off the UI isolate.
 - Attachment files are deleted together with their chats when owned by the app.
 
-### Fixed
+### Исправлено
 
 - `awaitingTool` status no longer becomes `done` after restart.
 - Double-tap request races and Stop/stream finalization races.
@@ -557,26 +698,26 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [1.5.0] — 2026-12-05
 
-### Added
+### Добавлено
 
 - Copy button in the corner of every code block.
 - Import progress dialog with a progress bar, percentage and the name of the
   chat being imported.
 
-### Fixed
+### Исправлено
 
 - Long code lines wrap inside the block instead of being clipped on the right.
 
 ## [1.4.1] — 2026-12-05
 
-### Fixed
+### Исправлено
 
 - Branch switcher is shown on user messages too, so branches created by
   editing a prompt can be flipped.
 
 ## [1.4.0] — 2026-12-05
 
-### Added
+### Добавлено
 
 - Import of the official DeepSeek export (`deepseek_data-*.zip`,
   `export_format_version: 3`): full message tree with branches, images from
@@ -587,14 +728,14 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 - Non-image attachments are kept as labels when the export has no file bytes.
 - Imported images are uploaded to the Files API lazily on first use.
 
-### Notes
+### Примечания
 
 - The archive is parsed on the UI isolate; very large exports may block the
   interface while importing.
 
 ## [1.3.1] — 2026-12-05
 
-### Changed
+### Изменено
 
 - The model selector in the composer is labelled **Flash** / **Pro** and the
   whole pill row fits without horizontal scrolling, even with the microphone
@@ -604,20 +745,20 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [1.3.0] — 2026-12-05
 
-### Added
+### Добавлено
 
 - Files saved by the model go to the public `Downloads/DeepChat` folder through
   MediaStore on Android 10+ and are visible in any file manager.
 - **Share** button in the tool card for a saved file.
 - Animated update check: rotating spinner and a live status line.
 
-### Fixed
+### Исправлено
 
 - Fixed model caption at the bottom of the chat that does not scroll.
 
 ## [1.2.1] — 2026-12-05
 
-### Fixed
+### Исправлено
 
 - Sending a new message while a tool call is still waiting for confirmation
   is blocked with a hint instead of producing an API error.
@@ -626,7 +767,7 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [1.2.0] — 2026-12-05
 
-### Added
+### Добавлено
 
 - Client-side tools (function calling): current date and time, arithmetic
   calculator, reading a local text file, saving a file.
@@ -634,21 +775,21 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
   the result is shown in the same card and sent back to the model.
 - Tools toggle in settings.
 
-### Notes
+### Примечания
 
 - The DeepSeek API does not allow web-search tools and function tools in the
   same request, so Search mode takes precedence when both are enabled.
 
 ## [1.1.1] — 2026-12-05
 
-### Fixed
+### Исправлено
 
 - The chat cost in the header and the usage sheet now include regenerated
   branches, not only the visible answer.
 
 ## [1.1.0] — 2026-12-05
 
-### Added
+### Добавлено
 
 - Voice input: on-device speech recognition with a microphone button in the composer.
 - Read aloud: any answer can be spoken with the system TTS engine.
@@ -656,35 +797,35 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 - Message branching: regenerating keeps earlier answers and the ‹ 1/2 › switcher flips between them.
 - Export a single chat as Markdown, export and import the whole history as JSON.
 
-### Fixed
+### Исправлено
 
 - The history filter no longer stays applied after the drawer is closed.
 
 ## [1.0.3] — 2026-12-05
 
-### Added
+### Добавлено
 
 - OLED theme with a true black interface.
 
-### Fixed
+### Исправлено
 
 - The keyboard no longer flashes when opening the chat drawer.
 - All web-search results are visible: the source list expands to show every hit.
 
 ## [1.0.2] — 2026-12-05
 
-### Changed
+### Изменено
 
 - Release notes in the update dialog are rendered as markdown.
 
 ## [1.0.1] — 2026-12-05
 
-### Added
+### Добавлено
 
 - Branded adaptive launcher icon (gradient sparkle) instead of the Flutter default.
 - Unit tests for update version comparison.
 
-### Changed
+### Изменено
 
 - Settings footer now shows the project and license instead of a phase marker.
 
@@ -692,7 +833,7 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 First public release.
 
-### Added
+### Добавлено
 
 - Streaming chat against the DeepSeek Chat Completions API with `deepseek-flash` and `deepseek-v4-pro`.
 - DeepThink mode: `reasoning_content` panel, `low` / `high` / `max` effort, collapsible reasoning.
@@ -706,7 +847,7 @@ First public release.
 - Over-the-air updates through GitHub Releases with in-app download and install.
 - Automatic retry on transient transport failures before the first token.
 
-### Security
+### Безопасность
 
 - No backend and no telemetry; requests go directly to `api.deepseek.com`.
 - Release builds signed with a dedicated keystore; the key is never committed.

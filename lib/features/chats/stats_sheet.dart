@@ -25,7 +25,9 @@ class _StatsSheetState extends State<StatsSheet> {
   late Future<GlobalUsage> _future = widget.repository.globalUsage();
 
   void _reload() {
-    setState(() => _future = widget.repository.globalUsage());
+    setState(() {
+      _future = widget.repository.globalUsage();
+    });
   }
 
   @override
@@ -108,10 +110,7 @@ class _StatsSheetState extends State<StatsSheet> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _Row(
-          label: l10n.t('stats.chats'),
-          value: formatTokens(usage.chats),
-        ),
+        _Row(label: l10n.t('stats.chats'), value: formatTokens(usage.chats)),
         _Row(
           label: l10n.t('stats.responses'),
           value: formatTokens(total.responses),
@@ -224,10 +223,7 @@ class _ErrorBlock extends StatelessWidget {
               style: theme.textTheme.bodyMedium,
             ),
           ),
-          TextButton(
-            onPressed: onRetry,
-            child: Text(l10n.t('common.retry')),
-          ),
+          TextButton(onPressed: onRetry, child: Text(l10n.t('common.retry'))),
         ],
       ),
     );

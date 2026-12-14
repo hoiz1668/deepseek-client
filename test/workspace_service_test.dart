@@ -68,4 +68,43 @@ void main() {
       throwsA(isA<WorkspaceException>()),
     );
   });
+
+  test('поиск ограничивает длину запроса и строку результата', () async {
+    await workspace.writeText('a.txt', 'x' * 1000);
+    expect(
+      () => workspace.search('x' * (WorkspaceService.maxSearchQueryChars + 1)),
+      throwsA(isA<WorkspaceException>()),
+    );
+    final matches = await workspace.search('x');
+    expect(matches, hasLength(1));
+    expect(matches.single.text.length, WorkspaceService.maxSearchLineChars + 1);
+    expect(matches.single.text.endsWith('…'), isTrue);
+  });
+
+  test('не читает файлы через symlink за пределами workspace', () async {
+    final outside = await Directory.systemTemp.createTemp('ownkey-outside');
+    addTearDown(() async {
+      if (await outside.exists()) await outside.delete(recursive: true);
+    });
+    final secret = File('${outside.path}/secret.txt');
+    await secret.writeAsString('top secret');
+    final link = Link('${root.path}/leak.txt');
+    try {
+      await link.create(secret.path);
+    } on FileSystemException {
+      // На Windows без прав на symlink проверка невозможна; на Android/Linux
+      // и в CI тест выполняется.
+      return;
+    }
+
+    expect((await workspace.list()).map((entry) => entry.path), isEmpty);
+    expect(
+      () => workspace.readText('leak.txt'),
+      throwsA(isA<WorkspaceException>()),
+    );
+    expect(
+      () => workspace.writeText('leak.txt', 'overwrite'),
+      throwsA(isA<WorkspaceException>()),
+    );
+  });
 }

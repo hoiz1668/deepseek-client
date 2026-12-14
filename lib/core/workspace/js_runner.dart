@@ -32,6 +32,9 @@ class JsRunResult {
 class JsRunner {
   static const int maxSourceChars = 512 * 1024;
   static const int maxLogLines = 2000;
+  static const int maxLogChars = 256 * 1024;
+  static const int maxLineChars = 10000;
+  static const int maxMemoryBytes = 32 * 1024 * 1024;
 
   Future<JsRunResult> run(
     String source, {
@@ -120,7 +123,10 @@ class JsRunner {
   ) {
     QuickJsRuntime2? runtime;
     try {
-      runtime = QuickJsRuntime2(timeout: timeoutMs);
+      runtime = QuickJsRuntime2(
+        timeout: timeoutMs,
+        memoryLimit: maxMemoryBytes,
+      );
       runtime.evaluate(_prelude);
       runtime.evaluate('__ownkey.stdin = ${jsonEncode(stdinLines)};');
       final encoded = jsonEncode(source);
@@ -151,6 +157,12 @@ class JsRunner {
             logs: logs,
             error: errors.join('\n'),
             timedOut: errors.join('\n').toLowerCase().contains('interrupt'),
+          );
+        }
+        if (decoded['limitHit'] == true) {
+          return JsRunResult(
+            logs: logs,
+            error: 'Выполнение остановлено: вывод превысил лимит.',
           );
         }
       }
@@ -185,12 +197,22 @@ globalThis.__ownkey = {
       return String(value);
     }
   },
+  limitHit: false,
+  logChars: 0,
   push: function (arguments) {
+    if (this.limitHit) return;
     var parts = [];
     for (var i = 0; i < arguments.length; i++) {
       parts.push(this.fmt(arguments[i]));
     }
-    this.logs.push(parts.join(' '));
+    var line = parts.join(' ');
+    if (line.length > 10000) line = line.slice(0, 10000);
+    if (this.logChars + line.length > 262144) {
+      this.limitHit = true;
+      return;
+    }
+    this.logChars += line.length;
+    this.logs.push(line);
     if (this.logs.length > 2000) this.logs.shift();
   },
   readline: function () {
@@ -205,7 +227,7 @@ globalThis.__ownkey = {
     }
   },
   result: function () {
-    return JSON.stringify({ logs: this.logs, errors: this.errors });
+    return JSON.stringify({ logs: this.logs, errors: this.errors, limitHit: this.limitHit });
   }
 };
 globalThis.console = {
@@ -247,10 +269,21 @@ globalThis.__ownkey = {
       return String(value);
     }
   },
+  limitHit: false,
+  logChars: 0,
   emit: function (text) {
-    sendMessage('ownkey_out', JSON.stringify(String(text)));
+    if (this.limitHit) return;
+    var value = String(text);
+    if (value.length > 10000) value = value.slice(0, 10000);
+    if (this.logChars + value.length > 262144) {
+      this.limitHit = true;
+      return;
+    }
+    this.logChars += value.length;
+    sendMessage('ownkey_out', JSON.stringify(value));
   },
   push: function (arguments) {
+    if (this.limitHit) return;
     var parts = [];
     for (var i = 0; i < arguments.length; i++) {
       parts.push(this.fmt(arguments[i]));
@@ -270,7 +303,7 @@ globalThis.__ownkey = {
     }
   },
   result: function () {
-    return JSON.stringify({ logs: this.logs, errors: this.errors });
+    return JSON.stringify({ logs: this.logs, errors: this.errors, limitHit: this.limitHit });
   }
 };
 globalThis.console = {
@@ -312,7 +345,7 @@ void _jsSessionEntry(List<Object?> args) {
   );
   QuickJsRuntime2? runtime;
   try {
-    runtime = QuickJsRuntime2();
+    runtime = QuickJsRuntime2(memoryLimit: JsRunner.maxMemoryBytes);
     runtime.setupBridge('ownkey_out', (dynamic text) {
       appendSessionText(outputPath, text is String ? text : '$text');
     });
@@ -330,6 +363,8 @@ void _jsSessionEntry(List<Object?> args) {
         final errors = decoded['errors'];
         if (errors is List && errors.isNotEmpty) {
           error = errors.join('\n');
+        } else if (decoded['limitHit'] == true) {
+          error = 'Выполнение остановлено: вывод превысил лимит.';
         }
       }
     }

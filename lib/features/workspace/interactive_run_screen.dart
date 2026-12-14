@@ -23,7 +23,8 @@ class _InteractiveRunScreenState extends State<InteractiveRunScreen> {
   final _input = TextEditingController();
   final _focus = FocusNode();
   final _scroll = ScrollController();
-  final _buffer = StringBuffer();
+  String _buffer = '';
+  static const int _maxBufferChars = 2 * 1024 * 1024;
   StreamSubscription<String>? _subscription;
   ScriptRunResult? _result;
   bool _finished = false;
@@ -35,10 +36,18 @@ class _InteractiveRunScreenState extends State<InteractiveRunScreen> {
   @override
   void initState() {
     super.initState();
-    _buffer.write(_session.currentText);
+    _append(_session.currentText);
     _scroll.addListener(_onScroll);
     _subscription = _session.output.listen(_onOutput);
     unawaited(_session.done.then(_onDone));
+  }
+
+  void _append(String chunk) {
+    if (chunk.isEmpty) return;
+    _buffer += chunk;
+    if (_buffer.length > _maxBufferChars) {
+      _buffer = _buffer.substring(_buffer.length - _maxBufferChars);
+    }
   }
 
   void _onScroll() {
@@ -49,7 +58,7 @@ class _InteractiveRunScreenState extends State<InteractiveRunScreen> {
 
   void _onOutput(String chunk) {
     if (!mounted) return;
-    setState(() => _buffer.write(chunk));
+    setState(() => _append(chunk));
     _scrollToBottom();
   }
 
@@ -77,7 +86,7 @@ class _InteractiveRunScreenState extends State<InteractiveRunScreen> {
     _input.clear();
     // Программа не эхо-выводит ввод при перенаправленном stdin,
     // поэтому показываем введённую строку в консоли сами.
-    setState(() => _buffer.write('> $text\n'));
+    setState(() => _append('> $text\n'));
     _session.sendLine(text);
     _scrollToBottom();
     _focus.requestFocus();
@@ -105,7 +114,7 @@ class _InteractiveRunScreenState extends State<InteractiveRunScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final l10n = context.l10n;
-    final text = _buffer.toString();
+    final text = _buffer;
     return Scaffold(
       appBar: AppBar(
         title: Column(

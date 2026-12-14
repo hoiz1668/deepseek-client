@@ -11,6 +11,7 @@ import 'fx_rates.dart';
 class AppSettings {
   const AppSettings({
     this.model = 'deepseek-flash',
+    this.providerId = 'deepseek',
     this.thinking = true,
     this.effort = 'high',
     this.maxTokens = 8192,
@@ -20,12 +21,30 @@ class AppSettings {
     this.currency = 'RUB',
     this.haptics = true,
     this.sounds = true,
+    this.locale = 'system',
+    this.onboardingSkipped = false,
     this.systemPrompt = kDefaultSystemPrompt,
     this.agentMaxSteps = defaultAgentMaxSteps,
     this.agentMaxTokens = defaultAgentMaxTokens,
     this.agentMaxCostUsd = defaultAgentMaxCostUsd,
     this.secretMode = false,
+    this.autonomousCodeRun = false,
+    this.allowWorkspacePackages = false,
+    this.notifyOnComplete = true,
+    this.backgroundWork = true,
+    this.backgroundPermissionAsked = false,
+    this.providerModels = const {},
+    this.providerAliases = const {},
+    this.customProviders = const [],
+    this.experimentalProviders = false,
   });
+
+  static const List<String> localeOptions = ['system', 'ru', 'en'];
+
+  static String normalizeLocale(Object? value) {
+    if (value is String && localeOptions.contains(value)) return value;
+    return 'system';
+  }
 
   static const List<int> maxTokensOptions = [8192, 32768, 131072];
 
@@ -67,6 +86,10 @@ class AppSettings {
   }
 
   final String model;
+
+  /// Провайдер по умолчанию. Пока поддержан только официальный DeepSeek;
+  /// поле и карта алиасов — задел под 3.4.
+  final String providerId;
   final bool thinking;
   final String effort;
   final int maxTokens;
@@ -81,6 +104,12 @@ class AppSettings {
   final bool haptics;
   final bool sounds;
 
+  /// Язык интерфейса: `system`, `ru` или `en`.
+  final String locale;
+
+  /// Пользователь нажал «Продолжить без ключа» на онбординге.
+  final bool onboardingSkipped;
+
   /// Инструкция, которая отправляется модели перед каждым запросом.
   /// Пустая строка — системный промт отключён.
   final String systemPrompt;
@@ -94,13 +123,48 @@ class AppSettings {
   /// Максимум стоимости одного агентного хода в USD.
   final double agentMaxCostUsd;
 
-  /// Автоматически разрешать вызовы инструментов без диалогов.
-  ///
-  /// Опасно: агент сможет писать файлы и запускать код без подтверждения.
+  /// Автоматически разрешать безопасные инструменты Workspace без
+  /// диалогов (автономный агент). Внутреннее имя `secret_mode` сохранено
+  /// для совместимости со старыми настройками.
   final bool secretMode;
+
+  /// Разрешать агенту в автономном режиме также запускать код
+  /// (`workspace_run`). По умолчанию выключено.
+  final bool autonomousCodeRun;
+
+  /// Разрешить агенту устанавливать pure-Python пакеты в Workspace
+  /// (`workspace_install_package`). По умолчанию выключено.
+  final bool allowWorkspacePackages;
+
+  /// Показывать уведомление о завершении фоновой задачи.
+  final bool notifyOnComplete;
+
+  /// Запускать foreground-сервис на время генерации/выполнения скрипта.
+  final bool backgroundWork;
+
+  /// Пользователю уже предлагали разрешить уведомления (Android 13+).
+  final bool backgroundPermissionAsked;
+
+  /// Модель по умолчанию для каждого провайдера (providerId -> appModelId).
+  final Map<String, String> providerModels;
+
+  /// Переопределения маппинга моделей (providerId -> appModelId -> id у
+  /// провайдера). Пустая строка означает «вернуть значение профиля».
+  final Map<String, Map<String, String>> providerAliases;
+
+  /// Пользовательские профили провайдеров без секретов.
+  final List<Map<String, dynamic>> customProviders;
+
+  /// Флаг беты: сторонние провайдеры скрыты, пока пользователь явно не
+  /// включит их в расширенных настройках.
+  final bool experimentalProviders;
+
+  /// Новое название для UI; оставлено алиасом, чтобы не ломать код 3.1.
+  bool get autonomousAgent => secretMode;
 
   AppSettings copyWith({
     String? model,
+    String? providerId,
     bool? thinking,
     String? effort,
     int? maxTokens,
@@ -110,14 +174,26 @@ class AppSettings {
     String? currency,
     bool? haptics,
     bool? sounds,
+    String? locale,
+    bool? onboardingSkipped,
     String? systemPrompt,
     int? agentMaxSteps,
     int? agentMaxTokens,
     double? agentMaxCostUsd,
     bool? secretMode,
+    bool? autonomousCodeRun,
+    bool? allowWorkspacePackages,
+    bool? notifyOnComplete,
+    bool? backgroundWork,
+    bool? backgroundPermissionAsked,
+    Map<String, String>? providerModels,
+    Map<String, Map<String, String>>? providerAliases,
+    List<Map<String, dynamic>>? customProviders,
+    bool? experimentalProviders,
   }) {
     return AppSettings(
       model: model ?? this.model,
+      providerId: providerId ?? this.providerId,
       thinking: thinking ?? this.thinking,
       effort: effort ?? this.effort,
       maxTokens: maxTokens ?? this.maxTokens,
@@ -127,16 +203,31 @@ class AppSettings {
       currency: currency ?? this.currency,
       haptics: haptics ?? this.haptics,
       sounds: sounds ?? this.sounds,
+      locale: locale ?? this.locale,
+      onboardingSkipped: onboardingSkipped ?? this.onboardingSkipped,
       systemPrompt: systemPrompt ?? this.systemPrompt,
       agentMaxSteps: agentMaxSteps ?? this.agentMaxSteps,
       agentMaxTokens: agentMaxTokens ?? this.agentMaxTokens,
       agentMaxCostUsd: agentMaxCostUsd ?? this.agentMaxCostUsd,
       secretMode: secretMode ?? this.secretMode,
+      autonomousCodeRun: autonomousCodeRun ?? this.autonomousCodeRun,
+      allowWorkspacePackages:
+          allowWorkspacePackages ?? this.allowWorkspacePackages,
+      notifyOnComplete: notifyOnComplete ?? this.notifyOnComplete,
+      backgroundWork: backgroundWork ?? this.backgroundWork,
+      backgroundPermissionAsked:
+          backgroundPermissionAsked ?? this.backgroundPermissionAsked,
+      providerModels: providerModels ?? this.providerModels,
+      providerAliases: providerAliases ?? this.providerAliases,
+      customProviders: customProviders ?? this.customProviders,
+      experimentalProviders:
+          experimentalProviders ?? this.experimentalProviders,
     );
   }
 
   Map<String, dynamic> toJson() => {
     'model': model,
+    'provider_id': providerId,
     'thinking': thinking,
     'effort': effort,
     'max_tokens': maxTokens,
@@ -150,16 +241,67 @@ class AppSettings {
     'currency': currency,
     'haptics': haptics,
     'sounds': sounds,
+    'locale': locale,
+    'onboarding_skipped': onboardingSkipped,
     'system_prompt': systemPrompt,
     'agent_max_steps': agentMaxSteps,
     'agent_max_tokens': agentMaxTokens,
     'agent_max_cost_usd': agentMaxCostUsd,
     'secret_mode': secretMode,
+    'autonomous_code_run': autonomousCodeRun,
+    'allow_workspace_packages': allowWorkspacePackages,
+    'notify_on_complete': notifyOnComplete,
+    'background_work': backgroundWork,
+    'background_permission_asked': backgroundPermissionAsked,
+    'provider_models': providerModels,
+    'provider_aliases': providerAliases,
+    'custom_providers': customProviders,
+    'experimental_providers': experimentalProviders,
   };
 
   static AppSettings fromJson(Map<String, dynamic> json) {
+    final models = <String, String>{};
+    final rawModels = json['provider_models'];
+    if (rawModels is Map) {
+      for (final entry in rawModels.entries) {
+        final key = entry.key;
+        final value = entry.value;
+        if (key is String && value is String) models[key] = value;
+      }
+    }
+    final aliases = <String, Map<String, String>>{};
+    final rawAliases = json['provider_aliases'];
+    if (rawAliases is Map) {
+      for (final providerEntry in rawAliases.entries) {
+        if (providerEntry.key is! String || providerEntry.value is! Map) {
+          continue;
+        }
+        final models = <String, String>{};
+        for (final entry in (providerEntry.value as Map).entries) {
+          if (entry.key is String && entry.value is String) {
+            models[entry.key as String] = entry.value as String;
+          }
+        }
+        if (models.isNotEmpty) {
+          aliases[providerEntry.key as String] = models;
+        }
+      }
+    }
+    final custom = <Map<String, dynamic>>[];
+    final rawCustom = json['custom_providers'];
+    if (rawCustom is List) {
+      for (final item in rawCustom) {
+        if (item is Map) {
+          custom.add({
+            for (final entry in item.entries)
+              if (entry.key is String) entry.key as String: entry.value,
+          });
+        }
+      }
+    }
     return AppSettings(
       model: json['model'] as String? ?? 'deepseek-flash',
+      providerId: json['provider_id'] as String? ?? 'deepseek',
       thinking: json['thinking'] as bool? ?? true,
       effort: json['effort'] as String? ?? 'high',
       maxTokens: AppSettings.normalizeMaxTokens(json['max_tokens']),
@@ -173,6 +315,8 @@ class AppSettings {
       currency: json['currency'] as String? ?? 'RUB',
       haptics: json['haptics'] as bool? ?? true,
       sounds: json['sounds'] as bool? ?? true,
+      locale: AppSettings.normalizeLocale(json['locale']),
+      onboardingSkipped: json['onboarding_skipped'] as bool? ?? false,
       systemPrompt: json['system_prompt'] as String? ?? kDefaultSystemPrompt,
       agentMaxSteps: AppSettings.normalizeAgentMaxSteps(
         json['agent_max_steps'],
@@ -184,6 +328,17 @@ class AppSettings {
         json['agent_max_cost_usd'],
       ),
       secretMode: json['secret_mode'] as bool? ?? false,
+      autonomousCodeRun: json['autonomous_code_run'] as bool? ?? false,
+      allowWorkspacePackages:
+          json['allow_workspace_packages'] as bool? ?? false,
+      notifyOnComplete: json['notify_on_complete'] as bool? ?? true,
+      backgroundWork: json['background_work'] as bool? ?? true,
+      backgroundPermissionAsked:
+          json['background_permission_asked'] as bool? ?? false,
+      providerModels: models,
+      providerAliases: aliases,
+      customProviders: custom,
+      experimentalProviders: json['experimental_providers'] as bool? ?? false,
     );
   }
 }
@@ -208,6 +363,7 @@ class SettingsController extends ChangeNotifier {
 
   AppSettings get settings => _settings;
   String get model => _settings.model;
+  String get providerId => _settings.providerId;
   bool get thinking => _settings.thinking;
   String get effort => _settings.effort;
   int get maxTokens => _settings.maxTokens;
@@ -217,6 +373,8 @@ class SettingsController extends ChangeNotifier {
   String get currency => _settings.currency;
   bool get haptics => _settings.haptics;
   bool get sounds => _settings.sounds;
+  String get locale => _settings.locale;
+  bool get onboardingSkipped => _settings.onboardingSkipped;
   String get systemPrompt => _settings.systemPrompt;
   bool get systemPromptIsDefault =>
       isDefaultSystemPrompt(_settings.systemPrompt);
@@ -224,6 +382,17 @@ class SettingsController extends ChangeNotifier {
   int get agentMaxTokens => _settings.agentMaxTokens;
   double get agentMaxCostUsd => _settings.agentMaxCostUsd;
   bool get secretMode => _settings.secretMode;
+  bool get autonomousAgent => _settings.secretMode;
+  bool get autonomousCodeRun => _settings.autonomousCodeRun;
+  bool get allowWorkspacePackages => _settings.allowWorkspacePackages;
+  bool get notifyOnComplete => _settings.notifyOnComplete;
+  bool get backgroundWork => _settings.backgroundWork;
+  bool get backgroundPermissionAsked => _settings.backgroundPermissionAsked;
+  Map<String, String> get providerModels => _settings.providerModels;
+  Map<String, Map<String, String>> get providerAliases =>
+      _settings.providerAliases;
+  List<Map<String, dynamic>> get customProviders => _settings.customProviders;
+  bool get experimentalProviders => _settings.experimentalProviders;
   Map<String, double> get rates => _rates;
   DateTime? get ratesUpdatedAt => _ratesAt;
   String? get ratesSource => _ratesSource;
@@ -291,8 +460,70 @@ class SettingsController extends ChangeNotifier {
     }
   }
 
-  Future<void> setModel(String model) =>
-      update(_settings.copyWith(model: model));
+  /// Модель по умолчанию для текущего провайдера. Запоминаем её в
+  /// `providerModels`, чтобы при возврате к провайдеру подставилась она.
+  Future<void> setModel(String model) => update(
+    _settings.copyWith(
+      model: model,
+      providerModels: {..._settings.providerModels, providerId: model},
+    ),
+  );
+
+  Future<void> setProviderId(String value) =>
+      update(_settings.copyWith(providerId: value));
+
+  /// Переключает провайдера и подставляет его модель по умолчанию.
+  Future<void> selectProvider(String providerId, {String? defaultModel}) {
+    final remembered = _settings.providerModels[providerId];
+    final model = remembered != null && remembered.isNotEmpty
+        ? remembered
+        : (defaultModel ?? _settings.model);
+    return update(
+      _settings.copyWith(
+        providerId: providerId,
+        model: model,
+        providerModels: {..._settings.providerModels, providerId: model},
+      ),
+    );
+  }
+
+  /// Переопределяет ID модели у провайдера. Пустая строка сбрасывает
+  /// переопределение к значению профиля.
+  Future<void> setProviderAlias(
+    String providerId,
+    String appModel,
+    String providerModel,
+  ) {
+    final next = <String, Map<String, String>>{
+      for (final entry in _settings.providerAliases.entries)
+        entry.key: Map<String, String>.from(entry.value),
+    };
+    final models = next.putIfAbsent(providerId, () => {});
+    final trimmed = providerModel.trim();
+    if (trimmed.isEmpty) {
+      models.remove(appModel);
+      if (models.isEmpty) next.remove(providerId);
+    } else {
+      models[appModel] = trimmed;
+    }
+    return update(_settings.copyWith(providerAliases: next));
+  }
+
+  Future<void> setCustomProviders(List<Map<String, dynamic>> providers) =>
+      update(_settings.copyWith(customProviders: providers));
+
+  Future<void> setExperimentalProviders(bool value) =>
+      update(_settings.copyWith(experimentalProviders: value));
+  Future<void> setLocale(String value) =>
+      update(_settings.copyWith(locale: AppSettings.normalizeLocale(value)));
+  Future<void> setOnboardingSkipped(bool value) =>
+      update(_settings.copyWith(onboardingSkipped: value));
+  Future<void> setNotifyOnComplete(bool value) =>
+      update(_settings.copyWith(notifyOnComplete: value));
+  Future<void> setBackgroundWork(bool value) =>
+      update(_settings.copyWith(backgroundWork: value));
+  Future<void> setBackgroundPermissionAsked(bool value) =>
+      update(_settings.copyWith(backgroundPermissionAsked: value));
   Future<void> setThinking(bool value) =>
       update(_settings.copyWith(thinking: value));
   Future<void> setEffort(String effort) =>
@@ -317,8 +548,22 @@ class SettingsController extends ChangeNotifier {
       update(_settings.copyWith(agentMaxTokens: value));
   Future<void> setAgentMaxCostUsd(double value) =>
       update(_settings.copyWith(agentMaxCostUsd: value));
-  Future<void> setSecretMode(bool value) =>
-      update(_settings.copyWith(secretMode: value));
+  Future<void> setSecretMode(bool value) => setAutonomous(value);
+
+  /// Включает/выключает автономного агента. При выключении также
+  /// сбрасываем разрешение на запуск кода, чтобы при следующем включении
+  /// оно снова было выключено по умолчанию.
+  Future<void> setAutonomous(bool value) => update(
+    _settings.copyWith(
+      secretMode: value,
+      autonomousCodeRun: value ? _settings.autonomousCodeRun : false,
+    ),
+  );
+
+  Future<void> setAutonomousCodeRun(bool value) =>
+      update(_settings.copyWith(autonomousCodeRun: value));
+  Future<void> setAllowWorkspacePackages(bool value) =>
+      update(_settings.copyWith(allowWorkspacePackages: value));
   Future<void> resetSystemPrompt() =>
       update(_settings.copyWith(systemPrompt: kDefaultSystemPrompt));
 

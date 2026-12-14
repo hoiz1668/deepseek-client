@@ -160,6 +160,7 @@ class Conversation {
     required this.title,
     required this.titleAuto,
     required this.model,
+    this.providerId = 'deepseek',
     required this.thinking,
     required this.effort,
     required this.createdAt,
@@ -175,6 +176,10 @@ class Conversation {
   final String title;
   final bool titleAuto;
   final String model;
+
+  /// Идентификатор API-провайдера, к которому относится чат.
+  /// Пока это всегда `deepseek`, но поле нужно для миграции 3.4.
+  final String providerId;
   final bool thinking;
   final String effort;
   final bool webSearch;
@@ -193,6 +198,7 @@ class Conversation {
     String? title,
     bool? titleAuto,
     String? model,
+    String? providerId,
     bool? thinking,
     String? effort,
     bool? webSearch,
@@ -207,6 +213,7 @@ class Conversation {
       title: title ?? this.title,
       titleAuto: titleAuto ?? this.titleAuto,
       model: model ?? this.model,
+      providerId: providerId ?? this.providerId,
       thinking: thinking ?? this.thinking,
       effort: effort ?? this.effort,
       webSearch: webSearch ?? this.webSearch,
@@ -224,6 +231,7 @@ class Conversation {
     'title': title,
     'title_auto': titleAuto ? 1 : 0,
     'model': model,
+    'provider_id': providerId,
     'thinking': thinking ? 1 : 0,
     'effort': effort,
     'web_search': webSearch ? 1 : 0,
@@ -239,6 +247,7 @@ class Conversation {
     title: row['title'] as String? ?? '',
     titleAuto: (row['title_auto'] as int? ?? 1) == 1,
     model: row['model'] as String? ?? 'deepseek-flash',
+    providerId: row['provider_id'] as String? ?? 'deepseek',
     thinking: (row['thinking'] as int? ?? 1) == 1,
     effort: row['effort'] as String? ?? 'high',
     webSearch: (row['web_search'] as int? ?? 0) == 1,

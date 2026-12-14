@@ -79,6 +79,17 @@ void main() {
       );
     });
 
+    test('изображения проверяются по сигнатуре, MIME нормализуется', () {
+      final png = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0];
+      final jpeg = [0xff, 0xd8, 0xff, 0xe0];
+      expect(AttachmentRules.isImageContentValid('photo.png', png), isTrue);
+      expect(AttachmentRules.isImageContentValid('photo.jpg', jpeg), isTrue);
+      expect(AttachmentRules.isImageContentValid('photo.png', jpeg), isFalse);
+      expect(AttachmentRules.isImageContentValid('payload.html', png), isFalse);
+      expect(AttachmentRules.imageMimeFor('photo.PNG'), 'image/png');
+      expect(AttachmentRules.detectImageMime([1, 2, 3]), isNull);
+    });
+
     test('purpose и таймаут зависят от типа', () {
       expect(AttachmentRules.purposeFor('photo.jpg'), 'user_data');
       expect(

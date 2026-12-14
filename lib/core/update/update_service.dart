@@ -2,11 +2,14 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:crypto/crypto.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../l10n/app_strings.dart';
 import 'github_roots.dart';
@@ -19,6 +22,7 @@ class AppUpdate {
     required this.apkUrl,
     this.sizeBytes = 0,
     this.publishedAt,
+    this.digest,
   });
 
   final String version;
@@ -27,6 +31,9 @@ class AppUpdate {
   final String apkUrl;
   final int sizeBytes;
   final DateTime? publishedAt;
+
+  /// SHA-256 из GitHub API (`sha256:<hex>`), если GitHub его вернул.
+  final String? digest;
 }
 
 class UpdateCheckResult {
@@ -44,8 +51,11 @@ class UpdateCancelled implements Exception {
 
 /// Обновления «по воздуху» через GitHub Releases.
 class UpdateService {
-  UpdateService({http.Client Function()? clientFactory})
-    : _clientFactory = clientFactory ?? _createClient;
+  UpdateService({
+    http.Client Function()? clientFactory,
+    Future<bool> Function()? hasNetwork,
+  }) : _clientFactory = clientFactory ?? _createClient,
+       _hasNetwork = hasNetwork ?? _defaultHasNetwork;
 
   /// HTTP-клиент с системными корнями плюс ISRG Root X1.
   ///
@@ -69,7 +79,18 @@ class UpdateService {
   static const int maxApkBytes = 200 * 1024 * 1024;
 
   static const String _lastCheckKey = 'update_last_check_v1';
+  static const String _failureCountKey = 'update_failure_count_v1';
   static const Duration _checkInterval = Duration(hours: 24);
+
+  static Future<bool> _defaultHasNetwork() async {
+    try {
+      final results = await Connectivity().checkConnectivity();
+      return results.any((result) => result != ConnectivityResult.none);
+    } catch (_) {
+      // Не смогли определить сеть — пробуем запрос как обычно.
+      return true;
+    }
+  }
 
   /// Разрешаем скачивать APK только с HTTPS-хостов GitHub.
   static bool isTrustedApkUrl(String value) {
@@ -97,6 +118,7 @@ class UpdateService {
   }
 
   final http.Client Function() _clientFactory;
+  final Future<bool> Function() _hasNetwork;
   http.Client? _client;
   final FlutterSecureStorage _storage = const FlutterSecureStorage(
     aOptions: AndroidOptions(resetOnError: false),
@@ -115,6 +137,13 @@ class UpdateService {
     if (!force && !await _shouldCheck()) return const UpdateCheckResult();
 
     try {
+      if (!await _hasNetwork().timeout(
+        const Duration(seconds: 3),
+        onTimeout: () => true,
+      )) {
+        return await _failed('update.checkFailed');
+      }
+
       final response = await _httpClient()
           .get(
             Uri.parse(
@@ -128,16 +157,12 @@ class UpdateService {
           .timeout(const Duration(seconds: 20));
 
       if (response.statusCode != 200) {
-        return UpdateCheckResult(
-          error: AppStrings.current.t('update.githubError'),
-        );
+        return await _failed('update.githubError');
       }
 
       final json = jsonDecode(response.body);
       if (json is! Map<String, dynamic>) {
-        return UpdateCheckResult(
-          error: AppStrings.current.t('update.badResponse'),
-        );
+        return await _failed('update.badResponse');
       }
       if (json['draft'] == true) {
         await _markChecked();
@@ -147,9 +172,7 @@ class UpdateService {
       final tag = (json['tag_name'] as String? ?? '').trim();
       final latest = _normalizeVersion(tag);
       if (latest.isEmpty) {
-        return UpdateCheckResult(
-          error: AppStrings.current.t('update.noVersion'),
-        );
+        return await _failed('update.noVersion');
       }
 
       final info = await PackageInfo.fromPlatform();
@@ -160,6 +183,7 @@ class UpdateService {
 
       final assets = json['assets'];
       String? apkUrl;
+      String? digest;
       var size = 0;
       if (assets is List) {
         for (final asset in assets) {
@@ -168,17 +192,21 @@ class UpdateService {
           if (name.endsWith('.apk')) {
             apkUrl = asset['browser_download_url'] as String?;
             size = asset['size'] as int? ?? 0;
+            final rawDigest = asset['digest'];
+            if (rawDigest is String &&
+                RegExp(r'^sha256:[0-9a-fA-F]{64}$')
+                    .hasMatch(rawDigest.trim())) {
+              digest = rawDigest.trim().toLowerCase();
+            }
             break;
           }
         }
       }
       if (apkUrl == null || !isTrustedApkUrl(apkUrl)) {
-        return UpdateCheckResult(error: AppStrings.current.t('update.noApk'));
+        return await _failed('update.noApk');
       }
       if (size > maxApkBytes) {
-        return UpdateCheckResult(
-          error: AppStrings.current.t('update.apkTooBig'),
-        );
+        return await _failed('update.apkTooBig');
       }
 
       await _markChecked();
@@ -190,13 +218,17 @@ class UpdateService {
           apkUrl: apkUrl,
           sizeBytes: size,
           publishedAt: DateTime.tryParse(json['published_at'] as String? ?? ''),
+          digest: digest,
         ),
       );
     } catch (_) {
-      return UpdateCheckResult(
-        error: AppStrings.current.t('update.checkFailed'),
-      );
+      return await _failed('update.checkFailed');
     }
+  }
+
+  Future<UpdateCheckResult> _failed(String key) async {
+    await _markFailed();
+    return UpdateCheckResult(error: AppStrings.current.t(key));
   }
 
   /// Скачивает APK релиза во временную папку.
@@ -238,7 +270,9 @@ class UpdateService {
       throw HttpException('Обновление слишком большое');
     }
 
-    final dir = await getTemporaryDirectory();
+    final temp = await getTemporaryDirectory();
+    final dir = Directory('${temp.path}/updates');
+    await dir.create(recursive: true);
     final file = File('${dir.path}/ownkey-${update.version}.apk');
     if (await file.exists()) await file.delete();
 
@@ -281,13 +315,60 @@ class UpdateService {
     return file;
   }
 
+  /// Сверяет SHA-256 скачанного APK с digest из GitHub API. Если GitHub не
+  /// прислал digest (старые релизы/API), проверка подписи остаётся нативной.
+  static Future<bool> fileMatchesDigest(File file, String? digest) async {
+    if (digest == null || digest.isEmpty) return true;
+    final match = RegExp(r'^sha256:([0-9a-fA-F]{64})$')
+        .firstMatch(digest.trim());
+    if (match == null) return false;
+    final sink = _DigestSink();
+    final input = sha256.startChunkedConversion(sink);
+    await for (final chunk in file.openRead()) {
+      input.add(chunk);
+    }
+    input.close();
+    final actual = sink.value?.toString().toLowerCase();
+    return actual != null && actual == match.group(1)!.toLowerCase();
+  }
+
+  Future<SharedPreferences?> _prefs() async {
+    try {
+      return await SharedPreferences.getInstance().timeout(
+        const Duration(milliseconds: 500),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<bool> _shouldCheck() async {
     try {
-      final raw = await _storage.read(key: _lastCheckKey);
+      final prefs = await _prefs();
+      var raw = prefs?.getString(_lastCheckKey);
+      final failures = prefs?.getInt(_failureCountKey) ?? 0;
+      // Старые версии хранили дату в secure storage. Один раз переносим её
+      // в обычные prefs: Keystore может быть недоступен и ломать старт.
+      if (raw == null) {
+        final legacy = await _storage.read(key: _lastCheckKey);
+        if (legacy != null) {
+          raw = legacy;
+          if (prefs != null) {
+            try {
+              await prefs.setString(_lastCheckKey, legacy);
+            } catch (_) {}
+          }
+        }
+      }
       if (raw == null) return true;
       final at = DateTime.tryParse(raw);
       if (at == null) return true;
-      return DateTime.now().difference(at) > _checkInterval;
+      final interval = switch (failures) {
+        <= 1 => _checkInterval,
+        2 => const Duration(hours: 72),
+        _ => const Duration(days: 7),
+      };
+      return DateTime.now().difference(at) > interval;
     } catch (_) {
       return true;
     }
@@ -295,10 +376,20 @@ class UpdateService {
 
   Future<void> _markChecked() async {
     try {
-      await _storage.write(
-        key: _lastCheckKey,
-        value: DateTime.now().toIso8601String(),
-      );
+      final prefs = await _prefs();
+      if (prefs == null) return;
+      await prefs.setString(_lastCheckKey, DateTime.now().toIso8601String());
+      await prefs.setInt(_failureCountKey, 0);
+    } catch (_) {}
+  }
+
+  Future<void> _markFailed() async {
+    try {
+      final prefs = await _prefs();
+      if (prefs == null) return;
+      final failures = (prefs.getInt(_failureCountKey) ?? 0) + 1;
+      await prefs.setInt(_failureCountKey, failures);
+      await prefs.setString(_lastCheckKey, DateTime.now().toIso8601String());
     } catch (_) {}
   }
 
@@ -329,4 +420,16 @@ class UpdateService {
     }
     return 0;
   }
+}
+
+class _DigestSink implements Sink<Digest> {
+  Digest? value;
+
+  @override
+  void add(Digest data) {
+    value = data;
+  }
+
+  @override
+  void close() {}
 }
