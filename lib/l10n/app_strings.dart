@@ -289,6 +289,9 @@ const Map<String, Map<String, String>> _strings = {
         'Для изображений в этом запросе будет использован DeepSeek V4.1 Flash.',
     'chat.searchUsesFlash':
         'Для веб-поиска в этом запросе будет использован DeepSeek V4.1 Flash.',
+    'chat.webSearchToolsUnavailable':
+        'Веб-поиск включён — инструменты Workspace и файлов недоступны.',
+    'chat.webSearchToolsDisable': 'Выключить',
     'chat.voiceRationale':
         'Для голосового ввода нужен доступ к микрофону. Аудио обрабатывает '
         'системный сервис распознавания речи; на некоторых устройствах он может '
@@ -652,12 +655,14 @@ const Map<String, Map<String, String>> _strings = {
     'settings.agentCost': 'Стоимость на запрос',
     'settings.sectionPrompt': 'Системная инструкция',
     'settings.prompt': 'Инструкция для модели',
-    'settings.promptOff': 'Отключена — модель не получает инструкций',
+    'settings.promptOff': 'Отключена — без пользовательской инструкции',
     'settings.promptDefaultSuffix': ' · по умолчанию',
     'settings.promptHelp':
         'Инструкция отправляется модели перед каждым запросом. Метка '
-        '{placeholder} заменится списком включённых инструментов. Если удалить '
-        'метку, список не будет подставлен. Пустое поле отключает инструкцию.',
+        '{placeholder} заменится списком включённых инструментов. Если метки '
+        'нет, список и предупреждение о режиме поиска добавляются в конце. '
+        'Пустое поле отключает пользовательскую инструкцию; служебная '
+        'подсказка об инструментах сохраняется.',
     'settings.promptHint': 'Ты — Ownkey Chat…',
     'settings.resetPrompt': 'Вернуть по умолчанию',
     'settings.promptSaved': 'Системная инструкция сохранена',
@@ -1170,7 +1175,7 @@ const Map<String, Map<String, String>> _strings = {
     'export.usage': '> {tokens} {tokensLabel} · {cost} USD (оценка)',
 
     // ------------------------------------------------------------ системный
-    'systemPrompt.off': 'Отключена — модель не получает инструкций',
+    'systemPrompt.off': 'Отключена — без пользовательской инструкции',
     'systemPrompt.toolsDisabled':
         'Инструменты сейчас отключены: у тебя нет доступа к веб-поиску, '
         'точному времени, калькулятору и файлам пользователя. Не выдумывай '
@@ -1391,6 +1396,9 @@ const Map<String, Map<String, String>> _strings = {
         'Images in this request will use DeepSeek V4.1 Flash.',
     'chat.searchUsesFlash':
         'Web search in this request will use DeepSeek V4.1 Flash.',
+    'chat.webSearchToolsUnavailable':
+        'Web search is on — Workspace and file tools are unavailable.',
+    'chat.webSearchToolsDisable': 'Turn off',
     'chat.voiceRationale':
         'Voice input needs microphone access. Audio is handled by the system '
         'speech recognition service; on some devices it may use the cloud.',
@@ -1757,12 +1765,13 @@ const Map<String, Map<String, String>> _strings = {
     'settings.agentCost': 'Cost per request',
     'settings.sectionPrompt': 'System instruction',
     'settings.prompt': 'Model instruction',
-    'settings.promptOff': 'Off — the model gets no instructions',
+    'settings.promptOff': 'Off — no custom instruction',
     'settings.promptDefaultSuffix': ' · default',
     'settings.promptHelp':
         'The instruction is sent before every request. The {placeholder} '
-        "marker is replaced with the enabled tools. If you remove it, the tool "
-        "list won't be inserted. An empty field disables the instruction.",
+        'marker is replaced with the enabled tools. Without the marker, the '
+        'tool list and web-search warning are appended at the end. An empty '
+        'field disables your instruction; the service tool note is kept.',
     'settings.promptHint': 'You are Ownkey Chat…',
     'settings.resetPrompt': 'Restore default',
     'settings.promptSaved': 'System instruction saved',
@@ -2259,7 +2268,7 @@ const Map<String, Map<String, String>> _strings = {
     'export.usage': '> {tokens} {tokensLabel} · {cost} USD (estimate)',
 
     // ------------------------------------------------------------ system
-    'systemPrompt.off': 'Off — the model gets no instructions',
+    'systemPrompt.off': 'Off — no custom instruction',
     'systemPrompt.toolsDisabled':
         'Tools are currently disabled: you have no access to web search, the '
         "exact time, the calculator, or the user's files. Don't make up this "

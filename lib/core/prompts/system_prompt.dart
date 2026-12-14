@@ -135,12 +135,17 @@ String describeAvailableTools({
     if (localTools) {
       lines.add(
         english
-            ? 'Local tools (time, calculator, files) are unavailable while web '
-                  'search is on: the API rejects them in the same request. Ask '
-                  'the user to turn off web search for those tasks.'
-            : 'Локальные инструменты (время, калькулятор, файлы) недоступны, '
-                  'пока включён веб-поиск: API отклоняет их в одном запросе. '
-                  'Для таких задач попроси выключить веб-поиск.',
+            ? 'Local tools (time, calculator, files and Workspace) are '
+                  'unavailable while web search is on: the API rejects them in '
+                  'the same request. If the user asks for Workspace, files or '
+                  'code execution, do not fabricate results — ask them to turn '
+                  'off web search and repeat the request.'
+            : 'Локальные инструменты (время, калькулятор, файлы и Workspace) '
+                  'недоступны, пока включён веб-поиск: API отклоняет их в '
+                  'одном запросе. Если пользователь просит работу с '
+                  'Workspace, файлами или запуск кода, не выдумывай '
+                  'результаты — попроси выключить веб-поиск и повторить '
+                  'запрос.',
       );
     }
   } else if (localTools) {
@@ -232,4 +237,42 @@ String renderSystemPrompt({
       languageCode: languageCode,
     ),
   );
+}
+
+/// Собирает системное сообщение запроса вместе со служебной подсказкой о
+/// доступных инструментах.
+///
+/// Пользовательскую инструкцию можно отключить или написать без метки
+/// [kSystemPromptToolsPlaceholder]. Но модель всё равно должна знать, какие
+/// инструменты реально доступны в этом запросе и что веб-поиск отключает
+/// локальные инструменты. Поэтому при включённых инструментах или поиске
+/// служебный блок добавляется независимо от пользовательского шаблона.
+String composeSystemPrompt({
+  required String template,
+  required bool localTools,
+  required bool webSearch,
+  bool workspacePackages = false,
+  String languageCode = 'ru',
+}) {
+  final trimmed = template.trim();
+  final rendered = renderSystemPrompt(
+    template: trimmed,
+    localTools: localTools,
+    webSearch: webSearch,
+    workspacePackages: workspacePackages,
+    languageCode: languageCode,
+  );
+  // localTools здесь — настройка «Инструменты», а не факт их отправки в
+  // запросе: при веб-поиске API запрещает смешивать режимы, и модель должна
+  // получить объяснение, почему локальные инструменты недоступны.
+  if (!localTools && !webSearch) return rendered;
+  final tools = describeAvailableTools(
+    localTools: localTools,
+    webSearch: webSearch,
+    workspacePackages: workspacePackages,
+    languageCode: languageCode,
+  );
+  if (trimmed.isEmpty) return tools;
+  if (trimmed.contains(kSystemPromptToolsPlaceholder)) return rendered;
+  return '$rendered\n\n$tools';
 }

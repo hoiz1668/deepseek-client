@@ -50,6 +50,11 @@ class _FakeApi implements DeepSeekApi {
 }
 
 class _FakeSettings extends ChangeNotifier implements SettingsController {
+  _FakeSettings({this.toolsValue = false, this.systemPromptValue = ''});
+
+  final bool toolsValue;
+  final String systemPromptValue;
+
   @override
   String get model => 'deepseek-flash';
   @override
@@ -59,9 +64,9 @@ class _FakeSettings extends ChangeNotifier implements SettingsController {
   @override
   int get maxTokens => 8192;
   @override
-  bool get tools => false;
+  bool get tools => toolsValue;
   @override
-  String get systemPrompt => '';
+  String get systemPrompt => systemPromptValue;
   @override
   String get currency => 'RUB';
   @override
@@ -99,14 +104,20 @@ void main() {
     await db.close();
   });
 
-  Conversation conversation() => Conversation(
-    id: 'or-chat',
-    title: 'OpenRouter',
+  Conversation conversation({
+    String id = 'or-chat',
+    String title = 'OpenRouter',
+    String providerId = 'openrouter',
+    bool webSearch = false,
+  }) => Conversation(
+    id: id,
+    title: title,
     titleAuto: false,
     model: 'deepseek-flash',
-    providerId: 'openrouter',
+    providerId: providerId,
     thinking: true,
     effort: 'high',
+    webSearch: webSearch,
     createdAt: DateTime.utc(2026, 1, 1),
     updatedAt: DateTime.utc(2026, 1, 1),
   );
@@ -146,6 +157,79 @@ void main() {
       api.provider?.resolveModel(api.request!.model),
       'deepseek/deepseek-chat',
     );
+  });
+
+  test('веб-поиск предупреждает модель об отключённых инструментах', () async {
+    final repoConversation = conversation(
+      id: 'search-chat',
+      title: 'Search',
+      providerId: 'deepseek',
+      webSearch: true,
+    );
+    await repository.saveConversation(repoConversation);
+    final api = _FakeApi();
+    final settings = _FakeSettings(toolsValue: true, systemPromptValue: '');
+    final controller = ChatController(
+      repository: repository,
+      api: api,
+      keyStore: _FakeKeyStore({'deepseek': 'sk-deepseek'}),
+      settings: settings,
+      conversation: repoConversation,
+      providers: ProviderRegistry.fromSettings(const AppSettings()),
+    );
+    addTearDown(controller.dispose);
+    await controller.load();
+
+    final accepted = await controller.send('сделай проект в Workspace');
+    expect(accepted, isTrue);
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+
+    expect(api.calls, 1);
+    expect(api.request?.webSearch, isTrue);
+    expect(api.request?.tools, isEmpty);
+    final system = api.request!.messages.first;
+    expect(system['role'], 'system');
+    final content = system['content'] as String;
+    expect(content, contains('deepseek_web_search'));
+    expect(content, contains('Workspace'));
+    expect(content, contains('недоступны'));
+    expect(content, contains('не выдумывай'));
+  });
+
+  test('отключённая инструкция не скрывает локальные инструменты', () async {
+    final repoConversation = conversation(
+      id: 'tools-chat',
+      title: 'Tools',
+      providerId: 'deepseek',
+    );
+    await repository.saveConversation(repoConversation);
+    final api = _FakeApi();
+    final settings = _FakeSettings(toolsValue: true, systemPromptValue: '');
+    final controller = ChatController(
+      repository: repository,
+      api: api,
+      keyStore: _FakeKeyStore({'deepseek': 'sk-deepseek'}),
+      settings: settings,
+      conversation: repoConversation,
+      providers: ProviderRegistry.fromSettings(const AppSettings()),
+    );
+    addTearDown(controller.dispose);
+    await controller.load();
+
+    final accepted = await controller.send('привет');
+    expect(accepted, isTrue);
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+
+    expect(api.request?.webSearch, isFalse);
+    expect(
+      api.request?.tools.any(
+        (tool) => (tool['function'] as Map?)?['name'] == 'workspace_list',
+      ),
+      isTrue,
+    );
+    final system = api.request!.messages.first;
+    expect(system['role'], 'system');
+    expect(system['content'] as String, contains('workspace_list'));
   });
 
   test('без ключа выбранного провайдера запрос не уходит', () async {

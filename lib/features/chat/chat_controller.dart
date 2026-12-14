@@ -851,7 +851,8 @@ class ChatController extends ChangeNotifier {
             filename: attachment.filename,
             sizeBytes: size,
           );
-          if (problem != null || !AttachmentRules.isImage(attachment.filename)) {
+          if (problem != null ||
+              !AttachmentRules.isImage(attachment.filename)) {
             continue;
           }
           final handle = await file.open();
@@ -1538,14 +1539,17 @@ class ChatController extends ChangeNotifier {
 
       // Системный промт отправляется в каждом запросе: API не помнит
       // предыдущих раундов. Список инструментов подставляется по текущим
-      // настройкам и режиму веб-поиска.
+      // настройкам и режиму веб-поиска. В localTools передаём именно
+      // настройку инструментов: при веб-поиске модель должна получить
+      // предупреждение, что они временно недоступны, а не молчаливый
+      // пустой список функций.
       final localToolsActive = _toolsActive && !webSearchActive;
-      final systemPrompt = renderSystemPrompt(
+      final systemPrompt = composeSystemPrompt(
         template: effectiveSystemPrompt(
           settings.systemPrompt,
           AppStrings.current.locale.languageCode,
         ),
-        localTools: localToolsActive,
+        localTools: _toolsActive,
         webSearch: webSearchActive,
         workspacePackages: settings.allowWorkspacePackages,
         languageCode: AppStrings.current.locale.languageCode,
