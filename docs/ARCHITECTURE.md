@@ -28,7 +28,7 @@ lib/
     api/               ChatProvider, ProviderRegistry, DeepSeek API, SSE
     background/        foreground-сервис и локальные уведомления
     billing/           тарифы DeepSeek, пиковые часы, валюты
-    db/                AppDatabase (schema v12), ChatRepository
+    db/                AppDatabase (схема v12), ChatRepository
     export/            JSON/Markdown, DeepSeek ZIP, `.ownkey`, санитайзеры
     files/             правила вложений
     legal/             ссылки на документы
@@ -37,7 +37,7 @@ lib/
     storage/           KeyStore, настройки, вложения, загрузки, кэш
     sync/              LAN-протокол, криптография, сервис синхронизации
     tools/             клиентские инструменты и allowlist агента
-    update/            проверка GitHub Releases, скачивание, APK verifier
+    update/            проверка GitHub Releases, скачивание, проверка APK
     workspace/         WorkspaceService, раннеры, пакеты, история запусков
   features/
     onboarding/        ввод ключа и «Продолжить без ключа»
@@ -91,13 +91,13 @@ lib/
 
 ## Стоимость
 
-`lib/core/billing/billing.dart` хранит версию тарифной таблицы DeepSeek и цены за 1M токенов (cache hit / cache miss / output). Пиковые часы — 01:00–04:00 и 06:00–10:00 UTC по будням, кроме праздников Китая; вне пика применяется коэффициент 0.5. `usage` из финального чанка сохраняется в сообщении вместе с оценкой; валюта отображения — RUB, USD, CNY или EUR. Курсы обновляются раз в сутки с `open.er-api.com`, зеркал `currency-api` и Банка России, с резервной таблицей.
+`lib/core/billing/billing.dart` хранит версию тарифной таблицы DeepSeek и цены за 1M токенов (вход из кэша / вход без кэша / выход). Пиковые часы — 01:00–04:00 и 06:00–10:00 UTC по будням, кроме праздников Китая; вне пика применяется коэффициент 0.5. `usage` из финального чанка сохраняется в сообщении вместе с оценкой; валюта отображения — RUB, USD, CNY или EUR. Курсы обновляются раз в сутки с `open.er-api.com`, зеркал `currency-api` и Банка России, с резервной таблицей.
 
 ## Workspace
 
 Файлы лежат в `ownkey_workspace`, служебный `.ownkey` скрыт. `WorkspaceService` проверяет канонические пути, symlink, квоты (32 МБ / 2000 файлов) и лимиты чтения/записи/поиска. Раннеры:
 
-- JavaScript — QuickJS в отдельном изоляте, memory limit 32 МБ, без сети и файлов;
+- JavaScript — QuickJS в отдельном изоляте, лимит памяти 32 МБ, без сети и файлов;
 - Python — встроенный CPython 3.14, рабочий каталог Workspace, доступ к встроенным и установленным pure-Python пакетам;
 - Lua — Lua 5.3 на Dart с урезанной песочницей.
 
@@ -105,7 +105,7 @@ lib/
 
 ## Экспорт, импорт и синхронизация
 
-- JSON/Markdown — локальные файлы через share sheet.
+- JSON/Markdown — локальные файлы через системное меню «Поделиться».
 - `.ownkey` — Argon2id (v2) или PBKDF2 (чтение v1) + AES-256-GCM.
 - DeepSeek ZIP — потоковая распаковка до 1 ГБ с preflight каталога и лимитами.
 - LAN — mDNS `_ownkey._tcp`, TCP, X25519, восьмизначный SAS, AES-256-GCM-кадры с AAD и anti-replay.

@@ -42,16 +42,16 @@ Ownkey Chat — локальное Android-приложение без собс�
 
 ## Проверка
 
-Локальный прогон на 14.12.2026:
+Проверено на 14.12.2026:
 
 - `flutter analyze --no-fatal-infos` — без ошибок и предупреждений;
 - `flutter test` — 256 тестов проходят;
 - `gitleaks detect` — утечек нет;
 - `osv-scanner` по `pubspec.lock` и `python_app/requirements.txt` — известных уязвимостей нет;
-- release APK пересобран после изменений и установлен на Samsung SM-S906B (Android 16) без падений.
+- GitHub Actions: CI на `main` и Release workflow для `v4.0.0` завершились успешно;
+- release APK 4.0.0 установлен на Samsung SM-S906B (Android 16) и запущен без падений.
 
-Открытые организационные пункты:
+Остаются:
 
-- первый реальный прогон GitHub Actions (workflow проверены локально);
 - smoke-тест на Android 12–15 и других OEM;
 - повторный аудит после крупного рефакторинга или оптимизации.
